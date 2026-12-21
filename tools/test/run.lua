@@ -60,11 +60,12 @@ function print(...) table.insert(log, table.concat({ ... }, " ")) end
 function UnitFactionGroup() return "Alliance" end
 function UnitRace() return "Human", "Human", 1 end
 function UnitClass() return "Warrior", "WARRIOR", 1 end
-function UnitLevel() return 20 end
-local DONE = { 783, 7, 15, 21, 18, 33, 3903, 6 }
+LEVEL = 20
+function UnitLevel() return LEVEL end
+DONE = { 783, 7, 15, 21, 18, 33, 3903, 6 }
 C_QuestLog = { GetAllCompletedQuestIDs = function() return DONE end }
 LOG_CHECK = true
-local LOG = { 5545 }
+LOG = { 5545 }
 function GetNumQuestLogEntries() return #LOG end
 function GetQuestLogTitle(i) return "q", 1, nil, false, false, false, 1, LOG[i] end
 function GetItemInfo() return nil end
@@ -272,3 +273,20 @@ io.write("5545: ", before6, " -> ", QCG:Status(5545), "\n")
 collectgarbage("collect")
 io.write(string.format("memory: data %.1f MB, total after use %.1f MB\n", dataKB / 1024, collectgarbage("count") / 1024))
 io.write("log: ", table.concat(log, " / "), "\n")
+
+-- Scenario: level 55 partway through the Linken chain (Linken's Sword in the log), Un'Goro guide.
+LEVEL = 55
+for _, q in ipairs({ 3844, 3845, 3908, 3909, 3912, 3913, 4041 }) do DONE[#DONE + 1] = q end
+LOG = { 3914 }
+fire("PLAYER_LEVEL_UP", 55)
+fire("QUEST_LOG_UPDATE")
+runTimers()
+QCG.db.guideZone = "m1449"
+QCG:GuidePlan("m1449", true)
+local chain = { [3914] = 1, [3941] = 1, [3942] = 1, [4084] = 1, [4005] = 1, [3961] = 1 }
+local pos = {}
+for n, x in ipairs(QCG:GuideSteps()) do
+    if chain[x.qid] then
+        io.write(("  linken %d. %s %s %s\n"):format(n, x.kind, QCG:Name(x.qid), x.spot and x.spot.map or "?"))
+    end
+end
