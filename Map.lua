@@ -37,6 +37,12 @@ local function buildIndex()
     end
 end
 
+-- Every quest giver on a map: { [key] = { kind, id, x, y, quests } }.
+function QCG:GiversOnMap(map)
+    if not byMap then buildIndex() end
+    return byMap[map] or {}
+end
+
 -- The quests on a giver that should show, best status first, and the pin's look.
 local function giverQuests(giver)
     local list, best = {}, nil

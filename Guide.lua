@@ -369,6 +369,61 @@ local function fillZone(row, e)
     end
 end
 
+-- Whether a step can be done right now, from the character's state.
+local function doableNow(x)
+    if x.kind == "accept" then return QCG:Status(x.qid) == "available" end
+    if x.kind == "do" then return QCG:IsInLog(x.qid) and not QCG:IsLogComplete(x.qid) end
+    return QCG:IsLogComplete(x.qid)
+end
+
+-- Builds the first stop from everything that can be done near the first step now: later steps of
+-- this guide, quests from other zones whose giver is there, and quests in your log handed in there.
+local function gatherFirstStop(steps)
+    local first
+    for i, x in ipairs(steps) do
+        if x.spot and x.spot.cont then first = i; break end
+    end
+    if not first then return steps end
+    local anchor = steps[first].spot
+    local near = function(sp) return sp and sp.cont and (distance(anchor, sp) or FAR) <= NEARBY end
+    local out, pulled, inPlan = {}, {}, {}
+    for _, x in ipairs(steps) do inPlan[x.qid] = true end
+    for i = 1, first - 1 do out[#out + 1] = steps[i] end
+    out[#out + 1] = steps[first]
+    for i = first + 1, #steps do
+        local x = steps[i]
+        if near(x.spot) and doableNow(x) then out[#out + 1] = x; pulled[i] = true end
+    end
+    -- Quests this guide doesn't cover, given out here.
+    for _, giver in pairs(QCG:GiversOnMap(anchor.map)) do
+        local sp = spot(anchor.map, giver.x, giver.y)
+        if near(sp) then
+            for _, qid in ipairs(giver.quests) do
+                if not inPlan[qid] and QCG:Status(qid) == "available" and QCG:CategoryShown(qid) and not QCG:NameInLog(qid) then
+                    inPlan[qid] = true
+                    sp.label = giver.kind == "npc" and QCG:NpcName(giver.id) or QCG:ObjectName(giver.id)
+                    out[#out + 1] = { kind = "accept", qid = qid, spot = sp, extra = true,
+                        why = "Also here, from " .. QCG:ZoneName(QCG:Get(qid, "zone")) }
+                end
+            end
+        end
+    end
+    -- Quests in your log, done, handed in here.
+    for qid in pairs(QCG.Quests) do
+        if not inPlan[qid] and QCG:IsLogComplete(qid) then
+            local map, x, y, _, name = QCG:EnderOf(qid)
+            local sp = spot(map, x, y, name)
+            if near(sp) then
+                out[#out + 1] = { kind = "turnin", qid = qid, spot = sp, extra = true, why = "Also handed in here" }
+            end
+        end
+    end
+    for i = first + 1, #steps do
+        if not pulled[i] then out[#out + 1] = steps[i] end
+    end
+    return out
+end
+
 -- Joins steps in a row that are within NEARBY yards of the first one into one stop.
 local function groupSteps(steps)
     local groups, cur = {}, nil
@@ -461,7 +516,7 @@ local function rebuildSteps()
     for _, x in ipairs(steps) do
         if x.outside and x.kind == "accept" then outside = outside + 1 end
     end
-    local stops = groupSteps(steps)
+    local stops = groupSteps(gatherFirstStop(steps))
     for _, g in ipairs(stops) do stepView[#stepView + 1] = g end
     if skipped and #skipped > 0 then
         stepView[#stepView + 1] = { header = "Can't do both: closed by a quest above" }
@@ -485,7 +540,7 @@ function QCG:UpdateGuideTarget()
     for _, x in ipairs(self:GuideSteps()) do
         if x.spot and x.spot.map then steps[#steps + 1] = x end
     end
-    local g = groupSteps(steps)[1]
+    local g = groupSteps(gatherFirstStop(steps))[1]
     local key
     if g then
         local ids = {}
@@ -531,7 +586,8 @@ function QCG:StopProgress(stop)
         local name = "|cffffffff" .. self:Name(x.qid) .. "|r"
         local label = x.spot and x.spot.label or "?"
         if x.kind == "accept" then
-            add(self:StepDone(x), "Pick up " .. name .. " |cffaaaaaafrom " .. label .. "|r")
+            add(self:StepDone(x), "Pick up " .. name .. " |cffaaaaaafrom " .. label .. "|r" ..
+                (x.extra and "  |cff66bbff(other zone)|r" or ""))
         elseif x.kind == "turnin" then
             local ready = self:IsLogComplete(x.qid)
             add(false, "Turn in " .. name .. " |cffaaaaaato " .. label .. "|r" ..
@@ -540,8 +596,16 @@ function QCG:StopProgress(stop)
             local objs = objectives(x.qid)
             add(self:StepDone(x), name .. ": |cffaaaaaa" .. label .. "|r")
             if #objs == 0 then
-                local text = self:Get(x.qid, "obj_text")
-                if text and text[1] then lines[#lines + 1] = "      |cffaaaaaa" .. text[1] .. "|r" end
+                -- Not in the log yet: the objectives from the data, one per line.
+                local q = self.Quests[x.qid]
+                local kill, item, obj = q[F.obj_kill], q[F.obj_item], q[F.obj_obj]
+                for i = 1, #(kill or {}), 2 do objs[#objs + 1] = { self:NpcName(kill[i]) .. ": 0/" .. (kill[i + 1] or 1), false } end
+                for i = 1, #(item or {}), 2 do objs[#objs + 1] = { self:ItemName(item[i]) .. ": 0/" .. (item[i + 1] or 1), false } end
+                for i = 1, #(obj or {}), 2 do objs[#objs + 1] = { self:ObjectName(obj[i]) .. ": 0/" .. (obj[i + 1] or 1), false } end
+                if #objs == 0 then
+                    local text = self:Get(x.qid, "obj_text")
+                    if text and text[1] then objs[1] = { text[1], false } end
+                end
             end
             for _, o in ipairs(objs) do
                 lines[#lines + 1] = "      " .. (o[2] and "|cff40c040" or "|cffffffff") .. o[1] .. "|r"
