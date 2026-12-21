@@ -16,6 +16,10 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - The Filters button turns quest types (dungeon, raid, class, profession,
   seasonal, PvP, repeatable) on or off, and chooses whether completed, not yet
   available and missed quests are listed.
+- `/qcg guide` (or the Guide button) opens the guide. Pick a zone or dungeon on
+  the left; the right side lists every quest you have left there in order, after
+  the prerequisites and breadcrumbs that start elsewhere (shown in orange).
+  Hover a step for what to do next; click it for a waypoint.
 - The world map shows a pin on every quest giver with a quest you can take now.
 - `/qcg map` turns the pins on or off; `/qcg sync` reads your completed quests again.
 

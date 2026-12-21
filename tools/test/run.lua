@@ -175,6 +175,19 @@ if pins[1] then
     pins[1]:OnMouseClickAction("LeftButton")
 end
 
+-- The guide for Westfall (map 1436) and for Elwynn.
+for _, key in ipairs({ "m1436", "m1429", "m1433", "z717" }) do
+    QCG.db.guideZone = key
+    QCG:ToggleGuide()
+    io.write("--- guide ", key, ": ", #QCG.guideSteps, " entries ---\n")
+    for i = 1, #QCG.guideSteps do if QCG.guideSteps[i].outside or QCG.guideSteps[i].skipped or QCG.guideSteps[i].header then local e = QCG.guideSteps[i]; io.write("  * ", e.header or (i .. ". " .. QCG:Name(e.qid) .. " " .. tostring(e.why or e.by)), "\n") end end
+    for i = 1, math.min(6, #QCG.guideSteps) do
+        local e = QCG.guideSteps[i]
+        io.write("  ", e.header or (i .. ". " .. QCG:Name(e.qid) .. " [" .. (QCG:Get(e.qid, "level") or "?") .. "] " .. QCG:Status(e.qid) .. (e.outside and " OUTSIDE" or "") .. (e.why and (" (" .. e.why .. ")") or "")), "\n")
+    end
+    QCG:ToggleGuide()
+end
+
 -- Turning in a quest updates statuses.
 local before6 = QCG:Status(5545)
 fire("QUEST_TURNED_IN", 5545)

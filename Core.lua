@@ -424,13 +424,15 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
         QCG.db.mapPins = not QCG.db.mapPins
         print("|cffffd100QuestCompletionGuide|r map pins " .. (QCG.db.mapPins and "on" or "off"))
         QCG:Invalidate()
+    elseif msg == "guide" then
+        if QCG.ToggleGuide then QCG:ToggleGuide() end
     elseif msg == "pins" then
         QCG:PinReport()
     elseif msg == "sync" then
         QCG:Resync()
         print("|cffffd100QuestCompletionGuide|r completed quests read again")
     elseif msg == "help" then
-        print("|cffffd100QuestCompletionGuide|r /qcg: open the quest list. /qcg map: map pins on or off. /qcg sync: read completed quests again.")
+        print("|cffffd100QuestCompletionGuide|r /qcg: open the quest list. /qcg guide: open the guide. /qcg map: map pins on or off. /qcg sync: read completed quests again.")
     elseif QCG.ToggleList then
         QCG:ToggleList()
     end

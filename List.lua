@@ -65,6 +65,17 @@ local function currentKey()
     end
 end
 
+-- Shared with the guide window.
+QCG.SECTIONS = SECTIONS
+function QCG:GetGroups()
+    if not groups then buildGroups() end
+    return groups
+end
+function QCG:CurrentZoneKey()
+    if not groups then buildGroups() end
+    return currentKey()
+end
+
 ---------------------------------------------------------------------- building the view
 local function visible(qid, search)
     local status = QCG:Status(qid)
@@ -301,7 +312,7 @@ local function createFrame()
     close:SetPoint("TOPRIGHT", -2, -2)
 
     zoneButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    zoneButton:SetSize(250, 22)
+    zoneButton:SetSize(240, 22)
     zoneButton:SetPoint("TOPLEFT", 14, -32)
     zoneButton:SetScript("OnClick", function(self) openMenu("zones", self) end)
 
@@ -310,6 +321,12 @@ local function createFrame()
     filters:SetPoint("TOPRIGHT", -14, -32)
     filters:SetText("Filters")
     filters:SetScript("OnClick", function(self) openMenu("filters", self) end)
+
+    local guide = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    guide:SetSize(70, 22)
+    guide:SetPoint("RIGHT", filters, "LEFT", -4, 0)
+    guide:SetText("Guide")
+    guide:SetScript("OnClick", function() if QCG.ToggleGuide then QCG:ToggleGuide() end end)
 
     searchBox = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
     searchBox:SetSize(200, 20)
