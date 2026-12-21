@@ -230,7 +230,8 @@ local function objectiveTargets(qid)
             ents[#ents + 1] = { "o", id }
             for _, sp in ipairs(allSpawns("obj", id)) do spots[#spots + 1] = sp end
         end
-        out[#out + 1] = { label = "Get " .. name .. (from and (" from " .. from) or ""), name = name, spots = spots, ents = ents }
+        out[#out + 1] = { label = "Get " .. name .. (from and (" from " .. from) or ""), name = name, spots = spots, ents = ents,
+            item = items[i], count = items[i + 1] or 1 }
     end
     for i = 1, #(objs or {}), 2 do
         local name = QCG:ObjectName(objs[i])
@@ -289,6 +290,25 @@ local function overlaps(target, sp)
 end
 QCG.ObjectiveOverlaps = function(_, target, sp) return overlaps(target, sp) end
 
+-- For a quest that starts from a dropped item: where the item drops, as a target.
+local function starterTarget(qid)
+    local kind, id = QCG:StarterOf(qid)
+    if kind ~= "item" then return nil end
+    local item = QCG.Items[id]
+    local spots, ents = {}, {}
+    for n, npc in ipairs(item and item[2] or {}) do
+        if n > 6 then break end
+        ents[#ents + 1] = { "n", npc }
+        for _, sp in ipairs(allSpawns("npc", npc)) do spots[#spots + 1] = sp end
+    end
+    for n, obj in ipairs(item and item[3] or {}) do
+        if n > 6 then break end
+        ents[#ents + 1] = { "o", obj }
+        for _, sp in ipairs(allSpawns("obj", obj)) do spots[#spots + 1] = sp end
+    end
+    return { label = "Farm " .. QCG:ItemName(id), name = QCG:ItemName(id), spots = spots, ents = ents, item = id }
+end
+
 -- The spot of a target nearest to a place, and how far.
 local function nearestOf(target, here)
     local best, bestD
@@ -333,7 +353,7 @@ function QCG:OrderActions(plan, deps, why, inGroup)
     local byQuest, inPlan = {}, {}
     for _, qid in ipairs(plan) do inPlan[qid] = true end
     for _, qid in ipairs(plan) do
-        local a = { kind = "accept", qid = qid, spot = pickUpSpot(qid) }
+        local a = { kind = "accept", qid = qid, spot = pickUpSpot(qid), starter = starterTarget(qid) }
         local t = { kind = "turnin", qid = qid, spot = turnInSpot(qid) }
         a.done = self:Status(qid) == "active"
         local dos = {}
@@ -424,6 +444,16 @@ function QCG:OrderActions(plan, deps, why, inGroup)
 
     -- A do step's candidate places: its camps nearest the quest's pick-up, a handful.
     local function candidates(x)
+        if x.kind == "accept" and x.starter and #x.starter.spots > 0 then
+            -- Farm the starting item at whichever of its camps the route passes.
+            local out = {}
+            for i = 1, math.min(#x.starter.spots, 12) do
+                local sp = x.starter.spots[i]
+                out[i] = { map = sp.map, x = sp.x, y = sp.y, cont = sp.cont, north = sp.north, west = sp.west,
+                    label = x.spot and x.spot.label }
+            end
+            return out
+        end
         if x.kind ~= "do" then return { x.spot or false } end
         local spots = x.target.spots
         if #spots == 0 then return { false } end
@@ -565,7 +595,7 @@ local function nextAction(x)
     local s = x.spot
     local where = ""
     if s and s.map then local info = C_Map.GetMapInfo(s.map); where = (info and info.name or "") .. string.format(" %.0f, %.0f", s.x, s.y) end
-    local verb = x.kind == "accept" and "Pick up from " or x.kind == "turnin" and "Turn in to " or ""
+    local verb = x.kind == "accept" and (x.starter and "" or "Pick up from ") or x.kind == "turnin" and "Turn in to " or ""
     if x.kind == "do" and x.target then return x.target.label, where, s end
     return verb .. (s and s.label or "?"), where, s
 end
@@ -685,7 +715,12 @@ local function gatherFirstStop(steps)
                     x.optional = true; optional[#optional + 1] = x; pulled[i] = true
                 end
             elseif x.kind == "accept" then
-                if within(x.spot, PICKUP_AREA) and not breadcrumbPending(x.qid) then out[#out + 1] = x; pulled[i] = true end
+                if within(x.spot, PICKUP_AREA) and not breadcrumbPending(x.qid) then
+                    out[#out + 1] = x; pulled[i] = true
+                elseif x.starter and overlaps(x.starter, anchor) and not breadcrumbPending(x.qid) then
+                    -- Its starting item drops from mobs here: farm it while here.
+                    x.optional = true; optional[#optional + 1] = x; pulled[i] = true
+                end
             elseif within(x.spot, NEARBY) then
                 out[#out + 1] = x; pulled[i] = true
             end
@@ -753,6 +788,13 @@ end
 
 local function fillStep(row, e, index)
     row.entry = e
+    if e.prep then
+        local have = GetItemCount and GetItemCount(e.prep) or 0
+        row.left:SetText(string.format("  |cffaaaaaa0.|r |cffffd100Buy|r %d x %s |cff888888(have %d) for %s|r", e.count, QCG:ItemName(e.prep),
+            have, table.concat(e.quests, ", ")))
+        row.right:SetText("|cffaaaaaa" .. (e.vendor and QCG:NpcName(e.vendor) or "Auction House") .. "|r")
+        return
+    end
     if e.header then
         row.left:SetText("|cffffd100" .. e.header .. "|r")
         row.right:SetText("")
@@ -764,6 +806,7 @@ local function fillStep(row, e, index)
         row.right:SetText("|cff888888other branch of " .. QCG:Name(e.by) .. "|r")
         return
     end
+    index = e.stopNo or index
     local mark = index == 1 and "|cff66ff66>|r" or " "
     local parts = {}
     local n = 0
@@ -825,8 +868,15 @@ local function rebuildSteps()
     for _, x in ipairs(steps) do
         if x.outside and x.kind == "accept" then outside = outside + 1 end
     end
+    -- Step 0: items quests want handed in that can be bought (auction house or a vendor).
+    local prep = QCG:PrepItems(steps)
+    if #prep > 0 then
+        stepView[#stepView + 1] = { header = "Step 0: prep - buy these before you start" }
+        for _, p in ipairs(prep) do stepView[#stepView + 1] = p end
+        stepView[#stepView + 1] = { header = "Route" }
+    end
     local stops = groupSteps(gatherFirstStop(steps))
-    for _, g in ipairs(stops) do stepView[#stepView + 1] = g end
+    for k, g in ipairs(stops) do g.stopNo = k; stepView[#stepView + 1] = g end
     if skipped and #skipped > 0 then
         stepView[#stepView + 1] = { header = "Can't do both: closed by a quest above" }
         for _, x in ipairs(skipped) do stepView[#stepView + 1] = { qid = x.qid, by = x.by, skipped = true } end
@@ -873,6 +923,36 @@ function QCG:UpdateGuideTarget()
     self:GetTarget().step = key
 end
 
+---------------------------------------------------------------------- prep
+-- Item classes that can't be bought: quest items (12). Unknown class (-1) is left out too.
+local NOT_BUYABLE = { [12] = true, [-1] = true }
+
+-- Items the remaining steps want collected that can be bought instead: { prep = itemID, count,
+-- quests = {names}, vendor }. Left out once your bags hold enough.
+function QCG:PrepItems(steps)
+    local need, order = {}, {}
+    for _, x in ipairs(steps) do
+        local t = x.kind == "do" and x.target
+        local item = t and t.item and self.Items[t.item]
+        if item and not NOT_BUYABLE[item[5] or -1] then
+            local e = need[t.item]
+            if not e then
+                e = { prep = t.item, count = 0, quests = {}, vendor = item[6] and item[6][1] }
+                need[t.item] = e
+                order[#order + 1] = e
+            end
+            e.count = e.count + (t.count or 1)
+            e.quests[#e.quests + 1] = self:Name(x.qid)
+        end
+    end
+    local out = {}
+    for _, e in ipairs(order) do
+        local have = GetItemCount and GetItemCount(e.prep) or 0
+        if have < e.count then out[#out + 1] = e end
+    end
+    return out
+end
+
 ---------------------------------------------------------------------- current stop
 local DONE_ICON = "|TInterface\\RAIDFRAME\\ReadyCheck-Ready:12|t "
 local TODO_ICON = "|TInterface\\RAIDFRAME\\ReadyCheck-Waiting:12|t "
@@ -886,7 +966,10 @@ function QCG:StopProgress(stop)
     for _, x in ipairs(stop.steps) do
         local name = "|cffffffff" .. self:Name(x.qid) .. "|r"
         local label = x.spot and x.spot.label or "?"
-        if x.kind == "accept" then
+        if x.kind == "accept" and x.starter then
+            add(self:StepDone(x), "|cffaaaaaa" .. label .. "|r to start " .. name ..
+                (x.optional and "  |cff66bbff(drops here: farm while you're here)|r" or ""))
+        elseif x.kind == "accept" then
             add(self:StepDone(x), "Pick up " .. name .. " |cffaaaaaafrom " .. label .. "|r" ..
                 (x.extra and "  |cff66bbff(other zone)|r" or ""))
         elseif x.kind == "turnin" then
@@ -1035,6 +1118,16 @@ end
 
 local function stepEnter(row)
     local e = row.entry
+    if e and e.prep then
+        GameTooltip:SetOwner(row, "ANCHOR_NONE")
+        GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
+        GameTooltip:AddLine("Buy " .. e.count .. " x " .. QCG:ItemName(e.prep), 1, 0.82, 0)
+        GameTooltip:AddLine("Handed in for: " .. table.concat(e.quests, ", "), 1, 1, 1, true)
+        GameTooltip:AddLine(e.vendor and ("Sold by " .. QCG:NpcName(e.vendor) .. ", or the Auction House") or "Auction House", 0.7, 0.7, 0.7, true)
+        if e.vendor then GameTooltip:AddLine("Click: point the arrow at the vendor", 0.5, 0.5, 0.5) end
+        GameTooltip:Show()
+        return
+    end
     if not (e and e.qid) then return end
     GameTooltip:SetOwner(row, "ANCHOR_NONE")
     GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
@@ -1063,6 +1156,11 @@ end
 
 local function stepClick(row)
     local e = row.entry
+    if e and e.prep and e.vendor then
+        local map, x, y = QCG:SpawnOf("npc", e.vendor)
+        if map then QCG:SetTarget(map, x, y, QCG:NpcName(e.vendor), "Buy " .. QCG:ItemName(e.prep), "manual") end
+        return
+    end
     if not (e and e.steps) then return end
     local first = e.steps[1]
     local text, _, sp = nextAction(first)

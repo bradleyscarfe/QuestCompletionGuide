@@ -191,12 +191,13 @@ for _, key in ipairs({ "m1436", "m1429", "m1433", "z717" }) do
     QCG.db.guideZone = key
     QCG:ToggleGuide()
     io.write("--- guide ", key, ": ", #QCG.guideSteps, " entries ---\n")
-    for i = 1, #QCG.guideSteps do if QCG.guideSteps[i].outside or QCG.guideSteps[i].skipped or QCG.guideSteps[i].header then local e = QCG.guideSteps[i]; io.write("  * ", e.header or (i .. ". " .. QCG:Name(e.qid) .. " " .. tostring(e.why or e.by)), "\n") end end
+    for i = 1, #QCG.guideSteps do if (QCG.guideSteps[i].outside or QCG.guideSteps[i].skipped or QCG.guideSteps[i].header) and not QCG.guideSteps[i].prep then local e = QCG.guideSteps[i]; io.write("  * ", e.header or (i .. ". " .. QCG:Name(e.qid) .. " " .. tostring(e.why or e.by)), "\n") end end
     for i = 1, math.min(12, #QCG.guideSteps) do
         local e = QCG.guideSteps[i]
         local names = {}
         for _, x in ipairs(e.steps or {}) do names[#names + 1] = x.kind .. " " .. QCG:Name(x.qid) end
-        io.write("  ", e.header or (i .. ". [" .. table.concat(names, " + ") .. "] " .. QCG:Name(e.qid) .. " [" .. (QCG:Get(e.qid, "level") or "?") .. "] " .. ((e.spot and e.spot.label) or "") .. (e.outside and " OUTSIDE" or "") .. (e.why and (" (" .. e.why .. ")") or "")), "\n")
+        if e.prep then io.write("  prep: ", e.count, "x ", QCG:ItemName(e.prep), "\n") else
+        io.write("  ", e.header or (i .. ". [" .. table.concat(names, " + ") .. "] " .. QCG:Name(e.qid) .. " [" .. (QCG:Get(e.qid, "level") or "?") .. "] " .. ((e.spot and e.spot.label) or "") .. (e.outside and " OUTSIDE" or "") .. (e.why and (" (" .. e.why .. ")") or "")), "\n") end
     end
     QCG:ToggleGuide()
 end
@@ -214,6 +215,20 @@ QCG:UpdateGuideTarget()
 local t = QCG:GetTarget()
 io.write("arrow target: ", t and (t.title .. " / " .. t.sub .. string.format(" at %d %.1f,%.1f", t.map, t.x, t.y)) or "none", "\n")
 QCG:UpdateArrow()
+
+-- Prep list for Westfall and the Barrens-type hand-ins.
+function GetItemCount() return 0 end
+for _, key in ipairs({ "m1436", "m1433", "m1437" }) do
+    QCG.db.guideZone = key
+    local prep = QCG:PrepItems(QCG:GuideSteps())
+    local names = {}
+    for _, p in ipairs(prep) do names[#names + 1] = p.count .. "x " .. QCG:ItemName(p.prep) .. (p.vendor and (" [" .. QCG:NpcName(p.vendor) .. "]") or "") end
+    io.write("prep ", key, ": ", table.concat(names, "; "), "\n")
+end
+-- An item-started quest's pick-up step.
+for _, x in ipairs(QCG:GuideSteps()) do
+    if x.starter then io.write("item start: ", QCG:Name(x.qid), " / ", x.starter.label, " spots ", #x.starter.spots, "\n"); break end
+end
 
 -- Overlap: Kobold Vermin (6) spawn around Elwynn 48,36; a spot there overlaps, one far away doesn't.
 local t = { ents = { { "n", 6 } } }

@@ -343,7 +343,9 @@ for iid in sorted(need_item):
     odrops = ids(it.get("objectDrops"))
     need_npc |= set(drops)
     need_obj |= set(odrops)
-    item_out[iid] = dict(name=it.get("name", ""), drops=drops, odrops=odrops, flags=it.get("flags") or 0)
+    item_out[iid] = dict(name=it.get("name", ""), drops=drops, odrops=odrops, flags=it.get("flags") or 0,
+                         cls=it.get("class") if it.get("class") is not None else -1, vendors=ids(it.get("vendors"))[:3])
+    need_npc |= set(item_out[iid]["vendors"])
 
 
 # Mobs come in camps. Spawn points within CAMP_RADIUS (map percent) of a camp's first point join
@@ -458,7 +460,7 @@ with open(os.path.join(REPO, "Data", "Quests.lua"), "w", encoding="utf-8") as f:
 for fname, var, data, fields in (
     ("Npcs.lua", "Npcs", npc_out, ["name", "sub", "spawns", "react"]),
     ("Objects.lua", "Objects", obj_out, ["name", "spawns"]),
-    ("Items.lua", "Items", item_out, ["name", "drops", "odrops", "flags"]),
+    ("Items.lua", "Items", item_out, ["name", "drops", "odrops", "flags", "cls", "vendors"]),
 ):
     with open(os.path.join(REPO, "Data", fname), "w", encoding="utf-8") as f:
         f.write(HDR)
