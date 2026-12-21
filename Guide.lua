@@ -156,39 +156,115 @@ local function pickUpSpot(qid)
     return spot(map, x, y, name) or { label = name }
 end
 
--- Where the objectives are: the nearest spawn of the first thing to kill, loot or use.
-local function objectiveSpot(qid, near)
+-- The objective lines of a quest in the log: { text, finished } each.
+function QCG:LiveObjectives(qid)
+    local out = {}
+    -- The game's own objective list, with counts, where the client has it.
+    if C_QuestLog and C_QuestLog.GetQuestObjectives then
+        local ok, list = pcall(C_QuestLog.GetQuestObjectives, qid)
+        if ok and type(list) == "table" then
+            for _, o in ipairs(list) do
+                local text = o.text or ""
+                if o.numRequired and o.numRequired > 0 and not text:find("%d+%s*/%s*%d+") then
+                    text = text .. ": " .. (o.numFulfilled or 0) .. "/" .. o.numRequired
+                end
+                if text ~= "" then out[#out + 1] = { text, o.finished } end
+            end
+            if #out > 0 then return out end
+        end
+    end
+    -- Else the quest log's lines.
+    local idx = C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(qid)
+    if (not idx or idx == 0) and GetQuestLogIndexByID then idx = GetQuestLogIndexByID(qid) end
+    if not idx or idx == 0 or not GetNumQuestLeaderBoards then return out end
+    for j = 1, GetNumQuestLeaderBoards(idx) or 0 do
+        local text, _, finished = GetQuestLogLeaderBoard(j, idx)
+        if text then out[#out + 1] = { text, finished } end
+    end
+    return out
+end
+
+-- Every spawn of an NPC or object as a spot.
+local spawnCache = {}
+local function allSpawns(kind, id)
+    local key = kind .. id
+    if spawnCache[key] then return spawnCache[key] end
+    local out = {}
+    local rec = (kind == "npc" and QCG.Npcs or QCG.Objects)[id]
+    local spawns = rec and rec[kind == "npc" and 3 or 2]
+    for area, points in pairs(spawns or {}) do
+        local map = QCG.AreaToMap[area]
+        if map then
+            for i = 1, #points - 1, 2 do
+                local sp = spot(map, points[i], points[i + 1])
+                if sp.cont then out[#out + 1] = sp end
+            end
+        end
+    end
+    spawnCache[key] = out
+    return out
+end
+
+-- A quest's objectives, each with every place it can be done: { label, name, spots }.
+local function objectiveTargets(qid)
     local q = QCG.Quests[qid]
     local kill, items, objs = q[F.obj_kill], q[F.obj_item], q[F.obj_obj]
-    local tries = {}
-    for i = 1, #(kill or {}), 2 do tries[#tries + 1] = { "npc", kill[i], "Kill " .. QCG:NpcName(kill[i]) } end
+    local out = {}
+    for i = 1, #(kill or {}), 2 do
+        local name = QCG:NpcName(kill[i])
+        out[#out + 1] = { label = "Kill " .. name, name = name, spots = allSpawns("npc", kill[i]) }
+    end
     for i = 1, #(items or {}), 2 do
         local item = QCG.Items[items[i]]
-        local label = "Get " .. QCG:ItemName(items[i])
-        for _, n in ipairs(item and item[2] or {}) do tries[#tries + 1] = { "npc", n, label .. " from " .. QCG:NpcName(n) } end
-        for _, o in ipairs(item and item[3] or {}) do tries[#tries + 1] = { "obj", o, label .. " from " .. QCG:ObjectName(o) } end
+        local name = QCG:ItemName(items[i])
+        local spots, from = {}, nil
+        for n, id in ipairs(item and item[2] or {}) do
+            if n > 6 then break end
+            from = from or QCG:NpcName(id)
+            for _, sp in ipairs(allSpawns("npc", id)) do spots[#spots + 1] = sp end
+        end
+        for n, id in ipairs(item and item[3] or {}) do
+            if n > 6 then break end
+            from = from or QCG:ObjectName(id)
+            for _, sp in ipairs(allSpawns("obj", id)) do spots[#spots + 1] = sp end
+        end
+        out[#out + 1] = { label = "Get " .. name .. (from and (" from " .. from) or ""), name = name, spots = spots }
     end
-    for i = 1, #(objs or {}), 2 do tries[#tries + 1] = { "obj", objs[i], "Use " .. QCG:ObjectName(objs[i]) } end
-    if #tries == 0 then
+    for i = 1, #(objs or {}), 2 do
+        local name = QCG:ObjectName(objs[i])
+        out[#out + 1] = { label = "Use " .. name, name = name, spots = allSpawns("obj", objs[i]) }
+    end
+    if #out == 0 then
         -- No kill, loot or use objective: an exploration quest still has something to do first,
         -- though the data has no place for it; a delivery or talk quest goes straight to turn-in.
         local text = q[F.obj_text] and q[F.obj_text][1] or ""
         local lower = text:lower()
         if lower:find("explore") or lower:find("scout") or lower:find("search") or lower:find("find ") then
-            return { label = "Explore", text = text }
+            out[1] = { label = "Explore", name = nil, spots = {} }
         end
-        return nil
     end
+    return out
+end
+
+-- The spot of a target nearest to a place, and how far.
+local function nearestOf(target, here)
     local best, bestD
-    for i, t in ipairs(tries) do
-        if i > 8 then break end
-        local s = nearestSpawn(t[1], t[2], near)
-        if s then
-            local d = distance(near, s)
-            if not best or (d and (not bestD or d < bestD)) then best, bestD = s, d; best.label = t[3] end
-        end
+    for _, sp in ipairs(target.spots) do
+        local d = here and distance(here, sp) or 0
+        if d and (not bestD or d < bestD) then best, bestD = sp, d end
     end
-    return best or { label = tries[1][3] }
+    return best, bestD
+end
+
+-- Whether the game says one objective of a quest is done (matched by name), or the whole quest is.
+function QCG:ObjectiveDone(qid, target)
+    if self:IsLogComplete(qid) then return true end
+    if not (target.name and self:IsInLog(qid)) then return false end
+    local stem = target.name:sub(1, math.max(4, #target.name - 2)):lower()
+    for _, o in ipairs(self:LiveObjectives(qid)) do
+        if o[1]:lower():find(stem, 1, true) then return o[2] and true or false end
+    end
+    return false
 end
 
 local function turnInSpot(qid)
@@ -200,6 +276,7 @@ end
 local LOG_LIMIT = 20
 local FAR = 20000 -- yards: another continent, or no known place
 local NEARBY = 100 -- yards: steps this close together are one stop
+local NEARBY_DO = 150 -- yards: objectives whose mobs are this close are done at the same stop
 
 -- Orders pick up, objective and turn-in steps for a set of quests. Greedy nearest step from where
 -- you stand: a step is ready once its quest's prerequisites and breadcrumbs are turned in; pick-ups
@@ -208,19 +285,26 @@ function QCG:OrderActions(plan, deps, why, inGroup)
     local actions, byQuest = {}, {}
     for _, qid in ipairs(plan) do
         local a = { kind = "accept", qid = qid, spot = pickUpSpot(qid) }
-        local o = { kind = "do", qid = qid }
         local t = { kind = "turnin", qid = qid, spot = turnInSpot(qid) }
-        o.spot = objectiveSpot(qid, a.spot)
-        local status = self:Status(qid)
-        a.done = status == "active"
-        o.done = self:IsLogComplete(qid) or not o.spot
-        byQuest[qid] = { a, o, t }
-        for _, x in ipairs({ a, o, t }) do
+        a.done = self:Status(qid) == "active"
+        local list = { a }
+        -- One step per objective: each mob, item or object is done where it is, so objectives of
+        -- different quests at the same camp come together.
+        local dos = {}
+        for _, target in ipairs(objectiveTargets(qid)) do
+            local o = { kind = "do", qid = qid, target = target }
+            o.done = self:ObjectiveDone(qid, target)
+            dos[#dos + 1] = o
+            list[#list + 1] = o
+        end
+        list[#list + 1] = t
+        byQuest[qid] = { accept = a, dos = dos, turnin = t }
+        for _, x in ipairs(list) do
             x.why, x.outside = why[qid], not inGroup[qid]
             actions[#actions + 1] = x
         end
     end
-    local function turnedIn(p) return self:IsCompleted(p) or (byQuest[p] and byQuest[p][3].done) or not byQuest[p] end
+    local function turnedIn(p) return self:IsCompleted(p) or (byQuest[p] and byQuest[p].turnin.done) or not byQuest[p] end
 
     local here = {}
     here.cont, here.north, here.west = self:PlayerWorldPos()
@@ -242,13 +326,18 @@ function QCG:OrderActions(plan, deps, why, inGroup)
                         if not turnedIn(p) then ready = false; break end
                     end
                 elseif x.kind == "do" then
-                    ready = q[1].done
+                    ready = q.accept.done
                 else
-                    ready = q[1].done and q[2].done
+                    ready = q.accept.done
+                    for _, o in ipairs(q.dos) do if not o.done then ready = false; break end end
                 end
                 if ready then
                     local cost
-                    if x.spot and x.spot.cont then
+                    if x.kind == "do" and #x.target.spots > 0 then
+                        local sp, d = nearestOf(x.target, here)
+                        x.spot = sp
+                        cost = d or FAR
+                    elseif x.spot and x.spot.cont then
                         cost = here and distance(here, x.spot) or 0
                         if not cost then cost = FAR end
                     elseif x.kind == "do" then
@@ -289,7 +378,7 @@ function QCG:StepDone(x)
     local status = self:Status(x.qid)
     if status == "done" or status == "missed" then return true end
     if x.kind == "accept" then return status == "active" end
-    if x.kind == "do" then return self:IsLogComplete(x.qid) end
+    if x.kind == "do" then return x.target and self:ObjectiveDone(x.qid, x.target) or self:IsLogComplete(x.qid) end
     return false
 end
 
@@ -302,6 +391,7 @@ local function nextAction(x)
     local where = ""
     if s and s.map then local info = C_Map.GetMapInfo(s.map); where = (info and info.name or "") .. string.format(" %.0f, %.0f", s.x, s.y) end
     local verb = x.kind == "accept" and "Pick up from " or x.kind == "turnin" and "Turn in to " or ""
+    if x.kind == "do" and x.target then return x.target.label, where, s end
     return verb .. (s and s.label or "?"), where, s
 end
 
@@ -372,7 +462,7 @@ end
 -- Whether a step can be done right now, from the character's state.
 local function doableNow(x)
     if x.kind == "accept" then return QCG:Status(x.qid) == "available" end
-    if x.kind == "do" then return QCG:IsInLog(x.qid) and not QCG:IsLogComplete(x.qid) end
+    if x.kind == "do" then return QCG:IsInLog(x.qid) and not QCG:StepDone(x) end
     return QCG:IsLogComplete(x.qid)
 end
 
@@ -392,7 +482,15 @@ local function gatherFirstStop(steps)
     out[#out + 1] = steps[first]
     for i = first + 1, #steps do
         local x = steps[i]
-        if near(x.spot) and doableNow(x) then out[#out + 1] = x; pulled[i] = true end
+        if doableNow(x) then
+            if x.kind == "do" and x.target and #x.target.spots > 0 then
+                -- An objective counts as here when any of its camps is.
+                local sp, d = nearestOf(x.target, anchor)
+                if d and d <= NEARBY_DO then x.spot = sp; out[#out + 1] = x; pulled[i] = true end
+            elseif near(x.spot) then
+                out[#out + 1] = x; pulled[i] = true
+            end
+        end
     end
     -- Quests this guide doesn't cover, given out here.
     for _, giver in pairs(QCG:GiversOnMap(anchor.map)) do
@@ -429,7 +527,8 @@ local function groupSteps(steps)
     local groups, cur = {}, nil
     for _, x in ipairs(steps) do
         local sp = x.spot
-        if cur and sp and sp.cont and cur.spot.cont and (distance(cur.spot, sp) or FAR) <= NEARBY then
+        local limit = (x.kind == "do" or cur and cur.kind == "do") and NEARBY_DO or NEARBY
+        if cur and sp and sp.cont and cur.spot.cont and (distance(cur.spot, sp) or FAR) <= limit then
             table.insert(cur.steps, x)
             if x.outside then cur.outside = true end
         else
@@ -442,7 +541,7 @@ end
 
 local function stepText(x)
     local text = KIND_TEXT[x.kind]
-    if x.kind == "do" and x.spot and x.spot.label then text = x.spot.label end
+    if x.kind == "do" and x.target then text = x.target.label end
     return KIND_COLOR[x.kind] .. text .. ":|r " .. QCG:Name(x.qid)
 end
 
@@ -566,33 +665,7 @@ end
 local DONE_ICON = "|TInterface\\RAIDFRAME\\ReadyCheck-Ready:12|t "
 local TODO_ICON = "|TInterface\\RAIDFRAME\\ReadyCheck-Waiting:12|t "
 
--- The objective lines of a quest in the log: { text, finished } each.
-local function objectives(qid)
-    local out = {}
-    -- The game's own objective list, with counts, where the client has it.
-    if C_QuestLog and C_QuestLog.GetQuestObjectives then
-        local ok, list = pcall(C_QuestLog.GetQuestObjectives, qid)
-        if ok and type(list) == "table" then
-            for _, o in ipairs(list) do
-                local text = o.text or ""
-                if o.numRequired and o.numRequired > 0 and not text:find("%d+%s*/%s*%d+") then
-                    text = text .. ": " .. (o.numFulfilled or 0) .. "/" .. o.numRequired
-                end
-                if text ~= "" then out[#out + 1] = { text, o.finished } end
-            end
-            if #out > 0 then return out end
-        end
-    end
-    -- Else the quest log's lines.
-    local idx = C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(qid)
-    if (not idx or idx == 0) and GetQuestLogIndexByID then idx = GetQuestLogIndexByID(qid) end
-    if not idx or idx == 0 or not GetNumQuestLeaderBoards then return out end
-    for j = 1, GetNumQuestLeaderBoards(idx) or 0 do
-        local text, _, finished = GetQuestLogLeaderBoard(j, idx)
-        if text then out[#out + 1] = { text, finished } end
-    end
-    return out
-end
+local function objectives(qid) return QCG:LiveObjectives(qid) end
 
 -- Lines for the current stop: each step, and the objective counts of every quest being done there.
 function QCG:StopProgress(stop)
@@ -610,7 +683,7 @@ function QCG:StopProgress(stop)
                 (ready and "  |cff40c040ready|r" or (self:IsInLog(x.qid) and "  |cffff9933objectives not done|r" or "")))
         else
             local objs = objectives(x.qid)
-            add(self:StepDone(x), name .. ": |cffaaaaaa" .. label .. "|r")
+            add(self:StepDone(x), name .. ": |cffaaaaaa" .. (x.target and x.target.label or label) .. "|r")
             if #objs == 0 then
                 -- Not in the log yet: the objectives from the data, one per line.
                 local q = self.Quests[x.qid]
@@ -647,7 +720,17 @@ function QCG:StopProgress(stop)
                     end
                 end
             end
-            for _, o in ipairs(objs) do
+            -- Only this step's objective, where it can be told apart.
+            local mine = objs
+            if x.target and x.target.name then
+                local stem = x.target.name:sub(1, math.max(4, #x.target.name - 2)):lower()
+                local only = {}
+                for _, o in ipairs(objs) do
+                    if o[1]:lower():find(stem, 1, true) then only[#only + 1] = o end
+                end
+                if #only > 0 then mine = only end
+            end
+            for _, o in ipairs(mine) do
                 lines[#lines + 1] = "      " .. (o[2] and "|cff40c040" or "|cffffffff") .. o[1] .. "|r"
             end
         end

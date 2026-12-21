@@ -346,15 +346,39 @@ for iid in sorted(need_item):
     item_out[iid] = dict(name=it.get("name", ""), drops=drops, odrops=odrops, flags=it.get("flags") or 0)
 
 
+# Mobs come in camps. Spawn points within CAMP_RADIUS (map percent) of a camp's first point join
+# it; each camp is written as the middle of its points, biggest camps first, at most MAX_CAMPS.
+CAMP_RADIUS, MAX_CAMPS = 4.0, 12
+
+
+def camps(pts):
+    groups = []
+    for x, y in ((p[0], p[1]) for p in pts):
+        for g in groups:
+            if (x - g[0]) ** 2 + (y - g[1]) ** 2 <= CAMP_RADIUS ** 2:
+                g[2].append((x, y))
+                break
+        else:
+            groups.append([x, y, [(x, y)]])
+    groups.sort(key=lambda g: -len(g[2]))
+    out = []
+    for g in groups[:MAX_CAMPS]:
+        xs, ys = zip(*g[2])
+        # The spawn point nearest the middle, so the spot is where a mob really stands.
+        mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+        out.append(min(g[2], key=lambda p: (p[0] - mx) ** 2 + (p[1] - my) ** 2))
+    return out
+
+
 def spawns(ent):
     out = {}
     sp = ent.get("spawns") or {}
     if isinstance(sp, list):
         sp = {}
     for zone, pts in sp.items():
-        pts = [p for p in pts if isinstance(p, list) and len(p) >= 2 and p[0] is not None and p[1] is not None][:12]
+        pts = [p for p in pts if isinstance(p, list) and len(p) >= 2 and p[0] is not None and p[1] is not None]
         if pts:
-            out[int(zone)] = [c for p in pts for c in (round(p[0], 1), round(p[1], 1))]  # x1,y1,x2,y2,...
+            out[int(zone)] = [c for p in camps(pts) for c in (round(p[0], 1), round(p[1], 1))]  # x1,y1,x2,y2,...
     return out
 
 
