@@ -104,6 +104,7 @@ function QCG:BuildGuide(key)
     local steps = self:OrderActions(plan, deps, why, inGroup)
     local zoneMap = key:sub(1, 1) == "m" and tonumber(key:sub(2)) or nil
     if zoneMap then steps = self:PlaceOutsideSteps(steps, deps, zoneMap) end
+    steps = self:KeepStepOrder(steps, deps)
 
     local skipped = {}
     for qid, by in pairs(closed) do skipped[#skipped + 1] = { qid = qid, by = by } end
@@ -550,15 +551,19 @@ function QCG:OrderActions(plan, deps, why, inGroup)
     end
 
     -- Keep the log under the limit: a pick-up that would overfill it waits for the next hand-in.
+    -- The game's own log size (Forever allows more than Classic's 20).
+    local logLimit = (C_QuestLog and C_QuestLog.GetMaxNumQuestsCanAccept and C_QuestLog.GetMaxNumQuestsCanAccept())
+        or MAX_QUESTS or LOG_LIMIT
     local active = self:LogCount()
     local i = 1
     while i <= #route do
         local x = route[i]
-        if x.kind == "accept" and active >= LOG_LIMIT then
+        if x.kind == "accept" and active >= logLimit then
+            -- The next hand-in of another quest frees a slot.
             local j = i + 1
-            while route[j] and route[j].kind ~= "turnin" do j = j + 1 end
+            while route[j] and not (route[j].kind == "turnin" and route[j].qid ~= x.qid) do j = j + 1 end
             if not route[j] then break end
-            -- Move the pick-up, and its objectives before the hand-in, after the hand-in.
+            -- Move the pick-up, and this quest's other steps before that hand-in, after it.
             local moving = { x }
             for k = i + 1, j - 1 do
                 if route[k].qid == x.qid then moving[#moving + 1] = route[k] end
@@ -566,7 +571,7 @@ function QCG:OrderActions(plan, deps, why, inGroup)
             local keep = {}
             for k = i, j do
                 local y = route[k]
-                if y.qid ~= x.qid or y.kind == "turnin" then keep[#keep + 1] = y end
+                if y.qid ~= x.qid then keep[#keep + 1] = y end
             end
             for k = j, i, -1 do table.remove(route, k) end
             local pos = i
@@ -658,6 +663,56 @@ function QCG:PlaceOutsideSteps(steps, deps, zoneMap)
     end
     for _, x in ipairs(last) do x.finishElsewhere = true; rest[#rest + 1] = x end
     return rest
+end
+
+-- A last check that no step comes before one it waits for (pick-up, then objectives, then hand-in;
+-- prerequisites handed in before a pick-up): a step that would is held back until it can go.
+function QCG:KeepStepOrder(steps, deps)
+    local present = {}
+    for _, x in ipairs(steps) do present[x] = true end
+    local byQuest = {}
+    for _, x in ipairs(steps) do
+        byQuest[x.qid] = byQuest[x.qid] or {}
+        table.insert(byQuest[x.qid], x)
+    end
+    local emitted, out, held = {}, {}, {}
+    local function ready(x)
+        for _, y in ipairs(byQuest[x.qid]) do
+            if y ~= x and not emitted[y] then
+                if (x.kind == "do" and y.kind == "accept") or (x.kind == "turnin" and y.kind ~= "turnin") then return false end
+            end
+        end
+        if x.kind == "accept" then
+            for _, p in ipairs(deps[x.qid] or {}) do
+                for _, y in ipairs(byQuest[p] or {}) do
+                    if y.kind == "turnin" and not emitted[y] then return false end
+                end
+            end
+        end
+        return true
+    end
+    local function emit(x)
+        emitted[x] = true
+        out[#out + 1] = x
+        local again = true
+        while again do
+            again = false
+            for k, h in ipairs(held) do
+                if ready(h) then
+                    table.remove(held, k)
+                    emitted[h] = true
+                    out[#out + 1] = h
+                    again = true
+                    break
+                end
+            end
+        end
+    end
+    for _, x in ipairs(steps) do
+        if ready(x) then emit(x) else held[#held + 1] = x end
+    end
+    for _, h in ipairs(held) do out[#out + 1] = h end
+    return out
 end
 
 -- Whether a guide step is already done, from the character's state now.

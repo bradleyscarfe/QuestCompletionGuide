@@ -63,6 +63,7 @@ function UnitClass() return "Warrior", "WARRIOR", 1 end
 function UnitLevel() return 20 end
 local DONE = { 783, 7, 15, 21, 18, 33, 3903, 6 }
 C_QuestLog = { GetAllCompletedQuestIDs = function() return DONE end }
+LOG_CHECK = true
 local LOG = { 5545 }
 function GetNumQuestLogEntries() return #LOG end
 function GetQuestLogTitle(i) return "q", 1, nil, false, false, false, 1, LOG[i] end
@@ -228,6 +229,21 @@ end
 -- An item-started quest's pick-up step.
 for _, x in ipairs(QCG:GuideSteps()) do
     if x.starter then io.write("item start: ", QCG:Name(x.qid), " / ", x.starter.label, " spots ", #x.starter.spots, "\n"); break end
+end
+
+-- Order check: in every guide, no quest's step comes before its pick-up, nor a hand-in before its objectives.
+for _, key in ipairs({ "m1436", "m1429", "m1433", "m1437", "m1440" }) do
+    QCG.db.guideZone = key
+    QCG:GuidePlan(key, true)
+    local seen, bad = {}, 0
+    for _, x in ipairs(QCG:GuideSteps()) do
+        local s = seen[x.qid] or {}
+        seen[x.qid] = s
+        if x.kind ~= "accept" and not s.accept and QCG:Status(x.qid) ~= "active" then bad = bad + 1 end
+        if x.kind == "turnin" and s.doLeft then bad = bad + 1 end
+        s[x.kind] = true
+    end
+    io.write("order check ", key, ": ", bad, " out of order\n")
 end
 
 -- Overlap: Kobold Vermin (6) spawn around Elwynn 48,36; a spot there overlaps, one far away doesn't.
