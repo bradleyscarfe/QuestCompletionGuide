@@ -965,8 +965,15 @@ local shownSteps = {}
 local function drawSteps()
     wipe(shownSteps)
     local stopNo = 0
+    -- Step 0 and its headers go once your bags hold every prep item.
+    local prepLeft = false
     for _, e in ipairs(stepView) do
-        if e.steps then
+        if e.prep and not (GetItemCount and GetItemCount(e.prep) >= e.count) then prepLeft = true end
+    end
+    for _, e in ipairs(stepView) do
+        if e.prepHeader and not prepLeft then
+            -- hidden
+        elseif e.steps then
             local left = {}
             for _, x in ipairs(e.steps) do
                 if not QCG:StepDone(x) then left[#left + 1] = x end
@@ -1036,9 +1043,9 @@ local function rebuildSteps()
     -- Step 0: items quests want handed in that can be bought (auction house or a vendor).
     local prep = QCG:PrepItems(steps)
     if #prep > 0 then
-        stepView[#stepView + 1] = { header = "Step 0: prep - buy these before you start" }
+        stepView[#stepView + 1] = { header = "Step 0: prep - buy these before you start", prepHeader = true }
         for _, p in ipairs(prep) do stepView[#stepView + 1] = p end
-        stepView[#stepView + 1] = { header = "Route" }
+        stepView[#stepView + 1] = { header = "Route", prepHeader = true }
     end
     local stops = groupSteps(gatherFirstStop(steps))
     for k, g in ipairs(stops) do g.stopNo = k; stepView[#stepView + 1] = g end
@@ -1450,6 +1457,13 @@ login:SetScript("OnEvent", function()
         if not frame then createFrame() end
         frame:Show()
     end
+end)
+
+-- Bags change: redraw so prep rows drop off as soon as you have the items.
+local bags = CreateFrame("Frame")
+bags:RegisterEvent("BAG_UPDATE_DELAYED")
+bags:SetScript("OnEvent", function()
+    if frame and frame:IsShown() then drawSteps() end
 end)
 
 QCG:OnRefresh(function()
