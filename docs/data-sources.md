@@ -27,5 +27,6 @@ Every disagreement is listed in `docs/data-report.md` after each build.
 
 1. Extract each source to JSON with the scripts in `tools/extract/`
    (QuestieDB needs `pip install cbor2`, AllTheThings needs `pip install lupa`).
-2. Save Wowhead's Forever quest list rows as `wowhead.json` (id -> row).
+2. In a browser on wowhead.com/forever, run `tools/extract/wowhead.js` to collect the quest list rows, export fixed and choice rewards as `quest:item,itemxcount;...` (the current copies are in `tools/data/`), then `python3 -I tools/extract/wowhead_rewards.py <fixed> <choice> wowhead.json`.
+   Go slowly: Wowhead throttles bulk requests.
 3. `python3 -I tools/build_db.py <folder with the JSON files> .`

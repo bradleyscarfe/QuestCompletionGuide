@@ -90,6 +90,11 @@ def flatten_cost(cost):
     return out
 
 
+quest_rewards = collections.defaultdict(list)
+for _iid, _it in items.items():
+    for _q in _it.get("questRewards") or []:
+        quest_rewards[int(_q)].append(int(_iid))
+
 # ---------------------------------------------------------------- merge
 all_ids = set(map(int, qdb)) | set(map(int, qcdb)) | set(map(int, att)) | set(map(int, wh))
 quests = {}
@@ -100,7 +105,7 @@ for qid in sorted(all_ids):
     a = att_rec(qid)
     w = wh.get(k, {})
     src = (1 if q else 0) | (2 if c else 0) | (4 if a else 0) | (8 if w else 0)
-    for bit, name in ((1, "QuestieDB"), (2, "QuestCompletist"), (4, "AllTheThings"), (8, "Wowhead")):
+    for bit, name in ((1, "QuestieDB"), (2, "QuestCompletist"), (4, "AllTheThings"), (8, "Wowhead (quests with item rewards)")):
         if src & bit:
             contrib[name] += 1
 
@@ -238,12 +243,22 @@ for qid in sorted(all_ids):
     qitems |= set(flatten_cost(a.get("cost")))
     qitems |= set(st_item)
 
-    # rewards: Wowhead first, then ATT, then QuestieDB item->questRewards
+    # rewards: Wowhead (knows fixed vs choice and counts), then QuestieDB, then ATT
     rew_fixed = [[int(x[0]), int(x[1]) if len(x) > 1 else 1] for x in (w.get("itemrewards") or [])]
     rew_choice = [[int(x[0]), int(x[1]) if len(x) > 1 else 1] for x in (w.get("itemchoices") or [])]
-    if not w and a.get("rewardItems"):
-        rew_fixed = [[int(i), 1] for i in a["rewardItems"]]
-        report["rewards only from ATT (fixed/choice not known)"].append(qid)
+    q_rew = sorted(quest_rewards.get(qid, []))
+    a_rew = sorted({int(i) for i in a.get("rewardItems") or []})
+    w_rew = sorted({i for i, _ in rew_fixed + rew_choice})
+    if w_rew:
+        if q_rew and set(q_rew) != set(w_rew):
+            report["rewards differ QuestieDB vs Wowhead (Wowhead used)"].append(f"{qid} {name}: QuestieDB {q_rew} / Wowhead {w_rew}")
+    elif q_rew:
+        rew_fixed = [[i, 1] for i in q_rew]
+        if len(q_rew) > 1:
+            report["rewards from QuestieDB only (fixed or choice not known)"].append(f"{qid} {name}: {q_rew}")
+    elif a_rew:
+        rew_fixed = [[i, 1] for i in a_rew]
+        report["rewards from ATT only"].append(f"{qid} {name}: {a_rew}")
     money = w.get("money") or 0
     xp = w.get("xp") or 0
     rep = q.get("reputationReward") or w.get("reprewards") or []
@@ -415,6 +430,7 @@ for r in quests.values():
     cov["available quests"] += 1
     cov["with a starter"] += bool(r["st_npc"] or r["st_obj"] or r["st_item"])
     cov["with a turn-in"] += bool(r["en_npc"] or r["en_obj"])
+    cov["with item rewards"] += bool(r["rew_fixed"] or r["rew_choice"])
     cov["with reward data from Wowhead"] += bool(r["src"] & 8)
     cov["with quest items"] += bool(r["qitems"])
 with open(os.path.join(REPO, "docs", "data-report.md"), "w", encoding="utf-8") as f:
@@ -429,6 +445,10 @@ with open(os.path.join(REPO, "docs", "data-report.md"), "w", encoding="utf-8") a
     f.write("\n## Tags\n\n| Tag | Quests |\n|---|---|\n")
     for n, v in fc.most_common():
         f.write(f"| {n} | {v} |\n")
+    f.write("\n## Known gaps\n\n"
+            "- Wowhead rewards were read from its quest lists; about 830 quests were not reached before Wowhead started throttling. Their rewards come from QuestieDB or ATT, where fixed and choice rewards are not told apart.\n"
+            "- QuestieDB's faction, race and class specific corrections (applied in game by QuestieDB) are not folded in yet.\n"
+            "- Quests with no name in any source are left out (listed below).\n")
     f.write("\n## Disagreements and gaps\n\nEach list shows at most 200 entries; the counts are complete.\n")
     for n, v in sorted(report.items()):
         f.write(f"\n### {n} ({len(v)})\n\n")
