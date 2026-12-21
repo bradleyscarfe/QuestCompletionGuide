@@ -328,7 +328,12 @@ local function createFrame()
     guide:SetSize(70, 22)
     guide:SetPoint("RIGHT", filters, "LEFT", -4, 0)
     guide:SetText("Guide")
-    guide:SetScript("OnClick", function() if QCG.ToggleGuide then QCG:ToggleGuide() end end)
+    guide:SetScript("OnClick", function()
+        -- The guide for the zone picked here; "here" and "all zones" mean where you are now.
+        local key = QCG.db.listZone
+        if not key or key == "auto" or key == "all" then key = QCG:CurrentZoneKey() end
+        QCG:OpenGuide(key)
+    end)
 
     searchBox = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
     searchBox:SetSize(200, 20)

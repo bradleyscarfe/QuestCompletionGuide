@@ -4,7 +4,8 @@ prerequisites earlier in a chain and breadcrumbs that lead in from other zones. 
 local _, QCG = ...
 local F = QCG.QuestFields
 
-local WIDTH, HEIGHT = 720, 540
+local WIDTH, HEIGHT = 500, 540
+local PANE = WIDTH - 50 -- the steps pane's inner width
 local ZONE_ROWS, STEP_ROWS, ROW_HEIGHT = 30, 30, 16
 local PROGRESS_LINES, PROGRESS_HEIGHT = 9, 158
 
@@ -1216,9 +1217,7 @@ end
 
 function QCG:RefreshGuide()
     if not (frame and frame:IsShown()) then return end
-    buildZoneView()
     rebuildSteps()
-    drawZones()
     drawSteps()
     drawProgress()
 end
@@ -1340,30 +1339,9 @@ local function createFrame()
     close:SetPoint("TOPRIGHT", -2, -2)
     close:SetScript("OnClick", function() QCG.db.guideOpen = false; frame:Hide() end)
 
-    -- Left: zones and dungeons.
-    local zonesPane = CreateFrame("Frame", nil, frame)
-    zonesPane:SetPoint("TOPLEFT", 12, -34)
-    zonesPane:SetPoint("BOTTOMLEFT", 12, 12)
-    zonesPane:SetWidth(210)
-    zoneRows = makeRows(zonesPane, ZONE_ROWS, 0, -8, 190)
-    for _, row in ipairs(zoneRows) do
-        row:SetScript("OnClick", function(self)
-            local e = self.entry
-            if e and e.key then
-                QCG.db.guideZone = e.key
-                QCG:GuidePlan(e.key, true)
-                stepOffset = 0
-                QCG:RefreshGuide()
-            end
-        end)
-    end
-    zoneSlider = makeSlider(zonesPane, -8, 4, 192, function(v) if v ~= zoneOffset then zoneOffset = v; drawZones() end end)
-    zonesPane:EnableMouseWheel(true)
-    zonesPane:SetScript("OnMouseWheel", function(_, d) zoneOffset = math.max(0, zoneOffset - d * 3); drawZones() end)
-
-    -- Right: the steps.
+    -- The steps. The zone is picked in the quest list; its Guide button opens it here.
     local stepsPane = CreateFrame("Frame", nil, frame)
-    stepsPane:SetPoint("TOPLEFT", 232, -34)
+    stepsPane:SetPoint("TOPLEFT", 12, -34)
     stepsPane:SetPoint("BOTTOMRIGHT", -12, 12)
     header = stepsPane:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     header:SetPoint("TOPLEFT", 4, -4)
@@ -1378,10 +1356,10 @@ local function createFrame()
     end)
     sub = stepsPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", 4, -26)
-    sub:SetWidth(WIDTH - 260)
+    sub:SetWidth(PANE + 10)
     sub:SetJustifyH("LEFT")
     local rowsTop = -46 - PROGRESS_HEIGHT - 6
-    stepRows = makeRows(stepsPane, math.floor((HEIGHT - 46 + rowsTop - 8) / ROW_HEIGHT), 0, rowsTop, WIDTH - 270)
+    stepRows = makeRows(stepsPane, math.floor((HEIGHT - 46 + rowsTop - 8) / ROW_HEIGHT), 0, rowsTop, PANE)
     for _, row in ipairs(stepRows) do
         row.left:SetPoint("RIGHT", -170, 0)
         row.right:SetWidth(166)
@@ -1389,7 +1367,7 @@ local function createFrame()
         row:SetScript("OnLeave", GameTooltip_Hide)
         row:SetScript("OnClick", stepClick)
     end
-    stepSlider = makeSlider(stepsPane, rowsTop, 4, WIDTH - 266, function(v) if v ~= stepOffset then stepOffset = v; drawSteps() end end)
+    stepSlider = makeSlider(stepsPane, rowsTop, 4, PANE + 4, function(v) if v ~= stepOffset then stepOffset = v; drawSteps() end end)
 
     -- Top: the current stop's progress, above the steps.
     progress = CreateFrame("Frame", nil, stepsPane, "BackdropTemplate")
@@ -1418,6 +1396,20 @@ local function createFrame()
         QCG:RefreshGuide()
     end)
     frame:Hide()
+end
+
+-- Opens the guide on a zone or dungeon (a key from the quest list's groups).
+function QCG:OpenGuide(key)
+    if not frame then createFrame() end
+    key = key or self:CurrentZoneKey()
+    if key and key ~= self.db.guideZone then
+        self.db.guideZone = key
+        self:GuidePlan(key, true)
+        stepOffset = 0
+    end
+    self.db.guideOpen = true
+    if frame:IsShown() then self:RefreshGuide() else frame:Show() end
+    self:UpdateGuideTarget()
 end
 
 function QCG:ToggleGuide()
