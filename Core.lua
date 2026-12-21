@@ -455,6 +455,59 @@ function QCG:Invalidate()
     end)
 end
 
+---------------------------------------------------------------------- kill counts
+-- Our own count of kills for quests in the log, for objectives the game reports only as 0/1.
+local function killStore()
+    local who = (UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "?")
+    QCG.db.kills = QCG.db.kills or {}
+    QCG.db.kills[who] = QCG.db.kills[who] or {}
+    return QCG.db.kills[who]
+end
+
+function QCG:KillCount(qid, npc)
+    local k = killStore()[qid]
+    return k and k[npc] or 0
+end
+
+local function onKill(destGUID)
+    local kind, _, _, _, _, npc = strsplit("-", destGUID or "")
+    if kind ~= "Creature" then return end
+    npc = tonumber(npc)
+    if not npc then return end
+    local store
+    for qid in pairs(inLog) do
+        local q = Quests[qid]
+        local kill = q and q[F.obj_kill]
+        if kill and not logComplete[qid] then
+            for i = 1, #kill, 2 do
+                if kill[i] == npc then
+                    store = store or killStore()
+                    store[qid] = store[qid] or {}
+                    store[qid][npc] = math.min((store[qid][npc] or 0) + 1, kill[i + 1] or 1)
+                    QCG:Invalidate()
+                end
+            end
+        end
+    end
+end
+
+local function isOurs(guid)
+    if guid == UnitGUID("player") or guid == UnitGUID("pet") then return true end
+    for i = 1, 4 do
+        if guid == UnitGUID("party" .. i) or guid == UnitGUID("partypet" .. i) then return true end
+    end
+    return false
+end
+
+-- Kills for quests that left the log are forgotten.
+local function pruneKills()
+    if not QCG.db then return end
+    local store = killStore()
+    for qid in pairs(store) do
+        if not inLog[qid] then store[qid] = nil end
+    end
+end
+
 ---------------------------------------------------------------------- events
 local ev = CreateFrame("Frame")
 local function safeRegister(event) pcall(ev.RegisterEvent, ev, event) end
@@ -484,7 +537,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if C_Calendar and C_Calendar.OpenCalendar then pcall(C_Calendar.OpenCalendar) end
         readHolidays()
         for _, e in ipairs({ "QUEST_TURNED_IN", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "PLAYER_LEVEL_UP",
-            "SKILL_LINES_CHANGED", "CALENDAR_UPDATE_EVENT_LIST" }) do
+            "SKILL_LINES_CHANGED", "CALENDAR_UPDATE_EVENT_LIST", "COMBAT_LOG_EVENT_UNFILTERED" }) do
             safeRegister(e)
         end
         if QCG.OnLogin then QCG:OnLogin() end
@@ -493,8 +546,12 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         completed[arg1] = true
         inLog[arg1] = nil
         QCG:Invalidate()
+    elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
+        local _, sub, _, source, _, _, _, dest = CombatLogGetCurrentEventInfo()
+        if sub == "PARTY_KILL" and isOurs(source) then onKill(dest) end
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" then
         readLog()
+        pruneKills()
         QCG:Invalidate()
     elseif event == "SKILL_LINES_CHANGED" then
         wipe(skillRanks)

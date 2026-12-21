@@ -67,6 +67,10 @@ local LOG = { 5545 }
 function GetNumQuestLogEntries() return #LOG end
 function GetQuestLogTitle(i) return "q", 1, nil, false, false, false, 1, LOG[i] end
 function GetItemInfo() return nil end
+function UnitName() return "Test" end
+function GetRealmName() return "R" end
+function UnitGUID(u) return u == "player" and "Player-1" or nil end
+strsplit = function(sep, s) local t = {} for p in (s .. sep):gmatch("(.-)%" .. sep) do t[#t + 1] = p end return unpack(t) end
 local MAPS = { [1429] = { name = "Elwynn Forest", parentMapID = 1415 }, [1415] = { name = "Eastern Kingdoms", parentMapID = 947 } }
 C_Map = {
     GetMapInfo = function(id) return MAPS[id] or { name = "Map" .. id, parentMapID = 1414 } end,
@@ -210,6 +214,19 @@ QCG:UpdateGuideTarget()
 local t = QCG:GetTarget()
 io.write("arrow target: ", t and (t.title .. " / " .. t.sub .. string.format(" at %d %.1f,%.1f", t.map, t.x, t.y)) or "none", "\n")
 QCG:UpdateArrow()
+
+-- A kill for quest 7 (Kobold Vermin, 10 needed) while it is in the log, when the game says 0/1.
+table.insert(LOG, 7)
+DONE[4] = 0
+local cl
+function CombatLogGetCurrentEventInfo() return 0, "PARTY_KILL", false, "Player-1", "", 0, 0, "Creature-0-1-2-3-6-0000" end
+fire("QUEST_LOG_UPDATE"); runTimers()
+fire("COMBAT_LOG_EVENT_UNFILTERED"); fire("COMBAT_LOG_EVENT_UNFILTERED"); runTimers()
+function GetQuestLogIndexByID(q) return q == 7 and 2 or 0 end
+function GetNumQuestLeaderBoards() return 1 end
+function GetQuestLogLeaderBoard() return "Kobold Vermin slain: 0/1", "monster", false end
+io.write("kills counted: ", QCG:KillCount(7, 6), "\n")
+io.write(table.concat(QCG:StopProgress({ steps = { { kind = "do", qid = 7, spot = { label = "Kill Kobold Vermin" } } } }), "\n"), "\n")
 
 -- Turning in a quest updates statuses.
 local before6 = QCG:Status(5545)

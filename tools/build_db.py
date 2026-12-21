@@ -20,6 +20,7 @@ QuestCompletist fill gaps and flag breadcrumbs, lockouts, quest items and tags.
 Usage: python3 -I tools/build_db.py <sources-dir> <repo-dir>
 """
 import collections
+import re
 import json
 import os
 import sys
@@ -234,6 +235,16 @@ for qid in sorted(all_ids):
     obj_obj = pairs(ob.get("2"))
     obj_item = pairs(ob.get("3"))
     obj_text = q.get("objectivesText") or []
+    # QuestieDB has no counts: read them from the objective text ("kill 15 Defias Trappers").
+    text_all = " ".join(t for t in obj_text if isinstance(t, str))
+    for group, table in ((obj_kill, npcs), (obj_obj, objs), (obj_item, items)):
+        for e in group:
+            ename = ((table or {}).get(str(e[0])) or {}).get("name") or ""
+            stem = ename[:max(4, len(ename) - 2)]
+            if stem:
+                m = re.search(r"(\d+)\s+(?:of\s+(?:the\s+)?)?" + re.escape(stem), text_all, re.I)
+                if m:
+                    e[1] = int(m.group(1))
 
     # quest items: everything a player picks up for this quest that is useless after
     qitems = set(i for i, _ in obj_item)
