@@ -20,10 +20,11 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   the left; the right side lists every quest you have left there in order, after
   the prerequisites and breadcrumbs that start elsewhere (shown in orange).
   Hover a step for what to do next; click it for a waypoint.
-- The guide's steps are pick up, do and turn in, ordered by distance from where
-  you are and by level: it picks up everything at a hub, does nearby objectives,
-  and hands in on the way past, keeping the quest log under 20. Re-plan works the
-  order out again from where you stand.
+- The guide's steps are pick up, each objective, and turn in. The route is planned
+  for the least travel: whole chains first, then every other quest fitted in where
+  the route already passes, each objective at whichever mob camp costs least, then
+  single steps moved to cheaper places, keeping the quest log under 20. Re-plan
+  works it out again from where you stand.
 - Steps within 100 yards of each other are one stop: pick up, hand in and do
   everything there at once. The panel at the top of the guide shows the
   current stop: each step ticked off as you do it, objective counts from your
