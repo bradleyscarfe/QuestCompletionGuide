@@ -8,15 +8,35 @@ leftover quest item can be destroyed once its quest is done.
 
 Dungeon, raid, class, profession and seasonal quests can each be turned on or off.
 
+## Using it
+
+- `/qcg` opens the quest list. It follows the zone you are in; the zone button
+  picks another zone or "All zones". Hover a quest for where it starts, what it
+  needs, its chain, quest items and rewards. Click it for a waypoint to the giver.
+- The Filters button turns quest types (dungeon, raid, class, profession,
+  seasonal, PvP, repeatable) on or off, and chooses whether completed, not yet
+  available and missed quests are listed.
+- The world map shows a pin on every quest giver with a quest you can take now.
+- `/qcg map` turns the pins on or off; `/qcg sync` reads your completed quests again.
+
+Quest status: available (yellow), in your log (blue), not yet (grey: a
+prerequisite or level is missing), missed (red: a breadcrumb you skipped, or a
+quest closed by another one you took), completed (green).
+
 ## Status
 
 - [x] Step 1: quest database (`Data/`, built by `tools/build_db.py`)
-- [ ] Step 2: list and map views
+- [x] Step 2: list and map views (first version, in testing)
 - [ ] Step 3: completion guide
 - [ ] Step 4: Quartermaster widgets
 
 See `docs/data-sources.md` for where the data comes from and
 `docs/data-report.md` for coverage and every disagreement between sources.
+
+## Testing offline
+
+`lua5.1 tools/test/run.lua` loads the addon with a stub WoW API and drives the
+list, tooltips and map pins.
 
 ## Licence
 

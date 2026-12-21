@@ -1,0 +1,181 @@
+-- Offline smoke test: loads the addon in plain Lua 5.1 with a stub WoW API, then drives the list
+-- and the map provider. Usage (from the repo root): lua5.1 tools/test/run.lua
+local unpack = unpack or table.unpack
+local log = {}
+local function noop() end
+
+-- A frame or texture: any method not defined is a no-op returning nil.
+local Obj = {}
+Obj.__index = function(t, k)
+    if k == "lines" or k == "atlas" then return nil end
+    local v = rawget(Obj, k)
+    if v ~= nil then return v end
+    return noop
+end
+local function newObj(kind) return setmetatable({ kind = kind, shown = true, scripts = {}, events = {} }, Obj) end
+function Obj:SetScript(name, fn) self.scripts[name] = fn end
+function Obj:GetScript(name) return self.scripts[name] end
+function Obj:RegisterEvent(e) self.events[e] = true; frames_by_event[e] = frames_by_event[e] or {}; table.insert(frames_by_event[e], self) end
+function Obj:Show() self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
+function Obj:Hide() self.shown = false end
+function Obj:IsShown() return self.shown end
+function Obj:SetText(t) rawset(self, "_text", t) end
+function Obj:GetText() return rawget(self, "_text") or "" end
+function Obj:CreateFontString() return newObj("FontString") end
+function Obj:CreateTexture() return newObj("Texture") end
+function Obj:SetAtlas(a) self.atlas = a; return true end
+function Obj:AddLine(t) table.insert(self.lines, t or "") end
+function Obj:AddDoubleLine(a, b) table.insert(self.lines, (a or "") .. " | " .. (b or "")) end
+function Obj:SetOwner() self.lines = {} end
+frames_by_event = {}
+
+function CreateFrame(kind, name, parent, template)
+    local f = newObj(kind)
+    f.shown = kind ~= "Frame" or name == nil
+    if name then _G[name] = f end
+    return f
+end
+UIParent = newObj("Frame")
+GameTooltip = newObj("GameTooltip"); GameTooltip.lines = {}
+UISpecialFrames = {}
+tinsert = table.insert
+wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
+bit = { band = function(a, b)
+    local r, p = 0, 1
+    while a > 0 and b > 0 do
+        if a % 2 == 1 and b % 2 == 1 then r = r + p end
+        a, b, p = math.floor(a / 2), math.floor(b / 2), p * 2
+    end
+    return r
+end }
+SlashCmdList = {}
+local timers = {}
+C_Timer = { After = function(_, fn) table.insert(timers, fn) end }
+local function runTimers() while #timers > 0 do table.remove(timers, 1)() end end
+function GameTooltip_Hide() end
+function InCombatLockdown() return false end
+function print(...) table.insert(log, table.concat({ ... }, " ")) end
+
+-- A level 20 Human Warrior in Elwynn Forest who has done a few early quests.
+function UnitFactionGroup() return "Alliance" end
+function UnitRace() return "Human", "Human", 1 end
+function UnitClass() return "Warrior", "WARRIOR", 1 end
+function UnitLevel() return 20 end
+local DONE = { 783, 7, 15, 21, 18, 33, 3903, 6 }
+C_QuestLog = { GetAllCompletedQuestIDs = function() return DONE end }
+local LOG = { 5545 }
+function GetNumQuestLogEntries() return #LOG end
+function GetQuestLogTitle(i) return "q", 1, nil, false, false, false, 1, LOG[i] end
+function GetItemInfo() return nil end
+local MAPS = { [1429] = { name = "Elwynn Forest", parentMapID = 1415 }, [1415] = { name = "Eastern Kingdoms", parentMapID = 947 } }
+C_Map = {
+    GetMapInfo = function(id) return MAPS[id] or { name = "Map" .. id, parentMapID = 1414 } end,
+    GetAreaInfo = function(id) return "Area" .. id end,
+    GetBestMapForUnit = function() return 1429 end,
+    CanSetUserWaypointOnMap = function() return true end,
+    SetUserWaypoint = function() table.insert(log, "waypoint set") end,
+}
+UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { m, x, y } end }
+function CreateFromMixins(...) local t = {} for _, m in ipairs({ ... }) do for k, v in pairs(m) do t[k] = v end end return t end
+MapCanvasPinMixin = {}
+local pins = {}
+local mapObj = {
+    GetMapID = function() return 1429 end,
+    RemoveAllPinsByTemplate = function() pins = {} end,
+    AcquirePin = function(self, template, ...)
+        local pin = CreateFromMixins(QuestCompletionGuidePinMixin)
+        pin.Texture = newObj("Texture")
+        pin.SetPosition = function(p, x, y) p.x, p.y = x, y end
+        pin.GetMap = function() return self end
+        pin:OnAcquired(...)
+        table.insert(pins, pin)
+    end,
+}
+MapCanvasDataProviderMixin = { GetMap = function(self) return self.owningMap end }
+WorldMapFrame = newObj("Frame")
+function WorldMapFrame:AddDataProvider(p) p.owningMap = mapObj; self.provider = p end
+UIDropDownMenu_CreateInfo = function() return {} end
+local menuItems
+UIDropDownMenu_AddButton = function(info) table.insert(menuItems, info) end
+UIDropDownMenu_Initialize = function(menu, fn) menu.init = fn end
+ToggleDropDownMenu = function(level, _, menu) menuItems = {}; menu.init(menu, level, nil) end
+CloseDropDownMenus = noop
+
+-- Load in TOC order.
+collectgarbage("collect")
+local before = collectgarbage("count")
+local ns = {}
+for line in io.lines("QuestCompletionGuide.toc") do
+    local f = line:match("^([%w_\\]+%.lua)%s*$")
+    if f then
+        local chunk = assert(loadfile((f:gsub("\\", "/"))))
+        chunk("QuestCompletionGuide", ns)
+    end
+end
+collectgarbage("collect")
+local dataKB = collectgarbage("count") - before
+
+local function fire(event, ...)
+    for _, f in ipairs(frames_by_event[event] or {}) do f.scripts.OnEvent(f, event, ...) end
+end
+fire("ADDON_LOADED", "QuestCompletionGuide")
+fire("PLAYER_LOGIN")
+runTimers()
+
+local QCG = ns
+local counts = {}
+for qid in pairs(QCG.Quests) do local s = QCG:Status(qid); counts[s] = (counts[s] or 0) + 1 end
+local parts = {}
+for k, v in pairs(counts) do parts[#parts + 1] = k .. "=" .. v end
+table.sort(parts)
+io.write("statuses: ", table.concat(parts, " "), "\n")
+
+-- The list on "where I am".
+SlashCmdList.QUESTCOMPLETIONGUIDE("")
+runTimers()
+local list = _G.QuestCompletionGuideList
+assert(list and list.shown, "list did not open")
+QCG:RefreshList()
+local function showView(n)
+    for i = 1, math.min(n, #QCG.listView) do
+        local e = QCG.listView[i]
+        io.write("  ", e.header or (QCG:Status(e.qid) .. " [" .. (QCG:Get(e.qid, "level") or "?") .. "] " .. QCG:Name(e.qid)), "\n")
+    end
+    io.write("  (", #QCG.listView, " rows)\n")
+end
+io.write("--- list, where I am (Elwynn) ---\n"); showView(12)
+-- Tooltip for a quest with rewards and a chain.
+GameTooltip:SetOwner()
+QCG:QuestTooltip(GameTooltip, 6)
+io.write("\n--- tooltip for quest 6 ---\n", table.concat(GameTooltip.lines, "\n"), "\n")
+GameTooltip:SetOwner()
+QCG:QuestTooltip(GameTooltip, 54)
+io.write("--- tooltip for quest 54 ---\n", table.concat(GameTooltip.lines, "\n"), "\n")
+
+-- All zones view and the filters menu.
+QCG.db.listZone = "all"; QCG:RefreshList()
+io.write("--- list, all zones ---\n"); showView(5)
+QCG.db.listZone = "auto"; QCG:RefreshList()
+local menu = CreateFrame("Frame", "QuestCompletionGuideMenu")
+local initFn
+UIDropDownMenu_Initialize = function(m, fn) m.init = fn; initFn = fn end
+menu.kind = "zones"; menuItems = {}; QCG.ToggleList(QCG); QCG.ToggleList(QCG)
+
+
+-- Map pins on Elwynn Forest.
+WorldMapFrame.provider:RefreshAllData()
+io.write("Elwynn pins: ", #pins, "\n")
+if pins[1] then
+    GameTooltip:SetOwner(); pins[1]:OnMouseEnter()
+    io.write("--- first pin tooltip ---\n", table.concat(GameTooltip.lines, "\n"), "\n")
+    pins[1]:OnMouseClickAction("LeftButton")
+end
+
+-- Turning in a quest updates statuses.
+local before6 = QCG:Status(5545)
+fire("QUEST_TURNED_IN", 5545)
+runTimers()
+io.write("5545: ", before6, " -> ", QCG:Status(5545), "\n")
+collectgarbage("collect")
+io.write(string.format("memory: data %.1f MB, total after use %.1f MB\n", dataKB / 1024, collectgarbage("count") / 1024))
+io.write("log: ", table.concat(log, " / "), "\n")

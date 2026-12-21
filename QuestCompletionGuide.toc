@@ -1,0 +1,20 @@
+## Interface: 16001
+## Title: Quest Completion Guide
+## Notes: Every quest on one character: where it starts, what it needs, and what you have left.
+## Author: Brad
+## Version: 0.1.0
+## IconAtlas: QuestNormal
+## Category: Quests
+## SavedVariables: QuestCompletionGuideDB
+## X-License: GPLv3
+
+Data\Quests.lua
+Data\Npcs.lua
+Data\Objects.lua
+Data\Items.lua
+Data\Zones.lua
+
+Core.lua
+List.lua
+Map.lua
+QuestCompletionGuide.xml
