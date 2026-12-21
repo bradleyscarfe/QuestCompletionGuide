@@ -20,6 +20,14 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   the left; the right side lists every quest you have left there in order, after
   the prerequisites and breadcrumbs that start elsewhere (shown in orange).
   Hover a step for what to do next; click it for a waypoint.
+- The guide's steps are pick up, do and turn in, ordered by distance from where
+  you are and by level: it picks up everything at a hub, does nearby objectives,
+  and hands in on the way past, keeping the quest log under 20. Re-plan works the
+  order out again from where you stand.
+- An arrow (our own) points to the guide's next step, with its distance, and the
+  world map marks the spot. Drag the arrow to move it; right-click hides it until
+  the next step. `/qcg arrow` turns it on or off. Clicking a quest or a map pin
+  points the arrow there instead.
 - The world map shows a pin on every quest giver with a quest you can take now.
 - `/qcg map` turns the pins on or off; `/qcg sync` reads your completed quests again.
 

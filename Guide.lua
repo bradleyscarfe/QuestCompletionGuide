@@ -96,65 +96,11 @@ function QCG:BuildGuide(key)
         end
     end
 
-    -- Order: a quest after everything it depends on. Among the quests ready to go, stay with the
-    -- same quest giver when the level allows, then go by required level, outside quests first.
-    local pending, ready, steps = {}, {}, {}
-    local count = {}
+    local plan = {}
     for qid, on in pairs(chosen) do
-        if on and not closed[qid] then
-            local n = 0
-            for _, p in ipairs(deps[qid]) do if chosen[p] and not closed[p] then n = n + 1 end end
-            count[qid] = n
-            pending[qid] = true
-        end
+        if on and not closed[qid] then plan[#plan + 1] = qid end
     end
-    local dependents = {}
-    for qid in pairs(pending) do
-        for _, p in ipairs(deps[qid]) do
-            if pending[p] then
-                dependents[p] = dependents[p] or {}
-                table.insert(dependents[p], qid)
-            end
-        end
-    end
-    for qid in pairs(pending) do if count[qid] == 0 then ready[#ready + 1] = qid end end
-    local function level(qid) return self:Get(qid, "level") or self:Get(qid, "req") or 0 end
-    local lastGiver, lastLevel = nil, 0
-    while #ready > 0 do
-        local best, bestI
-        for i, qid in ipairs(ready) do
-            local better
-            if not best then
-                better = true
-            else
-                local sameA = lastGiver and giverKey(qid) == lastGiver and level(qid) <= lastLevel + 2
-                local sameB = lastGiver and giverKey(best) == lastGiver and level(best) <= lastLevel + 2
-                if sameA ~= sameB then
-                    better = sameA
-                elseif level(qid) ~= level(best) then
-                    better = level(qid) < level(best)
-                elseif (not inGroup[qid]) ~= (not inGroup[best]) then
-                    better = not inGroup[qid]
-                else
-                    better = qid < best
-                end
-            end
-            if better then best, bestI = qid, i end
-        end
-        table.remove(ready, bestI)
-        steps[#steps + 1] = { qid = best, why = why[best], outside = not inGroup[best] }
-        lastGiver, lastLevel = giverKey(best), math.max(lastLevel, level(best))
-        for _, dq in ipairs(dependents[best] or {}) do
-            count[dq] = count[dq] - 1
-            if count[dq] == 0 then ready[#ready + 1] = dq end
-        end
-        pending[best] = nil
-    end
-    -- Anything left is in a prerequisite loop in the data: list it at the end rather than lose it.
-    local rest = {}
-    for qid in pairs(pending) do rest[#rest + 1] = qid end
-    table.sort(rest)
-    for _, qid in ipairs(rest) do steps[#steps + 1] = { qid = qid, why = why[qid], outside = not inGroup[qid] } end
+    local steps = self:OrderActions(plan, deps, why, inGroup)
 
     local skipped = {}
     for qid, by in pairs(closed) do skipped[#skipped + 1] = { qid = qid, by = by } end
@@ -162,24 +108,198 @@ function QCG:BuildGuide(key)
     return steps, skipped
 end
 
--- What to do next for a step: text, and where (map, x, y).
-local function nextAction(qid)
-    local status = QCG:Status(qid)
-    if status == "active" then
-        local map, x, y, area, name = QCG:EnderOf(qid)
-        local where = area and (QCG:ZoneName(area) .. (x and string.format(" %.0f, %.0f", x, y) or "")) or ""
-        return "Finish, turn in to " .. (name or "?"), where, map, x, y, name
-    end
-    local kind, id, map, x, y, area = QCG:StarterOf(qid)
-    local name = kind == "npc" and QCG:NpcName(id) or kind == "obj" and QCG:ObjectName(id) or kind == "item" and QCG:ItemName(id) or "?"
-    local where = area and (QCG:ZoneName(area) .. (x and string.format(" %.0f, %.0f", x, y) or "")) or ""
-    if kind == "item" then
-        local drops = QCG.Items[id] and QCG.Items[id][2]
-        if drops and drops[1] then where = "drops from " .. QCG:NpcName(drops[1]) end
-        return "Loot " .. name .. " to start it", where
-    end
-    return "Pick up from " .. name, where, map, x, y, name
+---------------------------------------------------------------------- places
+-- A spot: { map, x, y, cont, north, west, label }.
+local function spot(map, x, y, label)
+    if not (map and x and y) then return label and { label = label } or nil end
+    local cont, north, west = QCG:WorldPos(map, x, y)
+    return { map = map, x = x, y = y, cont = cont, north = north, west = west, label = label }
 end
+
+local function distance(a, b)
+    if not (a and b and a.cont and b.cont) then return nil end
+    return QCG:Yards(a.cont, a.north, a.west, b.cont, b.north, b.west)
+end
+
+-- The spawn of an NPC or object nearest to a spot (or its first spawn).
+local function nearestSpawn(kind, id, near)
+    local rec = (kind == "npc" and QCG.Npcs or QCG.Objects)[id]
+    local spawns = rec and rec[kind == "npc" and 3 or 2]
+    if not spawns then return end
+    local best, bestD
+    for area, points in pairs(spawns) do
+        local map = QCG.AreaToMap[area]
+        if map then
+            for i = 1, #points - 1, 2 do
+                local s = spot(map, points[i], points[i + 1])
+                local d = near and distance(near, s) or 0
+                if not best or (d and (not bestD or d < bestD)) then best, bestD = s, d end
+                if not near then return best end
+            end
+        end
+    end
+    return best
+end
+
+local function pickUpSpot(qid)
+    local kind, id, map, x, y = QCG:StarterOf(qid)
+    if kind == "item" then
+        local item = QCG.Items[id]
+        local npc = item and item[2] and item[2][1]
+        local s = npc and nearestSpawn("npc", npc)
+        local label = "Loot " .. QCG:ItemName(id) .. (npc and (" from " .. QCG:NpcName(npc)) or "")
+        if s then s.label = label; return s end
+        return { label = label }
+    end
+    local name = kind == "npc" and QCG:NpcName(id) or kind == "obj" and QCG:ObjectName(id) or "?"
+    return spot(map, x, y, name) or { label = name }
+end
+
+-- Where the objectives are: the nearest spawn of the first thing to kill, loot or use.
+local function objectiveSpot(qid, near)
+    local q = QCG.Quests[qid]
+    local kill, items, objs = q[F.obj_kill], q[F.obj_item], q[F.obj_obj]
+    local tries = {}
+    for i = 1, #(kill or {}), 2 do tries[#tries + 1] = { "npc", kill[i], "Kill " .. QCG:NpcName(kill[i]) } end
+    for i = 1, #(items or {}), 2 do
+        local item = QCG.Items[items[i]]
+        local label = "Get " .. QCG:ItemName(items[i])
+        for _, n in ipairs(item and item[2] or {}) do tries[#tries + 1] = { "npc", n, label .. " from " .. QCG:NpcName(n) } end
+        for _, o in ipairs(item and item[3] or {}) do tries[#tries + 1] = { "obj", o, label .. " from " .. QCG:ObjectName(o) } end
+    end
+    for i = 1, #(objs or {}), 2 do tries[#tries + 1] = { "obj", objs[i], "Use " .. QCG:ObjectName(objs[i]) } end
+    if #tries == 0 then
+        -- No kill, loot or use objective: an exploration quest still has something to do first,
+        -- though the data has no place for it; a delivery or talk quest goes straight to turn-in.
+        local text = q[F.obj_text] and q[F.obj_text][1] or ""
+        local lower = text:lower()
+        if lower:find("explore") or lower:find("scout") or lower:find("search") or lower:find("find ") then
+            return { label = "Explore", text = text }
+        end
+        return nil
+    end
+    local best, bestD
+    for i, t in ipairs(tries) do
+        if i > 8 then break end
+        local s = nearestSpawn(t[1], t[2], near)
+        if s then
+            local d = distance(near, s)
+            if not best or (d and (not bestD or d < bestD)) then best, bestD = s, d; best.label = t[3] end
+        end
+    end
+    return best or { label = tries[1][3] }
+end
+
+local function turnInSpot(qid)
+    local map, x, y, _, name = QCG:EnderOf(qid)
+    return spot(map, x, y, name or "?") or { label = name or "?" }
+end
+
+---------------------------------------------------------------------- ordering
+local LOG_LIMIT = 20
+local FAR = 20000 -- yards: another continent, or no known place
+
+-- Orders pick up, objective and turn-in steps for a set of quests. Greedy nearest step from where
+-- you stand: a step is ready once its quest's prerequisites and breadcrumbs are turned in; pick-ups
+-- cost more the further the quest is above your level, and stop while the log is full.
+function QCG:OrderActions(plan, deps, why, inGroup)
+    local actions, byQuest = {}, {}
+    for _, qid in ipairs(plan) do
+        local a = { kind = "accept", qid = qid, spot = pickUpSpot(qid) }
+        local o = { kind = "do", qid = qid }
+        local t = { kind = "turnin", qid = qid, spot = turnInSpot(qid) }
+        o.spot = objectiveSpot(qid, a.spot)
+        local status = self:Status(qid)
+        a.done = status == "active"
+        o.done = self:IsLogComplete(qid) or not o.spot
+        byQuest[qid] = { a, o, t }
+        for _, x in ipairs({ a, o, t }) do
+            x.why, x.outside = why[qid], not inGroup[qid]
+            actions[#actions + 1] = x
+        end
+    end
+    local function turnedIn(p) return self:IsCompleted(p) or (byQuest[p] and byQuest[p][3].done) or not byQuest[p] end
+
+    local here = {}
+    here.cont, here.north, here.west = self:PlayerWorldPos()
+    if not here.cont then here = nil end
+    local level = UnitLevel("player") or 1
+    local active = self:LogCount()
+    local steps = {}
+    local left = 0
+    for _, x in ipairs(actions) do if not x.done then left = left + 1 end end
+    while left > 0 do
+        local best, bestCost
+        for _, x in ipairs(actions) do
+            if not x.done then
+                local q = byQuest[x.qid]
+                local ready
+                if x.kind == "accept" then
+                    ready = active < LOG_LIMIT
+                    for _, p in ipairs(deps[x.qid] or {}) do
+                        if not turnedIn(p) then ready = false; break end
+                    end
+                elseif x.kind == "do" then
+                    ready = q[1].done
+                else
+                    ready = q[1].done and q[2].done
+                end
+                if ready then
+                    local cost
+                    if x.spot and x.spot.cont then
+                        cost = here and distance(here, x.spot) or 0
+                        if not cost then cost = FAR end
+                    elseif x.kind == "do" then
+                        cost = 1500 -- somewhere we can't place: after the nearby steps
+                    else
+                        cost = FAR
+                    end
+                    if x.kind == "accept" then
+                        local ql = self:Get(x.qid, "level") or level
+                        cost = cost + math.max(0, ql - level) * 500 + ql * 30
+                    elseif x.kind == "turnin" then
+                        cost = cost - 50 -- hand in while passing by
+                    end
+                    if not bestCost or cost < bestCost then best, bestCost = x, cost end
+                end
+            end
+        end
+        if not best then break end
+        best.done = true
+        left = left - 1
+        steps[#steps + 1] = best
+        if best.spot and best.spot.cont then here = best.spot end
+        if best.kind == "accept" then active = active + 1 elseif best.kind == "turnin" then active = active - 1 end
+    end
+    -- Anything left waits on something outside this guide (or a loop in the data): keep it, at the end.
+    for _, x in ipairs(actions) do
+        if not x.done then steps[#steps + 1] = x end
+    end
+    for _, x in ipairs(actions) do x.done = nil end
+    return steps
+end
+
+-- Whether a guide step is already done, from the character's state now.
+function QCG:StepDone(x)
+    local status = self:Status(x.qid)
+    if status == "done" or status == "missed" then return true end
+    if x.kind == "accept" then return status == "active" end
+    if x.kind == "do" then return self:IsLogComplete(x.qid) end
+    return false
+end
+
+local KIND_TEXT = { accept = "Pick up", ["do"] = "Do", turnin = "Turn in" }
+local KIND_COLOR = { accept = "|cffffd100", ["do"] = "|cffffffff", turnin = "|cff66ff66" }
+
+-- What to do for a step: text, where, and the spot.
+local function nextAction(x)
+    local s = x.spot
+    local where = ""
+    if s and s.map then local info = C_Map.GetMapInfo(s.map); where = (info and info.name or "") .. string.format(" %.0f, %.0f", s.x, s.y) end
+    local verb = x.kind == "accept" and "Pick up from " or x.kind == "turnin" and "Turn in to " or ""
+    return verb .. (s and s.label or "?"), where, s
+end
+
 
 ---------------------------------------------------------------------- window
 local frame, zoneRows, stepRows, zoneSlider, stepSlider, header, sub
@@ -252,20 +372,52 @@ local function fillStep(row, e, index)
         return
     end
     local qid = e.qid
-    local status = QCG:Status(qid)
-    local mark = e.skipped and "|cff888888-|r" or (index == 1 and "|cff66ff66>|r" or " ")
-    row.left:SetText(string.format("%s |cffaaaaaa%d.|r %s%s|r |cff888888[%s]|r", mark, index, QCG:Color(status),
-        QCG:Name(qid), QCG:Get(qid, "level") or "?"))
     if e.skipped then
+        row.left:SetText("|cff888888- " .. QCG:Name(qid) .. "|r")
         row.right:SetText("|cff888888other branch of " .. QCG:Name(e.by) .. "|r")
-    else
-        local _, where = nextAction(qid)
-        row.right:SetText((e.outside and "|cffff9933" or "|cffaaaaaa") .. where .. "|r")
+        return
     end
+    local mark = index == 1 and "|cff66ff66>|r" or " "
+    local text = KIND_TEXT[e.kind]
+    if e.kind == "do" and e.spot and e.spot.label then text = e.spot.label end
+    row.left:SetText(string.format("%s |cffaaaaaa%d.|r %s%s:|r %s |cff888888[%s]|r", mark, index, KIND_COLOR[e.kind],
+        text, QCG:Name(qid), QCG:Get(qid, "level") or "?"))
+    local _, where = nextAction(e)
+    row.right:SetText((e.outside and "|cffff9933" or "|cffaaaaaa") .. where .. "|r")
 end
 
 local function drawZones() zoneOffset = drawList(zoneRows, zoneView, zoneOffset, zoneSlider, fillZone) end
 local function drawSteps() stepOffset = drawList(stepRows, stepView, stepOffset, stepSlider, fillStep) end
+
+-- The order is worked out once per zone and kept while you play it: it is worked out again when you
+-- pick the zone, press Re-plan, level up, or change the filters. Steps you have done drop off.
+local planCache = { key = nil, sig = nil, steps = nil, skipped = nil }
+
+local function planSignature()
+    local parts = { UnitLevel("player") or 0 }
+    for _, cat in ipairs(QCG.CATEGORIES) do parts[#parts + 1] = QCG.db.show[cat.key] and 1 or 0 end
+    return table.concat(parts, ",")
+end
+
+function QCG:GuidePlan(key, force)
+    if not key or not self:GetGroups()[key] then return nil end
+    local sig = planSignature()
+    if force or planCache.key ~= key or planCache.sig ~= sig then
+        planCache.key, planCache.sig = key, sig
+        planCache.steps, planCache.skipped = self:BuildGuide(key)
+    end
+    return planCache.steps, planCache.skipped
+end
+
+-- The guide's steps still to do, in order.
+function QCG:GuideSteps()
+    local steps = self:GuidePlan(self.db.guideZone)
+    local out = {}
+    for _, x in ipairs(steps or {}) do
+        if not self:StepDone(x) then out[#out + 1] = x end
+    end
+    return out
+end
 
 local function rebuildSteps()
     wipe(stepView)
@@ -276,15 +428,16 @@ local function rebuildSteps()
         sub:SetText("")
         return
     end
-    local steps, skipped = QCG:BuildGuide(key)
+    local _, skipped = QCG:GuidePlan(key)
+    local steps = QCG:GuideSteps()
     local outside = 0
-    for _, s in ipairs(steps) do
-        stepView[#stepView + 1] = s
-        if s.outside then outside = outside + 1 end
+    for _, x in ipairs(steps) do
+        stepView[#stepView + 1] = x
+        if x.outside and x.kind == "accept" then outside = outside + 1 end
     end
-    if #skipped > 0 then
+    if skipped and #skipped > 0 then
         stepView[#stepView + 1] = { header = "Can't do both: closed by a quest above" }
-        for _, s in ipairs(skipped) do stepView[#stepView + 1] = { qid = s.qid, by = s.by, skipped = true } end
+        for _, x in ipairs(skipped) do stepView[#stepView + 1] = { qid = x.qid, by = x.by, skipped = true } end
     end
     local left, total = remaining(group)
     header:SetText(group.name)
@@ -294,6 +447,28 @@ local function rebuildSteps()
         sub:SetText(string.format("%d steps: %d of %d quests here left, %d from other zones first. Orange = outside this zone.",
             #steps, left, total, outside))
     end
+end
+
+-- Points the arrow at the guide's next step, unless you picked somewhere else or hid it for this step.
+local lastStepKey
+function QCG:UpdateGuideTarget()
+    if not (self.db and self.db.guideZone and self.db.arrow) then return end
+    local steps = self:GuideSteps()
+    local x = steps[1]
+    while x and not (x.spot and x.spot.map) do
+        table.remove(steps, 1); x = steps[1]
+    end
+    local key = x and (x.kind .. x.qid)
+    if key == lastStepKey then return end
+    lastStepKey = key
+    if not x then
+        if (self:GetTarget() or {}).source == "guide" then self:ClearTarget() end
+        return
+    end
+    if self.hiddenStep == key then return end
+    local text = nextAction(x)
+    self:SetTarget(x.spot.map, x.spot.x, x.spot.y, text, KIND_TEXT[x.kind] .. ": " .. self:Name(x.qid), "guide")
+    self:GetTarget().step = key
 end
 
 function QCG:RefreshGuide()
@@ -343,8 +518,8 @@ local function stepEnter(row)
     GameTooltip:SetOwner(row, "ANCHOR_NONE")
     GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
     if not e.skipped then
-        local text, where = nextAction(e.qid)
-        GameTooltip:AddLine("Next: " .. text, 0.4, 1, 0.4)
+        local text, where = nextAction(e)
+        GameTooltip:AddLine(KIND_TEXT[e.kind] .. ": " .. text, 0.4, 1, 0.4)
         if where ~= "" then GameTooltip:AddLine(where, 1, 1, 1) end
         if e.why then GameTooltip:AddLine(e.why, 1, 0.6, 0.2) end
         GameTooltip:AddLine(" ")
@@ -355,12 +530,10 @@ end
 
 local function stepClick(row)
     local e = row.entry
-    if not (e and e.qid) then return end
-    local _, _, map, x, y, name = nextAction(e.qid)
-    if map and QCG:SetWaypoint(map, x, y, name or QCG:Name(e.qid)) then
-        print(string.format("|cffffd100QuestCompletionGuide|r waypoint: %s, %s %.1f, %.1f", name or "?", QCG:Name(e.qid), x, y))
-    else
-        print("|cffffd100QuestCompletionGuide|r no map location for the next step of " .. QCG:Name(e.qid))
+    if not (e and e.qid and not e.skipped) then return end
+    local text, _, sp = nextAction(e)
+    if not (sp and sp.map and QCG:SetTarget(sp.map, sp.x, sp.y, text, KIND_TEXT[e.kind] .. ": " .. QCG:Name(e.qid), "manual")) then
+        print("|cffffd100QuestCompletionGuide|r no map location for this step of " .. QCG:Name(e.qid))
     end
 end
 
@@ -400,6 +573,7 @@ local function createFrame()
             local e = self.entry
             if e and e.key then
                 QCG.db.guideZone = e.key
+                QCG:GuidePlan(e.key, true)
                 stepOffset = 0
                 QCG:RefreshGuide()
             end
@@ -415,6 +589,16 @@ local function createFrame()
     stepsPane:SetPoint("BOTTOMRIGHT", -12, 12)
     header = stepsPane:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     header:SetPoint("TOPLEFT", 4, -4)
+    local replan = CreateFrame("Button", nil, stepsPane, "UIPanelButtonTemplate")
+    replan:SetSize(80, 20)
+    replan:SetPoint("TOPRIGHT", -24, -2)
+    replan:SetText("Re-plan")
+    replan:SetScript("OnClick", function()
+        QCG:GuidePlan(QCG.db.guideZone, true)
+        lastStepKey = nil
+        QCG:RefreshGuide()
+        QCG:UpdateGuideTarget()
+    end)
     sub = stepsPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", 4, -26)
     sub:SetWidth(WIDTH - 260)
@@ -443,4 +627,7 @@ function QCG:ToggleGuide()
     if frame:IsShown() then frame:Hide() else frame:Show() end
 end
 
-QCG:OnRefresh(function() QCG:RefreshGuide() end)
+QCG:OnRefresh(function()
+    QCG:RefreshGuide()
+    QCG:UpdateGuideTarget()
+end)

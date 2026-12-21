@@ -16,6 +16,7 @@ Data\Zones.lua
 
 Core.lua
 List.lua
+Nav.lua
 Map.lua
 Guide.lua
 QuestCompletionGuide.xml

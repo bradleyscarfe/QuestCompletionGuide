@@ -7,4 +7,12 @@
       </Layer>
     </Layers>
   </Frame>
+  <Frame name="QuestCompletionGuideTargetPinTemplate" hidden="true" enableMouse="true" mixin="QuestCompletionGuideTargetPinMixin" virtual="true">
+    <Size x="26" y="26"/>
+    <Layers>
+      <Layer level="OVERLAY">
+        <Texture parentKey="Texture" setAllPoints="true"/>
+      </Layer>
+    </Layers>
+  </Frame>
 </Ui>

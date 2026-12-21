@@ -1,0 +1,232 @@
+--[[ Our own waypoint and arrow. The waypoint is a marker on the world map; the arrow is a small
+movable frame that turns toward the waypoint and shows how far it is. The guide points both at its
+next step; a click on a quest in the list or on a map pin points them there instead. ]]--
+local ADDON, QCG = ...
+
+local MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
+local ARRIVED_YARDS = 10
+local atan2, sqrt, pi = math.atan2, math.sqrt, math.pi
+
+local target -- { map, x, y (percent), title, sub }
+
+---------------------------------------------------------------------- positions
+-- World position in yards (north, west) and the continent, from a map position in percent.
+local worldCache = {}
+function QCG:WorldPos(map, x, y)
+    if not (map and x and y and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return end
+    local key = map .. ":" .. x .. ":" .. y
+    local c = worldCache[key]
+    if c == nil then
+        local ok, cont, pos = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x / 100, y / 100))
+        if ok and cont and pos then
+            local north, west = pos:GetXY()
+            c = { cont, north, west }
+        else
+            c = false
+        end
+        worldCache[key] = c
+    end
+    if c then return c[1], c[2], c[3] end
+end
+
+-- The player's world position, or nil inside instances and where the map has no position.
+function QCG:PlayerWorldPos()
+    local map = C_Map.GetBestMapForUnit("player")
+    if not map then return end
+    local pos = C_Map.GetPlayerMapPosition(map, "player")
+    if not pos then return end
+    local px, py = pos:GetXY()
+    if not px or (px == 0 and py == 0) then return end
+    local ok, cont, w = pcall(C_Map.GetWorldPosFromMapPos, map, pos)
+    if not (ok and cont and w) then return end
+    local north, west = w:GetXY()
+    return cont, north, west
+end
+
+-- Yards between two world positions; nil when they are on different continents.
+function QCG:Yards(c1, n1, w1, c2, n2, w2)
+    if not (c1 and c2) or c1 ~= c2 then return end
+    local dn, dw = n2 - n1, w2 - w1
+    return sqrt(dn * dn + dw * dw)
+end
+
+---------------------------------------------------------------------- the arrow
+local arrow
+
+local function createArrow()
+    arrow = CreateFrame("Button", "QuestCompletionGuideArrow", UIParent)
+    arrow:SetSize(64, 64)
+    local pos = QCG.db.arrowPos
+    if pos then
+        arrow:SetPoint(pos[1], UIParent, pos[1], pos[2], pos[3])
+    else
+        arrow:SetPoint("TOP", UIParent, "TOP", 0, -140)
+    end
+    arrow:SetMovable(true)
+    arrow:EnableMouse(true)
+    arrow:RegisterForDrag("LeftButton")
+    arrow:RegisterForClicks("RightButtonUp")
+    arrow:SetClampedToScreen(true)
+    arrow:SetScript("OnDragStart", arrow.StartMoving)
+    arrow:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, _, x, y = self:GetPoint()
+        QCG.db.arrowPos = { point, x, y }
+    end)
+    arrow:SetScript("OnClick", function() QCG:ClearTarget(true) end)
+    arrow:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Quest Completion Guide arrow")
+        GameTooltip:AddLine("Drag to move. Right-click to hide until the next step.", 1, 1, 1, true)
+        GameTooltip:AddLine("/qcg arrow turns it on or off.", 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+    end)
+    arrow:SetScript("OnLeave", GameTooltip_Hide)
+
+    arrow.icon = arrow:CreateTexture(nil, "ARTWORK")
+    arrow.icon:SetAllPoints()
+    arrow.icon:SetTexture(MEDIA .. "Arrow")
+    arrow.title = arrow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    arrow.title:SetPoint("TOP", arrow, "BOTTOM", 0, -2)
+    arrow.sub = arrow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    arrow.sub:SetPoint("TOP", arrow.title, "BOTTOM", 0, -2)
+    arrow.dist = arrow:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    arrow.dist:SetPoint("TOP", arrow.sub, "BOTTOM", 0, -2)
+
+    local elapsed = 0
+    arrow:SetScript("OnUpdate", function(self, dt)
+        elapsed = elapsed + dt
+        if elapsed < 0.05 then return end
+        elapsed = 0
+        QCG:UpdateArrow()
+    end)
+    arrow:Hide()
+end
+
+-- Colour from green (straight ahead) through yellow to red (behind).
+local function headingColor(rel)
+    local off = math.abs(rel) / pi -- 0 ahead, 1 behind
+    if off < 0.5 then return off * 2, 1, 0 end
+    return 1, 2 - off * 2, 0
+end
+
+function QCG:UpdateArrow()
+    if not (arrow and target) then return end
+    local tc, tn, tw = self:WorldPos(target.map, target.x, target.y)
+    local pc, pn, pw = self:PlayerWorldPos()
+    local yards = self:Yards(pc, pn, pw, tc, tn, tw)
+    local icon = arrow.icon
+    if not yards then
+        icon:SetRotation(0)
+        icon:SetVertexColor(0.5, 0.5, 0.5)
+        arrow.dist:SetText(tc and pc and "On another continent" or "No position here")
+        return
+    end
+    if yards <= ARRIVED_YARDS then
+        icon:SetRotation(0)
+        icon:SetVertexColor(0.3, 0.6, 1)
+        arrow.dist:SetText("|cff66bbffYou're there|r")
+        return
+    end
+    -- Bearing and facing both count anticlockwise from north, as the texture's rotation does.
+    local bearing = atan2(tw - pw, tn - pn)
+    local rel = bearing - (GetPlayerFacing() or 0)
+    rel = (rel + pi) % (2 * pi) - pi
+    icon:SetRotation(rel)
+    icon:SetVertexColor(headingColor(rel))
+    arrow.dist:SetText(string.format("%d yd", yards))
+end
+
+---------------------------------------------------------------------- the target
+-- Points the arrow and the map marker at a place. source "guide" targets follow the guide;
+-- any other target stays until the guide's next step changes or it is cleared.
+function QCG:SetTarget(map, x, y, title, sub, source)
+    if not (map and x and y) then return false end
+    target = { map = map, x = x, y = y, title = title or "", sub = sub or "", source = source }
+    self.hiddenStep = nil
+    if not arrow then createArrow() end
+    arrow.title:SetText(target.title)
+    arrow.sub:SetText(target.sub)
+    if self.db.arrow then arrow:Show() end
+    self:UpdateArrow()
+    self:RefreshTargetPin()
+    return true
+end
+
+function QCG:ClearTarget(byPlayer)
+    if byPlayer and target then self.hiddenStep = target.step end
+    target = nil
+    if arrow then arrow:Hide() end
+    self:RefreshTargetPin()
+end
+
+function QCG:GetTarget() return target end
+
+-- The list and the map pins used to set the game's own waypoint; they now set ours.
+function QCG:SetWaypoint(map, x, y, title, sub)
+    return self:SetTarget(map, x, y, title, sub, "manual")
+end
+
+function QCG:ToggleArrow()
+    self.db.arrow = not self.db.arrow
+    if arrow then
+        if self.db.arrow and target then arrow:Show() else arrow:Hide() end
+    end
+    print("|cffffd100QuestCompletionGuide|r arrow " .. (self.db.arrow and "on" or "off"))
+end
+
+---------------------------------------------------------------------- the map marker
+QuestCompletionGuideTargetPinMixin = CreateFromMixins(MapCanvasPinMixin)
+local TargetPin = QuestCompletionGuideTargetPinMixin
+
+function TargetPin:CheckMouseButtonPassthrough(...)
+    if InCombatLockdown() then return end
+    MapCanvasPinMixin.CheckMouseButtonPassthrough(self, ...)
+end
+
+function TargetPin:OnAcquired(t)
+    self.target = t
+    self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI", 1)
+    self:SetScalingLimits(1, 1.0, 1.2)
+    self:SetSize(26, 26)
+    self:SetPosition(t.x / 100, t.y / 100)
+    self.Texture:SetTexture(MEDIA .. "Waypoint")
+    self.Texture:SetVertexColor(0.3, 0.85, 1)
+end
+
+function TargetPin:OnMouseEnter()
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(self.target.title, 1, 1, 1)
+    if self.target.sub ~= "" then GameTooltip:AddLine(self.target.sub, 1, 0.82, 0) end
+    GameTooltip:AddLine("Right-click the arrow to hide it", 0.6, 0.6, 0.6)
+    GameTooltip:Show()
+end
+
+function TargetPin:OnMouseLeave() GameTooltip:Hide() end
+
+local TargetProvider = CreateFromMixins(MapCanvasDataProviderMixin)
+local TARGET_TEMPLATE = "QuestCompletionGuideTargetPinTemplate"
+
+function TargetProvider:RemoveAllData()
+    if self:GetMap() then self:GetMap():RemoveAllPinsByTemplate(TARGET_TEMPLATE) end
+end
+
+function TargetProvider:RefreshAllData()
+    if not self:GetMap() then return end
+    self:RemoveAllData()
+    if not target then return end
+    local map = self:GetMap():GetMapID()
+    if map == target.map then
+        self:GetMap():AcquirePin(TARGET_TEMPLATE, target)
+    end
+end
+
+if WorldMapFrame and WorldMapFrame.AddDataProvider then
+    WorldMapFrame:AddDataProvider(TargetProvider)
+end
+
+function QCG:RefreshTargetPin()
+    if WorldMapFrame and WorldMapFrame:IsShown() and TargetProvider:GetMap() then
+        TargetProvider:RefreshAllData()
+    end
+end

@@ -75,6 +75,13 @@ C_Map = {
     CanSetUserWaypointOnMap = function() return true end,
     SetUserWaypoint = function() table.insert(log, "waypoint set") end,
 }
+-- World positions: each map is a 3000-yard square, placed side by side on one continent.
+local function vec(x, y) return { x = x, y = y, GetXY = function(v) return v.x, v.y end } end
+CreateVector2D = vec
+C_Map.GetWorldPosFromMapPos = function(map, v) return 0, vec(-v.y * 3000, -v.x * 3000 - (map % 100) * 3000) end
+C_Map.GetPlayerMapPosition = function() return vec(0.42, 0.65) end
+function GetPlayerFacing() return 0 end
+function UnitPosition() return 0, 0, 0, 0 end
 UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { m, x, y } end }
 function CreateFromMixins(...) local t = {} for _, m in ipairs({ ... }) do for k, v in pairs(m) do t[k] = v end end return t end
 MapCanvasPinMixin = {}
@@ -83,13 +90,13 @@ local mapObj = {
     GetMapID = function() return 1429 end,
     RemoveAllPinsByTemplate = function() pins = {} end,
     AcquirePin = function(self, template, ...)
-        local pin = CreateFromMixins(QuestCompletionGuidePinMixin)
+        local pin = CreateFromMixins(template:find("Target") and QuestCompletionGuideTargetPinMixin or QuestCompletionGuidePinMixin)
         pin.Texture = newObj("Texture")
         for _, m in ipairs({"UseFrameLevelType","SetScalingLimits","SetSize"}) do pin[m] = function() end end
         pin.SetPosition = function(p, x, y) p.x, p.y = x, y end
         pin.GetMap = function() return self end
         pin:OnAcquired(...)
-        table.insert(pins, pin)
+        if not template:find("Target") then table.insert(pins, pin) end
     end,
 }
 MapCanvasDataProviderMixin = { GetMap = function(self) return self.owningMap end, OnMapChanged = function() end }
@@ -181,12 +188,17 @@ for _, key in ipairs({ "m1436", "m1429", "m1433", "z717" }) do
     QCG:ToggleGuide()
     io.write("--- guide ", key, ": ", #QCG.guideSteps, " entries ---\n")
     for i = 1, #QCG.guideSteps do if QCG.guideSteps[i].outside or QCG.guideSteps[i].skipped or QCG.guideSteps[i].header then local e = QCG.guideSteps[i]; io.write("  * ", e.header or (i .. ". " .. QCG:Name(e.qid) .. " " .. tostring(e.why or e.by)), "\n") end end
-    for i = 1, math.min(6, #QCG.guideSteps) do
+    for i = 1, math.min(12, #QCG.guideSteps) do
         local e = QCG.guideSteps[i]
-        io.write("  ", e.header or (i .. ". " .. QCG:Name(e.qid) .. " [" .. (QCG:Get(e.qid, "level") or "?") .. "] " .. QCG:Status(e.qid) .. (e.outside and " OUTSIDE" or "") .. (e.why and (" (" .. e.why .. ")") or "")), "\n")
+        io.write("  ", e.header or (i .. ". " .. (e.kind or "-") .. " " .. QCG:Name(e.qid) .. " [" .. (QCG:Get(e.qid, "level") or "?") .. "] " .. ((e.spot and e.spot.label) or "") .. (e.outside and " OUTSIDE" or "") .. (e.why and (" (" .. e.why .. ")") or "")), "\n")
     end
     QCG:ToggleGuide()
 end
+
+QCG.db.guideZone = "m1429"; QCG:UpdateGuideTarget()
+local t = QCG:GetTarget()
+io.write("arrow target: ", t and (t.title .. " / " .. t.sub .. string.format(" at %d %.1f,%.1f", t.map, t.x, t.y)) or "none", "\n")
+QCG:UpdateArrow()
 
 -- Turning in a quest updates statuses.
 local before6 = QCG:Status(5545)

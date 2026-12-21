@@ -33,6 +33,7 @@ local DEFAULTS = {
     listCantTake = false,  -- list shows quests you can't take now: level too low, no profession, holiday not on
     listMissed = true,     -- list shows quests that can no longer be done (skipped breadcrumbs, other branch)
     mapPins = true,
+    arrow = true,          -- the arrow to the guide's next step
     mapLocked = false,     -- map shows givers of locked quests too, greyed
 }
 
@@ -84,6 +85,8 @@ for flag, ids in pairs(HOLIDAY_EVENTS) do for _, id in ipairs(ids) do HOLIDAY_BY
 ---------------------------------------------------------------------- player state
 local completed = {}   -- questID -> true
 local inLog = {}       -- questID -> true
+local logNames = {}    -- quest title -> true, for variants of a quest under another ID
+local logComplete = {} -- questID -> true when its objectives are done
 local statusCache = {} -- questID -> status
 local reasonCache = {} -- questID -> reason text or false
 local player = {}
@@ -154,17 +157,33 @@ local function readCompleted()
 end
 
 local function readLog()
-    wipe(inLog)
+    wipe(inLog); wipe(logNames); wipe(logComplete)
     for i = 1, GetNumQuestLogEntries() do
-        local _, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
-        if not isHeader and questID and questID > 0 then
-            inLog[questID] = true
+        local title, _, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
+        if not isHeader and title then
+            logNames[title] = true
+            if questID and questID > 0 then
+                inLog[questID] = true
+                if isComplete == 1 or isComplete == true then logComplete[questID] = true end
+            end
         end
     end
 end
 
 function QCG:IsCompleted(qid) return completed[qid] == true end
 function QCG:IsInLog(qid) return inLog[qid] == true end
+function QCG:IsLogComplete(qid) return logComplete[qid] == true end
+function QCG:LogCount() local n = 0 for _ in pairs(inLog) do n = n + 1 end return n end
+-- A quest of the same name is in the log: the same quest under another ID (a race or class variant).
+function QCG:NameInLog(qid) return logNames[self:Name(qid)] == true end
+
+-- The game's own answer where it has one, for quest logs GetQuestLogTitle reads wrongly.
+local function onQuest(qid)
+    if inLog[qid] then return true end
+    local idx = C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(qid)
+    if idx and idx > 0 then inLog[qid] = true; return true end
+    return false
+end
 
 ---------------------------------------------------------------------- quest access
 function QCG:Get(qid, field) local q = Quests[qid]; return q and q[F[field]] end
@@ -221,7 +240,7 @@ local function compute(qid)
     local q = Quests[qid]
     if not q then return "unknown" end
     if completed[qid] then return "done" end
-    if inLog[qid] then return "active" end
+    if onQuest(qid) then return "active" end
     local flags = q[F.flags] or 0
     if band(flags, FLAG.UNAVAILABLE) ~= 0 then return "unavailable" end
 
@@ -345,23 +364,7 @@ function QCG:StarterOf(qid)
     if item then return "item", item end
 end
 
-function QCG:SetWaypoint(map, x, y, title)
-    if not (map and x and y) then return false end
-    if TomTom and TomTom.AddWaypoint then
-        TomTom:AddWaypoint(map, x / 100, y / 100, { title = title })
-        return true
-    end
-    if C_Map.CanSetUserWaypointOnMap and C_Map.CanSetUserWaypointOnMap(map) and UiMapPoint then
-        local ok = pcall(function()
-            C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x / 100, y / 100))
-            if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
-                C_SuperTrack.SetSuperTrackedUserWaypoint(true)
-            end
-        end)
-        return ok
-    end
-    return false
-end
+-- QCG:SetWaypoint is in Nav.lua: our own waypoint and arrow.
 
 ---------------------------------------------------------------------- tooltip
 local function nameList(ids, namer, max)
@@ -521,13 +524,15 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
         QCG:Invalidate()
     elseif msg == "guide" then
         if QCG.ToggleGuide then QCG:ToggleGuide() end
+    elseif msg == "arrow" then
+        QCG:ToggleArrow()
     elseif msg == "pins" then
         QCG:PinReport()
     elseif msg == "sync" then
         QCG:Resync()
         print("|cffffd100QuestCompletionGuide|r completed quests read again")
     elseif msg == "help" then
-        print("|cffffd100QuestCompletionGuide|r /qcg: open the quest list. /qcg guide: open the guide. /qcg map: map pins on or off. /qcg sync: read completed quests again.")
+        print("|cffffd100QuestCompletionGuide|r /qcg: open the quest list. /qcg guide: open the guide. /qcg map: map pins on or off. /qcg arrow: the arrow on or off. /qcg sync: read completed quests again.")
     elseif QCG.ToggleList then
         QCG:ToggleList()
     end
