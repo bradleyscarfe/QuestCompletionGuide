@@ -25,7 +25,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   and hands in on the way past, keeping the quest log under 20. Re-plan works the
   order out again from where you stand.
 - Steps within 100 yards of each other are one stop: pick up, hand in and do
-  everything there at once. The panel at the bottom of the guide shows the
+  everything there at once. The panel at the top of the guide shows the
   current stop: each step ticked off as you do it, objective counts from your
   quest log, and quest items to destroy after handing in.
 - An arrow (our own) points to the guide's next step, with its distance, and the

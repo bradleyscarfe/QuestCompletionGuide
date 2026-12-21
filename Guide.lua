@@ -737,7 +737,8 @@ local function createFrame()
     sub:SetPoint("TOPLEFT", 4, -26)
     sub:SetWidth(WIDTH - 260)
     sub:SetJustifyH("LEFT")
-    stepRows = makeRows(stepsPane, STEP_ROWS - 10, 0, -46, WIDTH - 270)
+    local rowsTop = -46 - PROGRESS_HEIGHT - 6
+    stepRows = makeRows(stepsPane, math.floor((HEIGHT - 46 + rowsTop - 8) / ROW_HEIGHT), 0, rowsTop, WIDTH - 270)
     for _, row in ipairs(stepRows) do
         row.left:SetPoint("RIGHT", -170, 0)
         row.right:SetWidth(166)
@@ -745,12 +746,12 @@ local function createFrame()
         row:SetScript("OnLeave", GameTooltip_Hide)
         row:SetScript("OnClick", stepClick)
     end
-    stepSlider = makeSlider(stepsPane, -46, PROGRESS_HEIGHT + 4, WIDTH - 266, function(v) if v ~= stepOffset then stepOffset = v; drawSteps() end end)
+    stepSlider = makeSlider(stepsPane, rowsTop, 4, WIDTH - 266, function(v) if v ~= stepOffset then stepOffset = v; drawSteps() end end)
 
-    -- Bottom: the current stop's progress.
+    -- Top: the current stop's progress, above the steps.
     progress = CreateFrame("Frame", nil, stepsPane, "BackdropTemplate")
-    progress:SetPoint("BOTTOMLEFT", 0, 0)
-    progress:SetPoint("BOTTOMRIGHT", 0, 0)
+    progress:SetPoint("TOPLEFT", 0, -44)
+    progress:SetPoint("TOPRIGHT", 0, -44)
     progress:SetHeight(PROGRESS_HEIGHT)
     progress:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
         tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
