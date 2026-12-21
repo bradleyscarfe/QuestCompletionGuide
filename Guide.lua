@@ -102,6 +102,8 @@ function QCG:BuildGuide(key)
         if on and not closed[qid] then plan[#plan + 1] = qid end
     end
     local steps = self:OrderActions(plan, deps, why, inGroup)
+    local zoneMap = key:sub(1, 1) == "m" and tonumber(key:sub(2)) or nil
+    if zoneMap then steps = self:PlaceOutsideSteps(steps, deps, zoneMap) end
 
     local skipped = {}
     for qid, by in pairs(closed) do skipped[#skipped + 1] = { qid = qid, by = by } end
@@ -587,6 +589,77 @@ function QCG:OrderActions(plan, deps, why, inGroup)
     return route
 end
 
+-- Steps in other zones: a trip that leads back here (the quest, or a quest that needs it, has steps
+-- in this zone) is done as soon as it can be; one whose chain ends elsewhere goes to the end.
+function QCG:PlaceOutsideSteps(steps, deps, zoneMap)
+    local function outside(x) return x.spot and x.spot.map and x.spot.map ~= zoneMap end
+    local inside, dependents = {}, {}
+    for _, x in ipairs(steps) do
+        if not outside(x) then inside[x.qid] = true end
+    end
+    for _, x in ipairs(steps) do
+        if x.kind == "accept" then
+            for _, p in ipairs(deps[x.qid] or {}) do
+                dependents[p] = dependents[p] or {}
+                dependents[p][x.qid] = true
+            end
+        end
+    end
+    -- Whether a quest, or any quest after it in its chain, has steps in this zone.
+    local back = {}
+    local function leadsBack(qid, seen)
+        if back[qid] ~= nil then return back[qid] end
+        seen = seen or {}
+        if seen[qid] then return false end
+        seen[qid] = true
+        local r = inside[qid] or false
+        if not r then
+            for dq in pairs(dependents[qid] or {}) do
+                if leadsBack(dq, seen) then r = true; break end
+            end
+        end
+        back[qid] = r
+        return r
+    end
+
+    local now, rest, last = {}, {}, {}
+    for _, x in ipairs(steps) do
+        if outside(x) then
+            if leadsBack(x.qid) then now[x] = true; rest[#rest + 1] = x else last[#last + 1] = x end
+        else
+            rest[#rest + 1] = x
+        end
+    end
+    -- Pull each "now" step forward to just after the last step it waits for.
+    local function waitsFor(x, y)
+        if x.qid == y.qid then
+            if x.kind == "do" then return y.kind == "accept" end
+            if x.kind == "turnin" then return y.kind ~= "turnin" end
+            return false
+        end
+        if x.kind == "accept" and y.kind == "turnin" then
+            for _, p in ipairs(deps[x.qid] or {}) do if p == y.qid then return true end end
+        end
+        return false
+    end
+    local i = 1
+    while i <= #rest do
+        local x = rest[i]
+        if now[x] then
+            now[x] = nil
+            local j = i - 1
+            while j >= 1 and not waitsFor(x, rest[j]) do j = j - 1 end
+            if j + 1 < i then
+                table.remove(rest, i)
+                table.insert(rest, j + 1, x)
+            end
+        end
+        i = i + 1
+    end
+    for _, x in ipairs(last) do x.finishElsewhere = true; rest[#rest + 1] = x end
+    return rest
+end
+
 -- Whether a guide step is already done, from the character's state now.
 function QCG:StepDone(x)
     local status = self:Status(x.qid)
@@ -825,7 +898,8 @@ local function fillStep(row, e, index)
     local count = n > 1 and string.format("|cff66bbff(%d here)|r ", n) or ""
     row.left:SetText(string.format("%s |cffaaaaaa%d.|r %s%s", mark, index, count, table.concat(parts, "|cff888888, |r")))
     local _, where = nextAction(e.steps[1])
-    row.right:SetText((e.outside and "|cffff9933" or "|cffaaaaaa") .. where .. "|r")
+    local away = e.steps[1].finishElsewhere and "|cffff9933(ends elsewhere) |r" or ""
+    row.right:SetText(away .. (e.outside and "|cffff9933" or "|cffaaaaaa") .. where .. "|r")
 end
 
 local function drawZones() zoneOffset = drawList(zoneRows, zoneView, zoneOffset, zoneSlider, fillZone) end
