@@ -190,12 +190,23 @@ for _, key in ipairs({ "m1436", "m1429", "m1433", "z717" }) do
     for i = 1, #QCG.guideSteps do if QCG.guideSteps[i].outside or QCG.guideSteps[i].skipped or QCG.guideSteps[i].header then local e = QCG.guideSteps[i]; io.write("  * ", e.header or (i .. ". " .. QCG:Name(e.qid) .. " " .. tostring(e.why or e.by)), "\n") end end
     for i = 1, math.min(12, #QCG.guideSteps) do
         local e = QCG.guideSteps[i]
-        io.write("  ", e.header or (i .. ". " .. (e.kind or "-") .. " " .. QCG:Name(e.qid) .. " [" .. (QCG:Get(e.qid, "level") or "?") .. "] " .. ((e.spot and e.spot.label) or "") .. (e.outside and " OUTSIDE" or "") .. (e.why and (" (" .. e.why .. ")") or "")), "\n")
+        local names = {}
+        for _, x in ipairs(e.steps or {}) do names[#names + 1] = x.kind .. " " .. QCG:Name(x.qid) end
+        io.write("  ", e.header or (i .. ". [" .. table.concat(names, " + ") .. "] " .. QCG:Name(e.qid) .. " [" .. (QCG:Get(e.qid, "level") or "?") .. "] " .. ((e.spot and e.spot.label) or "") .. (e.outside and " OUTSIDE" or "") .. (e.why and (" (" .. e.why .. ")") or "")), "\n")
     end
     QCG:ToggleGuide()
 end
 
-QCG.db.guideZone = "m1429"; QCG:UpdateGuideTarget()
+function GetQuestLogIndexByID(q) return q == 5545 and 1 or 0 end
+function GetNumQuestLeaderBoards() return 2 end
+function GetQuestLogLeaderBoard(j) return j == 1 and "Bundle of Wood: 4/8" or "Thing: 1/1", "item", j == 2 end
+QCG.db.guideZone = "m1429"
+QCG:ToggleGuide()
+local stop
+for _, e in ipairs(QCG.guideSteps) do if e.steps then stop = e; break end end
+io.write("--- current stop ---\n", table.concat(QCG:StopProgress(stop), "\n"), "\n")
+QCG:ToggleGuide()
+QCG:UpdateGuideTarget()
 local t = QCG:GetTarget()
 io.write("arrow target: ", t and (t.title .. " / " .. t.sub .. string.format(" at %d %.1f,%.1f", t.map, t.x, t.y)) or "none", "\n")
 QCG:UpdateArrow()

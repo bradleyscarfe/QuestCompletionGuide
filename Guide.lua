@@ -6,6 +6,7 @@ local F = QCG.QuestFields
 
 local WIDTH, HEIGHT = 720, 540
 local ZONE_ROWS, STEP_ROWS, ROW_HEIGHT = 30, 30, 16
+local PROGRESS_LINES, PROGRESS_HEIGHT = 9, 158
 
 local SKIP = { done = true, other = true, unavailable = true, unknown = true, missed = true,
     lowlevel = true, noskill = true, offseason = true }
@@ -198,6 +199,7 @@ end
 ---------------------------------------------------------------------- ordering
 local LOG_LIMIT = 20
 local FAR = 20000 -- yards: another continent, or no known place
+local NEARBY = 100 -- yards: steps this close together are one stop
 
 -- Orders pick up, objective and turn-in steps for a set of quests. Greedy nearest step from where
 -- you stand: a step is ready once its quest's prerequisites and breadcrumbs are turned in; pick-ups
@@ -254,10 +256,13 @@ function QCG:OrderActions(plan, deps, why, inGroup)
                     else
                         cost = FAR
                     end
+                    -- Within NEARBY yards everything is done together: only distance counts there
+                    -- (and quests above your level), so a hub is finished before moving on.
+                    local near = x.spot and x.spot.cont and cost <= NEARBY
                     if x.kind == "accept" then
                         local ql = self:Get(x.qid, "level") or level
-                        cost = cost + math.max(0, ql - level) * 500 + ql * 30
-                    elseif x.kind == "turnin" then
+                        cost = cost + math.max(0, ql - level) * 500 + (near and 0 or ql * 30)
+                    elseif x.kind == "turnin" and not near then
                         cost = cost - 50 -- hand in while passing by
                     end
                     if not bestCost or cost < bestCost then best, bestCost = x, cost end
@@ -302,7 +307,7 @@ end
 
 
 ---------------------------------------------------------------------- window
-local frame, zoneRows, stepRows, zoneSlider, stepSlider, header, sub
+local frame, zoneRows, stepRows, zoneSlider, stepSlider, header, sub, progress
 local zoneView, stepView = {}, {}
 local zoneOffset, stepOffset = 0, 0
 QCG.guideSteps = stepView -- for tools/test/run.lua
@@ -364,6 +369,28 @@ local function fillZone(row, e)
     end
 end
 
+-- Joins steps in a row that are within NEARBY yards of the first one into one stop.
+local function groupSteps(steps)
+    local groups, cur = {}, nil
+    for _, x in ipairs(steps) do
+        local sp = x.spot
+        if cur and sp and sp.cont and cur.spot.cont and (distance(cur.spot, sp) or FAR) <= NEARBY then
+            table.insert(cur.steps, x)
+            if x.outside then cur.outside = true end
+        else
+            cur = { steps = { x }, spot = sp or {}, outside = x.outside, qid = x.qid, kind = x.kind }
+            groups[#groups + 1] = cur
+        end
+    end
+    return groups
+end
+
+local function stepText(x)
+    local text = KIND_TEXT[x.kind]
+    if x.kind == "do" and x.spot and x.spot.label then text = x.spot.label end
+    return KIND_COLOR[x.kind] .. text .. ":|r " .. QCG:Name(x.qid)
+end
+
 local function fillStep(row, e, index)
     row.entry = e
     if e.header then
@@ -378,11 +405,11 @@ local function fillStep(row, e, index)
         return
     end
     local mark = index == 1 and "|cff66ff66>|r" or " "
-    local text = KIND_TEXT[e.kind]
-    if e.kind == "do" and e.spot and e.spot.label then text = e.spot.label end
-    row.left:SetText(string.format("%s |cffaaaaaa%d.|r %s%s:|r %s |cff888888[%s]|r", mark, index, KIND_COLOR[e.kind],
-        text, QCG:Name(qid), QCG:Get(qid, "level") or "?"))
-    local _, where = nextAction(e)
+    local parts = {}
+    for _, x in ipairs(e.steps) do parts[#parts + 1] = stepText(x) end
+    local count = #e.steps > 1 and string.format("|cff66bbff(%d here)|r ", #e.steps) or ""
+    row.left:SetText(string.format("%s |cffaaaaaa%d.|r %s%s", mark, index, count, table.concat(parts, "|cff888888, |r")))
+    local _, where = nextAction(e.steps[1])
     row.right:SetText((e.outside and "|cffff9933" or "|cffaaaaaa") .. where .. "|r")
 end
 
@@ -432,9 +459,10 @@ local function rebuildSteps()
     local steps = QCG:GuideSteps()
     local outside = 0
     for _, x in ipairs(steps) do
-        stepView[#stepView + 1] = x
         if x.outside and x.kind == "accept" then outside = outside + 1 end
     end
+    local stops = groupSteps(steps)
+    for _, g in ipairs(stops) do stepView[#stepView + 1] = g end
     if skipped and #skipped > 0 then
         stepView[#stepView + 1] = { header = "Can't do both: closed by a quest above" }
         for _, x in ipairs(skipped) do stepView[#stepView + 1] = { qid = x.qid, by = x.by, skipped = true } end
@@ -444,8 +472,8 @@ local function rebuildSteps()
     if #steps == 0 then
         sub:SetText(string.format("All %d quests done here (with your filters)", total))
     else
-        sub:SetText(string.format("%d steps: %d of %d quests here left, %d from other zones first. Orange = outside this zone.",
-            #steps, left, total, outside))
+        sub:SetText(string.format("%d stops (%d steps): %d of %d quests here left, %d from other zones first. Orange = outside this zone.",
+            #stops, #steps, left, total, outside))
     end
 end
 
@@ -453,22 +481,114 @@ end
 local lastStepKey
 function QCG:UpdateGuideTarget()
     if not (self.db and self.db.guideZone and self.db.arrow) then return end
-    local steps = self:GuideSteps()
-    local x = steps[1]
-    while x and not (x.spot and x.spot.map) do
-        table.remove(steps, 1); x = steps[1]
+    local steps = {}
+    for _, x in ipairs(self:GuideSteps()) do
+        if x.spot and x.spot.map then steps[#steps + 1] = x end
     end
-    local key = x and (x.kind .. x.qid)
+    local g = groupSteps(steps)[1]
+    local key
+    if g then
+        local ids = {}
+        for _, x in ipairs(g.steps) do ids[#ids + 1] = x.kind .. x.qid end
+        key = table.concat(ids, ",")
+    end
     if key == lastStepKey then return end
     lastStepKey = key
-    if not x then
+    if not g then
         if (self:GetTarget() or {}).source == "guide" then self:ClearTarget() end
         return
     end
     if self.hiddenStep == key then return end
-    local text = nextAction(x)
-    self:SetTarget(x.spot.map, x.spot.x, x.spot.y, text, KIND_TEXT[x.kind] .. ": " .. self:Name(x.qid), "guide")
+    local first = g.steps[1]
+    local title = nextAction(first)
+    local sub = KIND_TEXT[first.kind] .. ": " .. self:Name(first.qid)
+    if #g.steps > 1 then sub = sub .. string.format(" (+%d more here)", #g.steps - 1) end
+    self:SetTarget(g.spot.map, g.spot.x, g.spot.y, title, sub, "guide")
     self:GetTarget().step = key
+end
+
+---------------------------------------------------------------------- current stop
+local DONE_ICON = "|TInterface\\RAIDFRAME\\ReadyCheck-Ready:12|t "
+local TODO_ICON = "|TInterface\\RAIDFRAME\\ReadyCheck-Waiting:12|t "
+
+-- The objective lines of a quest in the log: { text, finished } each.
+local function objectives(qid)
+    local out = {}
+    local idx = GetQuestLogIndexByID and GetQuestLogIndexByID(qid)
+    if not idx or idx == 0 or not GetNumQuestLeaderBoards then return out end
+    for j = 1, GetNumQuestLeaderBoards(idx) or 0 do
+        local text, _, finished = GetQuestLogLeaderBoard(j, idx)
+        if text then out[#out + 1] = { text, finished } end
+    end
+    return out
+end
+
+-- Lines for the current stop: each step, and the objective counts of every quest being done there.
+function QCG:StopProgress(stop)
+    local lines = {}
+    local function add(done, text) lines[#lines + 1] = (done and DONE_ICON or TODO_ICON) .. text end
+    for _, x in ipairs(stop.steps) do
+        local name = "|cffffffff" .. self:Name(x.qid) .. "|r"
+        local label = x.spot and x.spot.label or "?"
+        if x.kind == "accept" then
+            add(self:StepDone(x), "Pick up " .. name .. " |cffaaaaaafrom " .. label .. "|r")
+        elseif x.kind == "turnin" then
+            local ready = self:IsLogComplete(x.qid)
+            add(false, "Turn in " .. name .. " |cffaaaaaato " .. label .. "|r" ..
+                (ready and "  |cff40c040ready|r" or (self:IsInLog(x.qid) and "  |cffff9933objectives not done|r" or "")))
+        else
+            local objs = objectives(x.qid)
+            add(self:StepDone(x), name .. ": |cffaaaaaa" .. label .. "|r")
+            if #objs == 0 then
+                local text = self:Get(x.qid, "obj_text")
+                if text and text[1] then lines[#lines + 1] = "      |cffaaaaaa" .. text[1] .. "|r" end
+            end
+            for _, o in ipairs(objs) do
+                lines[#lines + 1] = "      " .. (o[2] and "|cff40c040" or "|cffffffff") .. o[1] .. "|r"
+            end
+        end
+        local items = x.kind == "turnin" and self:Get(x.qid, "qitems")
+        if items and #items > 0 then
+            local names = {}
+            for _, id in ipairs(items) do names[#names + 1] = self:ItemName(id) end
+            lines[#lines + 1] = "      |cff888888After: destroy " .. table.concat(names, ", ") .. " if still in your bags|r"
+        end
+    end
+    return lines
+end
+
+-- The stop stays on show, ticked step by step, until every step of it is done.
+local currentStop
+local function drawProgress()
+    if not progress then return end
+    local stop = currentStop
+    local open = false
+    for _, x in ipairs(stop and stop.steps or {}) do
+        if not QCG:StepDone(x) then open = true; break end
+    end
+    if not open or stop.zone ~= QCG.db.guideZone then
+        stop = nil
+        for _, e in ipairs(stepView) do
+            if e.steps then stop = e; break end
+        end
+        if stop then stop.zone = QCG.db.guideZone end
+        currentStop = stop
+    end
+    for _, fs in ipairs(progress.lines) do fs:SetText("") end
+    if not stop then
+        progress.title:SetText("Current stop: nothing left")
+        return
+    end
+    local _, where = nextAction(stop.steps[1])
+    progress.title:SetText("Current stop" .. (where ~= "" and (": |cffffffff" .. where .. "|r") or ""))
+    local lines = QCG:StopProgress(stop)
+    for i, fs in ipairs(progress.lines) do
+        if i == PROGRESS_LINES and #lines > PROGRESS_LINES then
+            fs:SetText("|cff888888... " .. (#lines - PROGRESS_LINES + 1) .. " more lines (hover the step)|r")
+        else
+            fs:SetText(lines[i] or "")
+        end
+    end
 end
 
 function QCG:RefreshGuide()
@@ -477,6 +597,7 @@ function QCG:RefreshGuide()
     rebuildSteps()
     drawZones()
     drawSteps()
+    drawProgress()
 end
 
 local function makeSlider(parent, top, bottom, x, onChange)
@@ -517,23 +638,36 @@ local function stepEnter(row)
     if not (e and e.qid) then return end
     GameTooltip:SetOwner(row, "ANCHOR_NONE")
     GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
-    if not e.skipped then
-        local text, where = nextAction(e)
-        GameTooltip:AddLine(KIND_TEXT[e.kind] .. ": " .. text, 0.4, 1, 0.4)
-        if where ~= "" then GameTooltip:AddLine(where, 1, 1, 1) end
-        if e.why then GameTooltip:AddLine(e.why, 1, 0.6, 0.2) end
-        GameTooltip:AddLine(" ")
+    if e.skipped then
+        QCG:QuestTooltip(GameTooltip, e.qid)
+        GameTooltip:Show()
+        return
     end
-    QCG:QuestTooltip(GameTooltip, e.qid)
+    local _, where = nextAction(e.steps[1])
+    if #e.steps > 1 then GameTooltip:AddLine(#e.steps .. " steps here, within " .. NEARBY .. " yards", 0.4, 0.73, 1) end
+    if where ~= "" then GameTooltip:AddLine(where, 1, 1, 1) end
+    for _, x in ipairs(e.steps) do
+        local text = nextAction(x)
+        GameTooltip:AddLine(stepText(x) .. "  |cffaaaaaa" .. text .. "|r", 1, 1, 1, true)
+        if x.why then GameTooltip:AddLine("   " .. x.why, 1, 0.6, 0.2) end
+    end
+    if #e.steps == 1 then
+        GameTooltip:AddLine(" ")
+        QCG:QuestTooltip(GameTooltip, e.qid)
+    else
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Click: point the arrow here", 0.5, 0.5, 0.5)
+    end
     GameTooltip:Show()
 end
 
 local function stepClick(row)
     local e = row.entry
-    if not (e and e.qid and not e.skipped) then return end
-    local text, _, sp = nextAction(e)
-    if not (sp and sp.map and QCG:SetTarget(sp.map, sp.x, sp.y, text, KIND_TEXT[e.kind] .. ": " .. QCG:Name(e.qid), "manual")) then
-        print("|cffffd100QuestCompletionGuide|r no map location for this step of " .. QCG:Name(e.qid))
+    if not (e and e.steps) then return end
+    local first = e.steps[1]
+    local text, _, sp = nextAction(first)
+    if not (sp and sp.map and QCG:SetTarget(sp.map, sp.x, sp.y, text, KIND_TEXT[first.kind] .. ": " .. QCG:Name(first.qid), "manual")) then
+        print("|cffffd100QuestCompletionGuide|r no map location for this step of " .. QCG:Name(first.qid))
     end
 end
 
@@ -603,7 +737,7 @@ local function createFrame()
     sub:SetPoint("TOPLEFT", 4, -26)
     sub:SetWidth(WIDTH - 260)
     sub:SetJustifyH("LEFT")
-    stepRows = makeRows(stepsPane, STEP_ROWS - 3, 0, -46, WIDTH - 270)
+    stepRows = makeRows(stepsPane, STEP_ROWS - 10, 0, -46, WIDTH - 270)
     for _, row in ipairs(stepRows) do
         row.left:SetPoint("RIGHT", -170, 0)
         row.right:SetWidth(166)
@@ -611,7 +745,27 @@ local function createFrame()
         row:SetScript("OnLeave", GameTooltip_Hide)
         row:SetScript("OnClick", stepClick)
     end
-    stepSlider = makeSlider(stepsPane, -46, 4, WIDTH - 266, function(v) if v ~= stepOffset then stepOffset = v; drawSteps() end end)
+    stepSlider = makeSlider(stepsPane, -46, PROGRESS_HEIGHT + 4, WIDTH - 266, function(v) if v ~= stepOffset then stepOffset = v; drawSteps() end end)
+
+    -- Bottom: the current stop's progress.
+    progress = CreateFrame("Frame", nil, stepsPane, "BackdropTemplate")
+    progress:SetPoint("BOTTOMLEFT", 0, 0)
+    progress:SetPoint("BOTTOMRIGHT", 0, 0)
+    progress:SetHeight(PROGRESS_HEIGHT)
+    progress:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    progress:SetBackdropColor(0, 0, 0, 0.6)
+    progress.title = progress:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    progress.title:SetPoint("TOPLEFT", 8, -7)
+    progress.lines = {}
+    for i = 1, PROGRESS_LINES do
+        local fs = progress:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("TOPLEFT", 10, -10 - i * 14)
+        fs:SetPoint("RIGHT", -8, 0)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(false)
+        progress.lines[i] = fs
+    end
     stepsPane:EnableMouseWheel(true)
     stepsPane:SetScript("OnMouseWheel", function(_, d) stepOffset = math.max(0, stepOffset - d * 3); drawSteps() end)
 
