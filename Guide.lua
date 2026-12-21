@@ -158,6 +158,15 @@ end
 
 -- The objective lines of a quest in the log: { text, finished } each.
 function QCG:LiveObjectives(qid)
+    local out = self:ReadObjectives(qid)
+    -- The game says the quest is ready to hand in: every objective is done, whatever a line says.
+    if self:IsLogComplete(qid) then
+        for _, o in ipairs(out) do o[2] = true end
+    end
+    return out
+end
+
+function QCG:ReadObjectives(qid)
     local out = {}
     -- The game's own objective list, with counts, where the client has it.
     if C_QuestLog and C_QuestLog.GetQuestObjectives then

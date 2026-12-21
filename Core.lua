@@ -172,7 +172,20 @@ end
 
 function QCG:IsCompleted(qid) return completed[qid] == true end
 function QCG:IsInLog(qid) return inLog[qid] == true end
-function QCG:IsLogComplete(qid) return logComplete[qid] == true end
+-- Ready to hand in: asked of the game each time (C_QuestLog.IsComplete, IsQuestComplete), with
+-- the quest log's own flag as the fallback.
+function QCG:IsLogComplete(qid)
+    if completed[qid] then return false end
+    if C_QuestLog and C_QuestLog.IsComplete then
+        local ok, r = pcall(C_QuestLog.IsComplete, qid)
+        if ok and r then return true end
+    end
+    if IsQuestComplete then
+        local ok, r = pcall(IsQuestComplete, qid)
+        if ok and (r == true or r == 1) then return true end
+    end
+    return logComplete[qid] == true
+end
 function QCG:LogCount() local n = 0 for _ in pairs(inLog) do n = n + 1 end return n end
 -- A quest of the same name is in the log: the same quest under another ID (a race or class variant).
 function QCG:NameInLog(qid) return logNames[self:Name(qid)] == true end
@@ -537,6 +550,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if C_Calendar and C_Calendar.OpenCalendar then pcall(C_Calendar.OpenCalendar) end
         readHolidays()
         for _, e in ipairs({ "QUEST_TURNED_IN", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "PLAYER_LEVEL_UP",
+            "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_UPDATE", "QUEST_REMOVED",
             "SKILL_LINES_CHANGED", "CALENDAR_UPDATE_EVENT_LIST", "COMBAT_LOG_EVENT_UNFILTERED" }) do
             safeRegister(e)
         end
@@ -549,7 +563,8 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
         local _, sub, _, source, _, _, _, dest = CombatLogGetCurrentEventInfo()
         if sub == "PARTY_KILL" and isOurs(source) then onKill(dest) end
-    elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" then
+    elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" or event == "UNIT_QUEST_LOG_CHANGED"
+        or event == "QUEST_WATCH_UPDATE" or event == "QUEST_REMOVED" then
         readLog()
         pruneKills()
         QCG:Invalidate()
