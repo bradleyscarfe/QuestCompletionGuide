@@ -34,6 +34,7 @@ local DEFAULTS = {
     listMissed = true,     -- list shows quests that can no longer be done (skipped breadcrumbs, other branch)
     mapPins = true,
     arrow = true,          -- the arrow to the guide's next step
+    guideOpen = true,      -- the guide window stays open until its close button is pressed
     mapLocked = false,     -- map shows givers of locked quests too, greyed
 }
 

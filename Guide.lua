@@ -1312,7 +1312,8 @@ end
 local function createFrame()
     frame = CreateFrame("Frame", "QuestCompletionGuideGuide", UIParent, "BackdropTemplate")
     frame:SetSize(WIDTH, HEIGHT)
-    frame:SetPoint("CENTER", 0, 20)
+    local pos = QCG.db.guidePos
+    if pos then frame:SetPoint(pos[1], UIParent, pos[1], pos[2], pos[3]) else frame:SetPoint("CENTER", 0, 20) end
     frame:SetFrameStrata("HIGH")
     frame:SetBackdrop({
         bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
@@ -1324,15 +1325,20 @@ local function createFrame()
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    frame:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, _, x, y = self:GetPoint()
+        QCG.db.guidePos = { point, x, y }
+    end)
     frame:SetClampedToScreen(true)
-    tinsert(UISpecialFrames, "QuestCompletionGuideGuide")
+    -- Not closed by Esc: only the close button (or /qcg guide) closes it.
 
     local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOP", 0, -12)
     title:SetText("Quest Completion Guide: guide")
     local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -2, -2)
+    close:SetScript("OnClick", function() QCG.db.guideOpen = false; frame:Hide() end)
 
     -- Left: zones and dungeons.
     local zonesPane = CreateFrame("Frame", nil, frame)
@@ -1417,7 +1423,18 @@ end
 function QCG:ToggleGuide()
     if not frame then createFrame() end
     if frame:IsShown() then frame:Hide() else frame:Show() end
+    self.db.guideOpen = frame:IsShown()
 end
+
+-- Open again after login or /reload unless it was closed with the close button.
+local login = CreateFrame("Frame")
+login:RegisterEvent("PLAYER_ENTERING_WORLD")
+login:SetScript("OnEvent", function()
+    if QCG.db and QCG.db.guideOpen ~= false then
+        if not frame then createFrame() end
+        frame:Show()
+    end
+end)
 
 QCG:OnRefresh(function()
     QCG:RefreshGuide()
