@@ -1,0 +1,438 @@
+"""Build QuestCompletionGuide's quest database by cross-referencing every source.
+
+Inputs (JSON dumps made by the scripts in tools/extract/, in one folder):
+  Quest.json, Npc.json, Object.json, Item.json   QuestieDB (Forever flavour)
+  qc.json                                         QuestCompletist (Forever)
+  att.json                                        AllTheThings (Forever / "Camelot" db)
+  wowhead.json                                    Wowhead Forever quest list rows
+  gq.json                                         GearQuestForever (optional)
+
+Outputs:
+  Data/Quests.lua, Data/Npcs.lua, Data/Objects.lua, Data/Items.lua
+  docs/data-report.md   what each source contributed and every disagreement
+
+Precedence, field by field, is documented in docs/data-sources.md. In short:
+QuestieDB is the base for structure (starters, enders, chains, objectives);
+Wowhead (live Forever data) wins for rewards, levels and side; ATT and
+QuestCompletist fill gaps and flag breadcrumbs, lockouts, quest items and tags.
+
+Usage: python3 -I tools/build_db.py <sources-dir> <repo-dir>
+"""
+import collections
+import json
+import os
+import sys
+
+SRC, REPO = sys.argv[1], sys.argv[2]
+
+
+def load(name, default=None):
+    p = os.path.join(SRC, name)
+    if not os.path.exists(p):
+        return default
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)
+
+
+qdb = load("Quest.json")
+npcs = load("Npc.json")
+objs = load("Object.json")
+items = load("Item.json")
+qc = load("qc.json", {})
+att = load("att.json", {})
+wh = load("wowhead.json", {})
+gq = load("gq.json", {})
+
+qcdb = qc.get("qcQuestDatabase", {})
+qcpre = qc.get("qcQuestPrereq", {})
+qcprof = qc.get("qcQuestProfession", {})
+qchol = qc.get("qcQuestHoliday", {})
+qcinst = qc.get("qcQuestInstance", {})
+qcunavail = qc.get("qcUnavailableQuests", {})
+qcpvp = qc.get("qcQuestPvP", {})
+qcstartitems = qc.get("qcQuestStartItems", {})
+
+# ---------------------------------------------------------------- constants
+# Category flag bits (field F.flags)
+FL_DUNGEON, FL_RAID, FL_CLASS, FL_PROFESSION, FL_SEASONAL = 1, 2, 4, 8, 16
+FL_PVP, FL_REPEATABLE, FL_UNAVAILABLE, FL_FOREVER_NEW, FL_BREADCRUMB = 32, 64, 128, 256, 512
+FL_NOT_IN_QUESTIE = 1024
+
+CLASS_SORTS = {-263, -262, -261, -162, -161, -141, -82, -81, -61, -372}
+PROFESSION_SORTS = {-324, -304, -264, -201, -182, -181, -121, -101, -24}
+SEASONAL_SORTS = {-22, -364, -366, -369, -370, -374, -375, -376, -1001, -1002, -1003, -1004, -1005, -1006, -1007, -1008}
+# Raid areas (zoneOrSort): Molten Core, BWL, AQ20, AQ40, Zul'Gurub, Onyxia, Naxxramas
+RAID_AREAS = {2717, 2677, 3428, 3429, 1977, 2159, 3456}
+QC_INSTANCE_RAID, QC_INSTANCE_DUNGEON = 62, 81
+
+report = collections.defaultdict(list)
+contrib = collections.Counter()
+
+
+def ids(v):
+    if not v:
+        return []
+    return sorted({int(x) for x in v if x})
+
+
+def att_rec(qid):
+    r = att.get(str(qid))
+    return r[0] if r else {}
+
+
+def flatten_cost(cost):
+    out = []
+    if not isinstance(cost, list):
+        return out
+    for c in cost:
+        if isinstance(c, list) and len(c) >= 2 and c[0] == "i":
+            out.append(int(c[1]))
+    return out
+
+
+# ---------------------------------------------------------------- merge
+all_ids = set(map(int, qdb)) | set(map(int, qcdb)) | set(map(int, att)) | set(map(int, wh))
+quests = {}
+for qid in sorted(all_ids):
+    k = str(qid)
+    q = qdb.get(k, {})
+    c = qcdb.get(k)
+    a = att_rec(qid)
+    w = wh.get(k, {})
+    src = (1 if q else 0) | (2 if c else 0) | (4 if a else 0) | (8 if w else 0)
+    for bit, name in ((1, "QuestieDB"), (2, "QuestCompletist"), (4, "AllTheThings"), (8, "Wowhead")):
+        if src & bit:
+            contrib[name] += 1
+
+    name = w.get("name") or q.get("name") or (c[0] if c else None)
+    if not name:
+        report["no name"].append(qid)
+        continue
+    if q.get("name") and w.get("name") and q["name"] != w["name"]:
+        report["name differs (Wowhead used)"].append(f"{qid}: QuestieDB '{q['name']}' / Wowhead '{w['name']}'")
+
+    level = w.get("level") or q.get("questLevel") or (c[1] if c else 0) or 0
+    req = w.get("reqlevel") or q.get("requiredLevel") or a.get("lvl") or 0
+    if q.get("requiredLevel") and w.get("reqlevel") and q["requiredLevel"] != w["reqlevel"]:
+        report["required level differs (Wowhead used)"].append(f"{qid} {name}: QuestieDB {q['requiredLevel']} / Wowhead {w['reqlevel']}")
+    zone = q.get("zoneOrSort")
+    if zone is None and c:
+        zone = c[2]
+    if zone is None and w:
+        zone = w.get("category")
+
+    # side: 1 Alliance, 2 Horde, 3 both. Wowhead side is the same encoding.
+    # ATT uses r=1 Horde, r=2 Alliance; flip it to the Wowhead encoding.
+    side = w.get("side") or {1: 2, 2: 1}.get(a.get("r")) or 3
+    races = q.get("requiredRaces") or 0
+    classes = q.get("requiredClasses") or w.get("reqclass") or 0
+
+    flags = 0
+    if not q:
+        flags |= FL_NOT_IN_QUESTIE
+    if zone in CLASS_SORTS or (classes and classes not in (0, 1535, 8191)):
+        flags |= FL_CLASS
+    if zone in PROFESSION_SORTS or q.get("requiredSkill") or k in qcprof or a.get("requireSkill"):
+        flags |= FL_PROFESSION
+    if zone in SEASONAL_SORTS or k in qchol or a.get("e"):
+        flags |= FL_SEASONAL
+    inst = qcinst.get(k)
+    if inst or (gq.get("instanceQuest") and str(qid) in gq["instanceQuest"]):
+        flags |= FL_RAID if (inst == QC_INSTANCE_RAID or zone in RAID_AREAS) else FL_DUNGEON
+    if k in qcpvp or a.get("pvp"):
+        flags |= FL_PVP
+    if a.get("repeatable") or a.get("isDaily") or a.get("isWeekly") or ((q.get("specialFlags") or 0) & 1):
+        flags |= FL_REPEATABLE
+    if k in qcunavail or a.get("u") in (1, 2, 11) or name.startswith("<NYI>") or name.startswith("[UNUSED]"):
+        flags |= FL_UNAVAILABLE
+    if (w.get("envChange") or {}).get("status") == "new" or qid >= 90000:
+        flags |= FL_FOREVER_NEW
+
+    # starters / enders
+    sb = q.get("startedBy") or {}
+    if isinstance(sb, list):
+        sb = {str(i + 1): v for i, v in enumerate(sb)}
+    st_npc = ids(sb.get("1"))
+    st_obj = ids(sb.get("2"))
+    st_item = ids(sb.get("3"))
+    fb = q.get("finishedBy") or {}
+    if isinstance(fb, list):
+        fb = {str(i + 1): v for i, v in enumerate(fb)}
+    en_npc = ids(fb.get("1"))
+    en_obj = ids(fb.get("2"))
+    att_qgs = ids(a.get("qgs"))
+    extra = [n for n in att_qgs if n not in st_npc]
+    if q and extra:
+        report["ATT lists extra quest givers (added)"].append(f"{qid} {name}: {extra}")
+    st_npc = sorted(set(st_npc) | set(att_qgs))
+    for p in ids(a.get("providers") and [x[1] for x in a["providers"] if isinstance(x, list) and x[0] == "i"]):
+        if p not in st_item:
+            st_item.append(p)
+
+    _si = qcstartitems.get(k)
+    for p in (_si if isinstance(_si, list) else [_si] if _si else []):
+        p = p[0] if isinstance(p, list) and p else p
+        if isinstance(p, int) and p not in st_item:
+            st_item.append(p)
+
+    # chains
+    pre_all = ids(q.get("preQuestGroup"))
+    pre_any = ids(q.get("preQuestSingle"))
+    att_src = ids(a.get("sourceQuests"))
+    known = set(pre_all) | set(pre_any)
+    if att_src and not known:
+        pre_all = att_src
+        report["prerequisite only in ATT (used)"].append(f"{qid} {name}: {att_src}")
+    elif att_src and not set(att_src) <= known:
+        report["prerequisite differs QuestieDB vs ATT (QuestieDB used)"].append(f"{qid} {name}: QuestieDB {sorted(known)} / ATT {att_src}")
+    qp = qcpre.get(k)
+    if qp and not known and not att_src:
+        def _flat(v):
+            return [y for x in v for y in _flat(x)] if isinstance(v, list) else [v]
+        pre_all = sorted({abs(int(x)) for x in _flat(qp)})
+        report["prerequisite only in QuestCompletist (used)"].append(f"{qid} {name}: {qp}")
+
+    bc_for = q.get("breadcrumbForQuestId") or 0
+    bcs = ids(q.get("breadcrumbs"))
+    if a.get("isBreadcrumb"):
+        flags |= FL_BREADCRUMB
+        if not bc_for:
+            report["breadcrumb only in ATT (target unknown)"].append(f"{qid} {name}")
+    if bc_for:
+        flags |= FL_BREADCRUMB
+    excl = sorted(set(ids(q.get("exclusiveTo"))) | set(ids(a.get("altQuests"))))
+    lc = a.get("lc")
+    lock_by = []
+    if isinstance(lc, list) and "questID" in lc:
+        for i, v in enumerate(lc):
+            if v == "questID" and i + 1 < len(lc):
+                lock_by.append(int(lc[i + 1]))
+    nxt = q.get("nextQuestInChain") or 0
+    unlocks = ids(q.get("childQuests"))
+
+    # objectives: QuestieDB groups {creature, object, item, reputation, killcredit, spell}
+    ob = q.get("objectives") or {}
+    if isinstance(ob, list):
+        ob = {str(i + 1): v for i, v in enumerate(ob)}
+
+    def pairs(group):
+        out = []
+        for e in group or []:
+            if isinstance(e, list) and e:
+                out.append([int(e[0]), int(e[1]) if len(e) > 1 and isinstance(e[1], (int, float)) else 1])
+            elif isinstance(e, (int, float)):
+                out.append([int(e), 1])
+        return out
+
+    obj_kill = pairs(ob.get("1"))
+    obj_obj = pairs(ob.get("2"))
+    obj_item = pairs(ob.get("3"))
+    obj_text = q.get("objectivesText") or []
+
+    # quest items: everything a player picks up for this quest that is useless after
+    qitems = set(i for i, _ in obj_item)
+    if q.get("sourceItemId"):
+        qitems.add(int(q["sourceItemId"]))
+    qitems |= set(ids(q.get("requiredSourceItems")))
+    qitems |= set(ids(a.get("qis")))
+    qitems |= set(flatten_cost(a.get("cost")))
+    qitems |= set(st_item)
+
+    # rewards: Wowhead first, then ATT, then QuestieDB item->questRewards
+    rew_fixed = [[int(x[0]), int(x[1]) if len(x) > 1 else 1] for x in (w.get("itemrewards") or [])]
+    rew_choice = [[int(x[0]), int(x[1]) if len(x) > 1 else 1] for x in (w.get("itemchoices") or [])]
+    if not w and a.get("rewardItems"):
+        rew_fixed = [[int(i), 1] for i in a["rewardItems"]]
+        report["rewards only from ATT (fixed/choice not known)"].append(qid)
+    money = w.get("money") or 0
+    xp = w.get("xp") or 0
+    rep = q.get("reputationReward") or w.get("reprewards") or []
+
+    skill = q.get("requiredSkill") or []
+    if not skill and a.get("requireSkill"):
+        skill = [a["requireSkill"], a.get("learnedAt") or 0]
+    minrep = q.get("requiredMinRep") or []
+    maxrep = q.get("requiredMaxRep") or []
+
+    quests[qid] = dict(
+        name=name, level=level, req=req, maxlvl=q.get("requiredMaxLevel") or 0, side=side, races=races,
+        classes=classes, zone=zone or 0, flags=flags, holiday=int(qchol.get(k) or 0) if not isinstance(qchol.get(k), list) else 0,
+        st_npc=st_npc, st_obj=st_obj, st_item=sorted(st_item), en_npc=en_npc, en_obj=en_obj,
+        pre_all=pre_all, pre_any=pre_any, bc_for=bc_for, bcs=bcs, excl=excl, lock_by=lock_by, nxt=nxt,
+        unlocks=unlocks, obj_kill=obj_kill, obj_obj=obj_obj, obj_item=obj_item, obj_text=obj_text,
+        qitems=sorted(qitems), rew_fixed=rew_fixed, rew_choice=rew_choice, money=money, xp=xp, rep=rep,
+        skill=skill, minrep=minrep, maxrep=maxrep, src=src,
+    )
+
+# hand fixes: tools/overrides.json {"<questId>": {"field": value, ...}}
+_ov_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "overrides.json")
+if os.path.exists(_ov_path):
+    for _k, _fix in json.load(open(_ov_path, encoding="utf-8")).items():
+        if _k.startswith("_"):
+            continue
+        if int(_k) in quests:
+            quests[int(_k)].update(_fix)
+            report["hand fixes applied"].append(f"{_k}: {sorted(_fix)}")
+
+# breadcrumbs: make both directions consistent
+for qid, r in quests.items():
+    if r["bc_for"] and r["bc_for"] in quests and qid not in quests[r["bc_for"]]["bcs"]:
+        quests[r["bc_for"]]["bcs"].append(qid)
+for qid, r in quests.items():
+    for b in r["bcs"]:
+        if b in quests and not quests[b]["bc_for"]:
+            quests[b]["bc_for"] = qid
+            quests[b]["flags"] |= FL_BREADCRUMB
+
+# chain heads: follow prerequisites back to a quest with none
+def chain_head(qid, seen=None):
+    seen = seen or set()
+    r = quests.get(qid)
+    if not r or qid in seen:
+        return qid
+    seen.add(qid)
+    pre = r["pre_all"] or r["pre_any"]
+    if not pre:
+        return qid
+    return chain_head(pre[0], seen)
+
+
+for qid, r in quests.items():
+    r["head"] = chain_head(qid)
+
+# ---------------------------------------------------------------- entities we need
+need_npc, need_obj, need_item = set(), set(), set()
+for r in quests.values():
+    need_npc |= set(r["st_npc"]) | set(r["en_npc"]) | {n for n, _ in r["obj_kill"]}
+    need_obj |= set(r["st_obj"]) | set(r["en_obj"]) | {o for o, _ in r["obj_obj"]}
+    need_item |= set(r["qitems"]) | {i for i, _ in r["rew_fixed"]} | {i for i, _ in r["rew_choice"]}
+item_out = {}
+for iid in sorted(need_item):
+    it = items.get(str(iid))
+    if not it:
+        report["item not in QuestieDB"].append(iid)
+        continue
+    drops = ids(it.get("npcDrops"))
+    odrops = ids(it.get("objectDrops"))
+    need_npc |= set(drops)
+    need_obj |= set(odrops)
+    item_out[iid] = dict(name=it.get("name", ""), drops=drops, odrops=odrops, flags=it.get("flags") or 0)
+
+
+def spawns(ent):
+    out = {}
+    sp = ent.get("spawns") or {}
+    if isinstance(sp, list):
+        sp = {}
+    for zone, pts in sp.items():
+        out[int(zone)] = [[round(p[0], 1), round(p[1], 1)] for p in pts[:12] if isinstance(p, list) and len(p) >= 2]
+    return out
+
+
+npc_out = {}
+for nid in sorted(need_npc):
+    n = npcs.get(str(nid))
+    if n:
+        npc_out[nid] = dict(name=n.get("name", ""), sub=n.get("subName") or "", spawns=spawns(n), react=n.get("friendlyToFaction") or "")
+    else:
+        report["NPC not in QuestieDB"].append(nid)
+obj_out = {}
+for oid in sorted(need_obj):
+    o = objs.get(str(oid))
+    if o:
+        obj_out[oid] = dict(name=o.get("name", ""), spawns=spawns(o))
+
+# ---------------------------------------------------------------- write Lua
+def lua(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(int(v)) if float(v).is_integer() else repr(round(v, 2))
+    if isinstance(v, str):
+        return '"' + v.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "") + '"'
+    if isinstance(v, dict):
+        return "{" + ",".join(f"[{lua(int(k)) if str(k).lstrip('-').isdigit() else lua(k)}]={lua(x)}" for k, x in v.items()) + "}"
+    if isinstance(v, list):
+        return "{" + ",".join(lua(x) for x in v) + "}"
+    if v is None:
+        return "nil"
+    raise TypeError(type(v))
+
+
+QFIELDS = ["name", "level", "req", "maxlvl", "side", "races", "classes", "zone", "flags", "holiday",
+           "st_npc", "st_obj", "st_item", "en_npc", "en_obj", "pre_all", "pre_any", "bc_for", "bcs", "excl",
+           "lock_by", "nxt", "unlocks", "head", "obj_kill", "obj_obj", "obj_item", "obj_text", "qitems",
+           "rew_fixed", "rew_choice", "money", "xp", "rep", "skill", "minrep", "maxrep", "src"]
+EMPTY = (0, "", None)
+
+os.makedirs(os.path.join(REPO, "Data"), exist_ok=True)
+HDR = ("-- GENERATED by tools/build_db.py. Do not edit; fix the data in tools/overrides.json and rebuild.\n"
+       "-- Data derived from QuestieDB (GPLv3, the Questie team), AllTheThings (MIT), QuestCompletist and Wowhead.\n"
+       "local _, QCG = ...\n")
+
+
+def row(rec, fields):
+    vals = [rec.get(f) for f in fields]
+    while vals and (vals[-1] in EMPTY or vals[-1] == [] or vals[-1] == {}):
+        vals.pop()
+    return "{" + ",".join("nil" if (v in EMPTY or v == [] or v == {}) else lua(v) for v in vals) + "}"
+
+
+with open(os.path.join(REPO, "Data", "Quests.lua"), "w", encoding="utf-8") as f:
+    f.write(HDR)
+    f.write("QCG.QuestFields={" + ",".join(f"{n}={i + 1}" for i, n in enumerate(QFIELDS)) + "}\n")
+    f.write("QCG.Quests={\n")
+    for qid, r in quests.items():
+        f.write(f"[{qid}]={row(r, QFIELDS)},\n")
+    f.write("}\n")
+
+for fname, var, data, fields in (
+    ("Npcs.lua", "Npcs", npc_out, ["name", "sub", "spawns", "react"]),
+    ("Objects.lua", "Objects", obj_out, ["name", "spawns"]),
+    ("Items.lua", "Items", item_out, ["name", "drops", "odrops", "flags"]),
+):
+    with open(os.path.join(REPO, "Data", fname), "w", encoding="utf-8") as f:
+        f.write(HDR)
+        f.write(f"QCG.{var}Fields={{" + ",".join(f"{n}={i + 1}" for i, n in enumerate(fields)) + "}\n")
+        f.write(f"QCG.{var}={{\n")
+        for i, r in data.items():
+            f.write(f"[{i}]={row(r, fields)},\n")
+        f.write("}\n")
+
+# ---------------------------------------------------------------- report
+os.makedirs(os.path.join(REPO, "docs"), exist_ok=True)
+fc = collections.Counter()
+for r in quests.values():
+    for bit, n in ((FL_DUNGEON, "dungeon"), (FL_RAID, "raid"), (FL_CLASS, "class"), (FL_PROFESSION, "profession"),
+                   (FL_SEASONAL, "seasonal"), (FL_REPEATABLE, "repeatable"), (FL_PVP, "PvP"), (FL_UNAVAILABLE, "unavailable"),
+                   (FL_FOREVER_NEW, "Forever-only"), (FL_BREADCRUMB, "breadcrumb"), (FL_NOT_IN_QUESTIE, "not in QuestieDB")):
+        if r["flags"] & bit:
+            fc[n] += 1
+cov = collections.Counter()
+for r in quests.values():
+    if r["flags"] & FL_UNAVAILABLE:
+        continue
+    cov["available quests"] += 1
+    cov["with a starter"] += bool(r["st_npc"] or r["st_obj"] or r["st_item"])
+    cov["with a turn-in"] += bool(r["en_npc"] or r["en_obj"])
+    cov["with reward data from Wowhead"] += bool(r["src"] & 8)
+    cov["with quest items"] += bool(r["qitems"])
+with open(os.path.join(REPO, "docs", "data-report.md"), "w", encoding="utf-8") as f:
+    f.write("# Quest database build report\n\nGenerated by `tools/build_db.py`.\n\n")
+    f.write(f"Quests in the database: **{len(quests)}**. NPCs: {len(npc_out)}. Objects: {len(obj_out)}. Items: {len(item_out)}.\n\n")
+    f.write("## Quests seen in each source\n\n| Source | Quests |\n|---|---|\n")
+    for n, v in contrib.most_common():
+        f.write(f"| {n} | {v} |\n")
+    f.write("\n## Coverage of available quests\n\n| | Quests |\n|---|---|\n")
+    for n, v in cov.items():
+        f.write(f"| {n} | {v} |\n")
+    f.write("\n## Tags\n\n| Tag | Quests |\n|---|---|\n")
+    for n, v in fc.most_common():
+        f.write(f"| {n} | {v} |\n")
+    f.write("\n## Disagreements and gaps\n\nEach list shows at most 200 entries; the counts are complete.\n")
+    for n, v in sorted(report.items()):
+        f.write(f"\n### {n} ({len(v)})\n\n")
+        for x in v[:200]:
+            f.write(f"- {x}\n")
+print("quests", len(quests), "npcs", len(npc_out), "objects", len(obj_out), "items", len(item_out))
+print({k: len(v) for k, v in report.items()})
