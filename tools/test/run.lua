@@ -85,15 +85,19 @@ local mapObj = {
     AcquirePin = function(self, template, ...)
         local pin = CreateFromMixins(QuestCompletionGuidePinMixin)
         pin.Texture = newObj("Texture")
+        for _, m in ipairs({"UseFrameLevelType","SetScalingLimits","SetSize"}) do pin[m] = function() end end
         pin.SetPosition = function(p, x, y) p.x, p.y = x, y end
         pin.GetMap = function() return self end
         pin:OnAcquired(...)
         table.insert(pins, pin)
     end,
 }
-MapCanvasDataProviderMixin = { GetMap = function(self) return self.owningMap end }
+MapCanvasDataProviderMixin = { GetMap = function(self) return self.owningMap end, OnMapChanged = function() end }
 WorldMapFrame = newObj("Frame")
 function WorldMapFrame:AddDataProvider(p) p.owningMap = mapObj; self.provider = p end
+function geterrorhandler() return error end
+unpack = unpack or table.unpack
+
 UIDropDownMenu_CreateInfo = function() return {} end
 local menuItems
 UIDropDownMenu_AddButton = function(info) table.insert(menuItems, info) end

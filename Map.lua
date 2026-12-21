@@ -54,10 +54,9 @@ end
 QuestCompletionGuidePinMixin = CreateFromMixins(MapCanvasPinMixin)
 local PinMixin = QuestCompletionGuidePinMixin
 
-function PinMixin:OnLoad()
-    self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
-    self:SetScalingLimits(1, 1.0, 1.2)
-end
+-- The template's OnLoad isn't wired up, so the pin is set up each time the map hands it out,
+-- as QuestCompletist does on this client.
+local FULL = { 0, 1, 0, 1 }
 
 -- Setting pass-through buttons is protected in combat; keep the pin's old ones then.
 function PinMixin:CheckMouseButtonPassthrough(...)
@@ -67,17 +66,20 @@ end
 
 function PinMixin:OnAcquired(giver, quests, best)
     self.giver, self.quests = giver, quests
+    self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
+    self:SetScalingLimits(1, 1.0, 1.2)
+    self:SetSize(20, 20)
     self:SetPosition(giver.x / 100, giver.y / 100)
     local repeatable = true
     for _, qid in ipairs(quests) do
         if not QCG:HasFlag(qid, QCG.FLAG.REPEATABLE) then repeatable = false; break end
     end
     local tex = self.Texture
-    if not tex:SetAtlas(repeatable and "QuestDaily" or "QuestNormal") then
-        tex:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
-    end
+    tex:SetTexCoord(unpack(FULL))
+    tex:SetAtlas(repeatable and "QuestDaily" or "QuestNormal", false, nil, true)
     tex:SetDesaturated(best ~= "available")
-    tex:SetAlpha(best == "available" and 1 or 0.7)
+    local shade = best == "available" and 1 or 0.6
+    tex:SetVertexColor(shade, shade, shade)
 end
 
 function PinMixin:OnMouseEnter()
@@ -114,31 +116,57 @@ end
 ---------------------------------------------------------------------- data provider
 local Provider = CreateFromMixins(MapCanvasDataProviderMixin)
 
+QCG.mapStats = { map = nil, givers = 0, pins = 0, refreshes = 0, err = nil }
+
 function Provider:RemoveAllData()
-    self:GetMap():RemoveAllPinsByTemplate(PIN_TEMPLATE)
+    if self:GetMap() then self:GetMap():RemoveAllPinsByTemplate(PIN_TEMPLATE) end
 end
 
-function Provider:RefreshAllData()
+local function refresh(self)
+    local stats = QCG.mapStats
+    stats.refreshes = stats.refreshes + 1
     self:RemoveAllData()
     if not (QCG.db and QCG.db.mapPins) then return end
     local map = self:GetMap():GetMapID()
     if not byMap then buildIndex() end
+    stats.map, stats.givers, stats.pins = map, 0, 0
     for _, giver in pairs(byMap[map] or {}) do
+        stats.givers = stats.givers + 1
         local quests, best = giverQuests(giver)
         if #quests > 0 then
             self:GetMap():AcquirePin(PIN_TEMPLATE, giver, quests, best)
+            stats.pins = stats.pins + 1
         end
     end
 end
 
-function Provider:OnMapChanged()
-    self:RefreshAllData()
+function Provider:RefreshAllData()
+    if not self:GetMap() then return end
+    local ok, err = pcall(refresh, self)
+    if not ok then
+        QCG.mapStats.err = err
+        geterrorhandler()(err)
+    end
 end
 
+-- Added when the file loads, as QuestCompletist does: the world map is already there.
+if WorldMapFrame and WorldMapFrame.AddDataProvider then
+    WorldMapFrame:AddDataProvider(Provider)
+    QCG.mapProviderAdded = true
+end
 function QCG:OnLogin()
-    if WorldMapFrame and WorldMapFrame.AddDataProvider then
+    if not QCG.mapProviderAdded and WorldMapFrame and WorldMapFrame.AddDataProvider then
         WorldMapFrame:AddDataProvider(Provider)
+        QCG.mapProviderAdded = true
     end
+end
+
+-- /qcg pins: what the map pins last did, to find out why none show.
+function QCG:PinReport()
+    local s = QCG.mapStats
+    print(string.format("|cffffd100QuestCompletionGuide|r pins: provider %s, setting %s, last map %s, givers on it %d, pins placed %d, refreshes %d%s",
+        QCG.mapProviderAdded and "added" or "NOT added", QCG.db.mapPins and "on" or "off", tostring(s.map), s.givers, s.pins,
+        s.refreshes, s.err and ("|n error: " .. tostring(s.err)) or ""))
 end
 
 QCG:OnRefresh(function()

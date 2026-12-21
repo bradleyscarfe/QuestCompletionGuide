@@ -424,6 +424,8 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
         QCG.db.mapPins = not QCG.db.mapPins
         print("|cffffd100QuestCompletionGuide|r map pins " .. (QCG.db.mapPins and "on" or "off"))
         QCG:Invalidate()
+    elseif msg == "pins" then
+        QCG:PinReport()
     elseif msg == "sync" then
         QCG:Resync()
         print("|cffffd100QuestCompletionGuide|r completed quests read again")
