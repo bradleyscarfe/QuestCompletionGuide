@@ -962,6 +962,7 @@ local function drawSteps() stepOffset = drawList(stepRows, stepView, stepOffset,
 
 -- The order is worked out once per zone and kept while you play it: it is worked out again when you
 -- pick the zone, press Re-plan, level up, or change the filters. Steps you have done drop off.
+local currentStop
 local planCache = { key = nil, sig = nil, steps = nil, skipped = nil }
 
 local function planSignature()
@@ -977,6 +978,7 @@ function QCG:GuidePlan(key, force)
         planCache.travel = nil
         planCache.key, planCache.sig = key, sig
         planCache.steps, planCache.skipped = self:BuildGuide(key)
+        currentStop = nil
     end
     return planCache.steps, planCache.skipped
 end
@@ -1030,34 +1032,47 @@ local function rebuildSteps()
 end
 
 -- Points the arrow at the guide's next step, unless you picked somewhere else or hid it for this step.
-local lastStepKey
-function QCG:UpdateGuideTarget()
-    if not (self.db and self.db.guideZone and self.db.arrow) then return end
-    local steps = {}
-    for _, x in ipairs(self:GuideSteps()) do
-        if x.spot and x.spot.map then steps[#steps + 1] = x end
-    end
-    local g = groupSteps(gatherFirstStop(steps))[1]
-    local key
-    if g then
-        local ids = {}
-        for _, x in ipairs(g.steps) do
-            if not x.optional then ids[#ids + 1] = x.kind .. x.qid .. (x.target and x.target.label or "") end
+-- The stop the guide is on: kept until its own steps are done, so it doesn't jump while you work.
+-- The progress panel and the arrow both use it.
+function QCG:CurrentStop()
+    local key = self.db.guideZone
+    local stop = currentStop
+    if stop and stop.zone == key then
+        for _, x in ipairs(stop.steps) do
+            if not x.optional and not self:StepDone(x) then return stop end
         end
-        key = table.concat(ids, ",")
     end
-    if key == lastStepKey then return end
-    lastStepKey = key
-    if not g then
-        if (self:GetTarget() or {}).source == "guide" then self:ClearTarget() end
+    stop = key and groupSteps(gatherFirstStop(self:GuideSteps()))[1] or nil
+    if stop then stop.zone = key end
+    currentStop = stop
+    return stop
+end
+
+-- Points the arrow at the current step: the first step of the current stop not yet done.
+function QCG:UpdateGuideTarget()
+    if not (self.db and self.db.arrow) then return end
+    local stop = self.db.guideZone and self:CurrentStop()
+    local step
+    for _, x in ipairs(stop and stop.steps or {}) do
+        if not x.optional and not self:StepDone(x) and x.spot and x.spot.map then step = x; break end
+    end
+    if not step then
+        for _, x in ipairs(stop and stop.steps or {}) do
+            if x.spot and x.spot.map then step = x; break end
+        end
+    end
+    local cur = self:GetTarget()
+    if not step then
+        if cur and cur.source == "guide" then self:ClearTarget() end
         return
     end
+    local key = tostring(stop) .. ":" .. step.kind .. step.qid .. (step.target and step.target.label or "")
     if self.hiddenStep == key then return end
-    local first = g.steps[1]
-    local title = nextAction(first)
-    local sub = KIND_TEXT[first.kind] .. ": " .. self:Name(first.qid)
-    if #g.steps > 1 then sub = sub .. string.format(" (+%d more here)", #g.steps - 1) end
-    self:SetTarget(g.spot.map, g.spot.x, g.spot.y, title, sub, "guide")
+    if cur and cur.source == "guide" and cur.step == key then return end
+    local title = nextAction(step)
+    local sub = stepText(step)
+    if #stop.steps > 1 then sub = sub .. string.format(" (%d at this stop)", #stop.steps) end
+    self:SetTarget(step.spot.map, step.spot.x, step.spot.y, title, sub, "guide")
     self:GetTarget().step = key
 end
 
@@ -1179,22 +1194,9 @@ function QCG:StopProgress(stop)
 end
 
 -- The stop stays on show, ticked step by step, until every step of it is done.
-local currentStop
 local function drawProgress()
     if not progress then return end
-    local stop = currentStop
-    local open = false
-    for _, x in ipairs(stop and stop.steps or {}) do
-        if not x.optional and not QCG:StepDone(x) then open = true; break end
-    end
-    if not open or stop.zone ~= QCG.db.guideZone then
-        stop = nil
-        for _, e in ipairs(stepView) do
-            if e.steps then stop = e; break end
-        end
-        if stop then stop.zone = QCG.db.guideZone end
-        currentStop = stop
-    end
+    local stop = QCG:CurrentStop()
     for _, fs in ipairs(progress.lines) do fs:SetText("") end
     if not stop then
         progress.title:SetText("Current stop: nothing left")
@@ -1365,7 +1367,6 @@ local function createFrame()
     replan:SetText("Re-plan")
     replan:SetScript("OnClick", function()
         QCG:GuidePlan(QCG.db.guideZone, true)
-        lastStepKey = nil
         QCG:RefreshGuide()
         QCG:UpdateGuideTarget()
     end)
