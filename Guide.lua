@@ -4,7 +4,7 @@ prerequisites earlier in a chain and breadcrumbs that lead in from other zones. 
 local _, QCG = ...
 local F = QCG.QuestFields
 
-local WIDTH, HEIGHT = 500, 540
+local WIDTH, HEIGHT = 500, 420
 local PANE = WIDTH - 50 -- the steps pane's inner width
 local ZONE_ROWS, STEP_ROWS, ROW_HEIGHT = 30, 30, 16
 local PROGRESS_LINES, PROGRESS_HEIGHT = 9, 158
@@ -944,22 +944,46 @@ local function fillStep(row, e, index)
         row.right:SetText("|cff888888other branch of " .. QCG:Name(e.by) .. "|r")
         return
     end
-    index = e.stopNo or index
+    index = e.shownNo or e.stopNo or index
     local mark = index == 1 and "|cff66ff66>|r" or " "
     local parts = {}
     local n = 0
-    for _, x in ipairs(e.steps) do
+    local steps = e.left or e.steps
+    for _, x in ipairs(steps) do
         if not x.optional then parts[#parts + 1] = stepText(x); n = n + 1 end
     end
     local count = n > 1 and string.format("|cff66bbff(%d here)|r ", n) or ""
     row.left:SetText(string.format("%s |cffaaaaaa%d.|r %s%s", mark, index, count, table.concat(parts, "|cff888888, |r")))
-    local _, where = nextAction(e.steps[1])
-    local away = e.steps[1].finishElsewhere and "|cffff9933(ends elsewhere) |r" or ""
+    local _, where = nextAction(steps[1])
+    local away = steps[1].finishElsewhere and "|cffff9933(ends elsewhere) |r" or ""
     row.right:SetText(away .. (e.outside and "|cffff9933" or "|cffaaaaaa") .. where .. "|r")
 end
 
 local function drawZones() zoneOffset = drawList(zoneRows, zoneView, zoneOffset, zoneSlider, fillZone) end
-local function drawSteps() stepOffset = drawList(stepRows, stepView, stepOffset, stepSlider, fillStep) end
+-- What the list shows: finished steps and stops drop off as soon as the game says they're done.
+local shownSteps = {}
+local function drawSteps()
+    wipe(shownSteps)
+    local stopNo = 0
+    for _, e in ipairs(stepView) do
+        if e.steps then
+            local left = {}
+            for _, x in ipairs(e.steps) do
+                if not QCG:StepDone(x) then left[#left + 1] = x end
+            end
+            if #left > 0 then
+                stopNo = stopNo + 1
+                e.left, e.shownNo = left, stopNo
+                shownSteps[#shownSteps + 1] = e
+            end
+        elseif e.prep then
+            if not (GetItemCount and GetItemCount(e.prep) >= e.count) then shownSteps[#shownSteps + 1] = e end
+        else
+            shownSteps[#shownSteps + 1] = e
+        end
+    end
+    stepOffset = drawList(stepRows, shownSteps, stepOffset, stepSlider, fillStep)
+end
 
 -- The order is worked out once per zone and kept while you play it: it is worked out again when you
 -- pick the zone, press Re-plan, level up, or change the filters. Steps you have done drop off.
