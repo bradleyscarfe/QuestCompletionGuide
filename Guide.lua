@@ -277,6 +277,8 @@ local LOG_LIMIT = 20
 local FAR = 20000 -- yards: another continent, or no known place
 local NEARBY = 100 -- yards: steps this close together are one stop
 local NEARBY_DO = 150 -- yards: objectives whose mobs are this close are done at the same stop
+local PICKUP_AREA = 250 -- yards: quests given out this close are picked up at the stop
+local OBJECTIVE_AREA = 400 -- yards: objectives with mobs this close show at the stop, to finish later
 
 -- Orders pick up, objective and turn-in steps for a set of quests. Greedy nearest step from where
 -- you stand: a step is ready once its quest's prerequisites and breadcrumbs are turned in; pick-ups
@@ -468,17 +470,34 @@ end
 
 -- Builds the first stop from everything that can be done near the first step now: later steps of
 -- this guide, quests from other zones whose giver is there, and quests in your log handed in there.
+-- A breadcrumb into this quest is still open: pick that up first, or it is lost.
+local function breadcrumbPending(qid)
+    for _, b in ipairs(QCG:Get(qid, "bcs") or {}) do
+        local st = QCG:Status(b)
+        if st ~= "done" and st ~= "missed" and st ~= "other" and st ~= "unavailable" then return true end
+    end
+    return false
+end
+
+-- Builds the first stop from everything that can be done near the first step now: later steps of
+-- this guide, quests from other zones given out there, and quests in your log handed in there.
+-- Pick-ups within PICKUP_AREA join unless a breadcrumb into them is still open. Objectives whose
+-- mobs are within NEARBY_DO are part of the stop; those within OBJECTIVE_AREA are shown as
+-- optional ("can finish later"): the stop is done without them.
+-- Returns the steps, and the first and last index of the stop in them.
 local function gatherFirstStop(steps)
+    for _, x in ipairs(steps) do x.optional = nil end
     local first
     for i, x in ipairs(steps) do
         if x.spot and x.spot.cont then first = i; break end
     end
     if not first then return steps end
     local anchor = steps[first].spot
-    local near = function(sp) return sp and sp.cont and (distance(anchor, sp) or FAR) <= NEARBY end
-    local out, pulled, inPlan = {}, {}, {}
+    local within = function(sp, yards) return sp and sp.cont and (distance(anchor, sp) or FAR) <= yards end
+    local out, pulled, inPlan, optional = {}, {}, {}, {}
     for _, x in ipairs(steps) do inPlan[x.qid] = true end
     for i = 1, first - 1 do out[#out + 1] = steps[i] end
+    local stopStart = #out + 1
     out[#out + 1] = steps[first]
     for i = first + 1, #steps do
         local x = steps[i]
@@ -486,18 +505,25 @@ local function gatherFirstStop(steps)
             if x.kind == "do" and x.target and #x.target.spots > 0 then
                 -- An objective counts as here when any of its camps is.
                 local sp, d = nearestOf(x.target, anchor)
-                if d and d <= NEARBY_DO then x.spot = sp; out[#out + 1] = x; pulled[i] = true end
-            elseif near(x.spot) then
+                if d and d <= NEARBY_DO then
+                    x.spot = sp; out[#out + 1] = x; pulled[i] = true
+                elseif d and d <= OBJECTIVE_AREA then
+                    x.optional = true; optional[#optional + 1] = x; pulled[i] = true
+                end
+            elseif x.kind == "accept" then
+                if within(x.spot, PICKUP_AREA) and not breadcrumbPending(x.qid) then out[#out + 1] = x; pulled[i] = true end
+            elseif within(x.spot, NEARBY) then
                 out[#out + 1] = x; pulled[i] = true
             end
         end
     end
-    -- Quests this guide doesn't cover, given out here.
+    -- Quests this guide doesn't cover, given out nearby.
     for _, giver in pairs(QCG:GiversOnMap(anchor.map)) do
         local sp = spot(anchor.map, giver.x, giver.y)
-        if near(sp) then
+        if within(sp, PICKUP_AREA) then
             for _, qid in ipairs(giver.quests) do
-                if not inPlan[qid] and QCG:Status(qid) == "available" and QCG:CategoryShown(qid) and not QCG:NameInLog(qid) then
+                if not inPlan[qid] and QCG:Status(qid) == "available" and QCG:CategoryShown(qid)
+                    and not QCG:NameInLog(qid) and not breadcrumbPending(qid) then
                     inPlan[qid] = true
                     sp.label = giver.kind == "npc" and QCG:NpcName(giver.id) or QCG:ObjectName(giver.id)
                     out[#out + 1] = { kind = "accept", qid = qid, spot = sp, extra = true,
@@ -511,24 +537,30 @@ local function gatherFirstStop(steps)
         if not inPlan[qid] and QCG:IsLogComplete(qid) then
             local map, x, y, _, name = QCG:EnderOf(qid)
             local sp = spot(map, x, y, name)
-            if near(sp) then
+            if within(sp, NEARBY) then
                 out[#out + 1] = { kind = "turnin", qid = qid, spot = sp, extra = true, why = "Also handed in here" }
             end
         end
     end
+    for _, x in ipairs(optional) do out[#out + 1] = x end
+    local stopEnd = #out
     for i = first + 1, #steps do
         if not pulled[i] then out[#out + 1] = steps[i] end
     end
-    return out
+    return out, stopStart, stopEnd
 end
 
--- Joins steps in a row that are within NEARBY yards of the first one into one stop.
-local function groupSteps(steps)
+-- Joins steps in a row that are within NEARBY yards of the first one into one stop. Steps from
+-- forceFrom to forceTo are one stop whatever their distance (the stop gatherFirstStop built).
+local function groupSteps(steps, forceFrom, forceTo)
     local groups, cur = {}, nil
-    for _, x in ipairs(steps) do
+    for i, x in ipairs(steps) do
         local sp = x.spot
         local limit = (x.kind == "do" or cur and cur.kind == "do") and NEARBY_DO or NEARBY
-        if cur and sp and sp.cont and cur.spot.cont and (distance(cur.spot, sp) or FAR) <= limit then
+        local forced = forceFrom and i > forceFrom and i <= forceTo
+        local startForced = forceFrom and i == forceFrom
+        if forced or (not startForced and cur and sp and sp.cont and cur.spot.cont
+            and (distance(cur.spot, sp) or FAR) <= limit) then
             table.insert(cur.steps, x)
             if x.outside then cur.outside = true end
         else
@@ -560,8 +592,11 @@ local function fillStep(row, e, index)
     end
     local mark = index == 1 and "|cff66ff66>|r" or " "
     local parts = {}
-    for _, x in ipairs(e.steps) do parts[#parts + 1] = stepText(x) end
-    local count = #e.steps > 1 and string.format("|cff66bbff(%d here)|r ", #e.steps) or ""
+    local n = 0
+    for _, x in ipairs(e.steps) do
+        if not x.optional then parts[#parts + 1] = stepText(x); n = n + 1 end
+    end
+    local count = n > 1 and string.format("|cff66bbff(%d here)|r ", n) or ""
     row.left:SetText(string.format("%s |cffaaaaaa%d.|r %s%s", mark, index, count, table.concat(parts, "|cff888888, |r")))
     local _, where = nextAction(e.steps[1])
     row.right:SetText((e.outside and "|cffff9933" or "|cffaaaaaa") .. where .. "|r")
@@ -643,7 +678,9 @@ function QCG:UpdateGuideTarget()
     local key
     if g then
         local ids = {}
-        for _, x in ipairs(g.steps) do ids[#ids + 1] = x.kind .. x.qid end
+        for _, x in ipairs(g.steps) do
+            if not x.optional then ids[#ids + 1] = x.kind .. x.qid .. (x.target and x.target.label or "") end
+        end
         key = table.concat(ids, ",")
     end
     if key == lastStepKey then return end
@@ -683,7 +720,8 @@ function QCG:StopProgress(stop)
                 (ready and "  |cff40c040ready|r" or (self:IsInLog(x.qid) and "  |cffff9933objectives not done|r" or "")))
         else
             local objs = objectives(x.qid)
-            add(self:StepDone(x), name .. ": |cffaaaaaa" .. (x.target and x.target.label or label) .. "|r")
+            add(self:StepDone(x), name .. ": |cffaaaaaa" .. (x.target and x.target.label or label) .. "|r" ..
+                (x.optional and "  |cff66bbff(mobs around here too: can finish later)|r" or ""))
             if #objs == 0 then
                 -- Not in the log yet: the objectives from the data, one per line.
                 local q = self.Quests[x.qid]
@@ -751,7 +789,7 @@ local function drawProgress()
     local stop = currentStop
     local open = false
     for _, x in ipairs(stop and stop.steps or {}) do
-        if not QCG:StepDone(x) then open = true; break end
+        if not x.optional and not QCG:StepDone(x) then open = true; break end
     end
     if not open or stop.zone ~= QCG.db.guideZone then
         stop = nil
