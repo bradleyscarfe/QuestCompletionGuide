@@ -5,7 +5,7 @@ local _, QCG = ...
 local ROW_HEIGHT, ROWS = 16, 26
 local WIDTH, HEIGHT = 460, 96 + ROW_HEIGHT * ROWS + 12
 
-local STATUS_ORDER = { active = 1, available = 2, locked = 3, missed = 4, done = 5 }
+local STATUS_ORDER = { active = 1, available = 2, locked = 3, lowlevel = 4, noskill = 5, offseason = 6, missed = 7, done = 8 }
 local CLASS_SORTS = { [-61] = 1, [-81] = 1, [-82] = 1, [-141] = 1, [-161] = 1, [-162] = 1, [-261] = 1, [-262] = 1, [-263] = 1 }
 local PROF_SORTS = { [-24] = 1, [-101] = 1, [-121] = 1, [-181] = 1, [-182] = 1, [-201] = 1, [-264] = 1, [-304] = 1, [-324] = 1 }
 local KALIMDOR, EASTERN_KINGDOMS = 1414, 1415
@@ -83,7 +83,7 @@ local function visible(qid, search)
     if not QCG:CategoryShown(qid) then return false, status end
     local db = QCG.db
     local shown = not ((status == "done" and not db.listDone) or (status == "locked" and not db.listLocked)
-        or (status == "missed" and not db.listMissed))
+        or (status == "missed" and not db.listMissed) or (QCG.CANT_TAKE[status] and not db.listCantTake))
     if shown and search then
         shown = QCG:Name(qid):lower():find(search, 1, true) ~= nil
     end
@@ -105,7 +105,8 @@ local function addGroup(g, search, withHeader)
     local shown, done, total = {}, 0, 0
     for _, qid in ipairs(g.quests) do
         local ok, status = visible(qid, search)
-        if status ~= "other" and status ~= "unavailable" and status ~= "unknown" and QCG:CategoryShown(qid) then
+        if status ~= "other" and status ~= "unavailable" and status ~= "unknown" and not QCG.CANT_TAKE[status]
+            and QCG:CategoryShown(qid) then
             total = total + 1
             if status == "done" then done = done + 1 end
         end
@@ -248,8 +249,9 @@ local function initMenu(_, level, menuList)
     end
     title("List")
     toggle("Show completed", function() return db.listDone end, function(v) db.listDone = v end)
-    toggle("Show not yet available", function() return db.listLocked end, function(v) db.listLocked = v end)
+    toggle("Show quests waiting on a prerequisite", function() return db.listLocked end, function(v) db.listLocked = v end)
     toggle("Show missed", function() return db.listMissed end, function(v) db.listMissed = v end)
+    toggle("Show quests I can't take yet", function() return db.listCantTake end, function(v) db.listCantTake = v end)
     title("World map")
     toggle("Quest giver pins", function() return db.mapPins end, function(v) db.mapPins = v end)
     toggle("Pins for not yet available", function() return db.mapLocked end, function(v) db.mapLocked = v end)

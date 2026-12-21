@@ -7,7 +7,8 @@ local F = QCG.QuestFields
 local WIDTH, HEIGHT = 720, 540
 local ZONE_ROWS, STEP_ROWS, ROW_HEIGHT = 30, 30, 16
 
-local SKIP = { done = true, other = true, unavailable = true, unknown = true, missed = true }
+local SKIP = { done = true, other = true, unavailable = true, unknown = true, missed = true,
+    lowlevel = true, noskill = true, offseason = true }
 
 ---------------------------------------------------------------------- building a guide
 local function giverKey(qid)
@@ -49,8 +50,11 @@ function QCG:BuildGuide(key)
         local d = {}
         deps[qid] = d
         local name = self:Name(qid)
+        -- A quest whose prerequisite can't be done yet can't be done either: leave it out.
+        local function drop() chosen[qid] = false; deps[qid] = nil; return false end
         for _, p in ipairs(q[F.pre_all] or {}) do
-            if want(p, "Needed for " .. name) then d[#d + 1] = p end
+            if want(p, "Needed for " .. name) then d[#d + 1] = p
+            elseif not self:IsCompleted(p) then return drop() end
         end
         local any = q[F.pre_any]
         if any and #any > 0 then
@@ -61,7 +65,7 @@ function QCG:BuildGuide(key)
                 local pick
                 for _, p in ipairs(any) do if inGroup[p] and not SKIP[(self:Status(p))] then pick = p; break end end
                 if not pick then for _, p in ipairs(any) do if not SKIP[(self:Status(p))] then pick = p; break end end end
-                if pick and want(pick, "Needed for " .. name) then d[#d + 1] = pick end
+                if pick and want(pick, "Needed for " .. name) then d[#d + 1] = pick else return drop() end
             end
         end
         -- Every breadcrumb into a quest has to be done before that quest is taken, or it is lost.
@@ -99,7 +103,7 @@ function QCG:BuildGuide(key)
     for qid, on in pairs(chosen) do
         if on and not closed[qid] then
             local n = 0
-            for _, p in ipairs(deps[qid]) do if not closed[p] then n = n + 1 end end
+            for _, p in ipairs(deps[qid]) do if chosen[p] and not closed[p] then n = n + 1 end end
             count[qid] = n
             pending[qid] = true
         end
@@ -187,7 +191,7 @@ local function remaining(group)
     local left, total = 0, 0
     for _, qid in ipairs(group.quests) do
         local s = QCG:Status(qid)
-        if not (s == "other" or s == "unavailable" or s == "unknown") and QCG:CategoryShown(qid) then
+        if not (s == "other" or s == "unavailable" or s == "unknown" or QCG.CANT_TAKE[s]) and QCG:CategoryShown(qid) then
             total = total + 1
             if s ~= "done" and s ~= "missed" then left = left + 1 end
         end

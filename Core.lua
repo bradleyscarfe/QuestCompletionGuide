@@ -29,7 +29,8 @@ QCG.CATEGORIES = {
 local DEFAULTS = {
     show = { dungeon = true, raid = true, class = true, profession = true, seasonal = false, pvp = false, repeatable = false },
     listDone = false,      -- list shows completed quests
-    listLocked = true,     -- list shows quests whose prerequisites or level are not met yet
+    listLocked = false,    -- list shows quests whose prerequisites are not met yet
+    listCantTake = false,  -- list shows quests you can't take now: level too low, no profession, holiday not on
     listMissed = true,     -- list shows quests that can no longer be done (skipped breadcrumbs, other branch)
     mapPins = true,
     mapLocked = false,     -- map shows givers of locked quests too, greyed
@@ -39,11 +40,12 @@ local DEFAULTS = {
 -- race or class); "unavailable" is a quest that is not in the game.
 QCG.STATUS_COLOR = {
     available = "ffffd100", active = "ff66bbff", locked = "ff9d9d9d", done = "ff40c040",
-    missed = "ffff5050", other = "ff606060", unavailable = "ff606060", unknown = "ff606060",
+    missed = "ffff5050", lowlevel = "ff9d9d9d", noskill = "ff9d9d9d", offseason = "ff9d9d9d", other = "ff606060", unavailable = "ff606060", unknown = "ff606060",
 }
 QCG.STATUS_TEXT = {
     available = "Available", active = "In your quest log", locked = "Not yet", done = "Completed",
-    missed = "Can no longer be done", other = "Not for this character", unavailable = "Not in the game",
+    missed = "Can no longer be done", lowlevel = "Your level is too low", noskill = "Needs a profession you don't have",
+    offseason = "Holiday not running", other = "Not for this character", unavailable = "Not in the game",
     unknown = "Unknown quest",
 }
 
@@ -58,12 +60,73 @@ local SORT_NAMES = {
     [-369] = "Midsummer",
 }
 
+-- Statuses for quests the character cannot take right now: hidden unless asked for.
+QCG.CANT_TAKE = { lowlevel = true, noskill = true, offseason = true }
+
+-- Profession QuestSort categories and their skill lines.
+local SORT_SKILL = { [-24] = 182, [-101] = 356, [-121] = 164, [-181] = 171, [-182] = 165, [-201] = 202,
+    [-264] = 197, [-304] = 185, [-324] = 129 }
+local SKILL_NAMES = { [171] = "Alchemy", [164] = "Blacksmithing", [185] = "Cooking", [333] = "Enchanting",
+    [202] = "Engineering", [129] = "First Aid", [356] = "Fishing", [182] = "Herbalism", [165] = "Leatherworking",
+    [186] = "Mining", [393] = "Skinning", [197] = "Tailoring" }
+
+-- Holiday bits of the quest data's holiday field (QuestCompletist's), with the calendar event IDs of each.
+local HOLIDAY_EVENTS = {
+    [1] = { 372 }, [2] = { 201 }, [4] = { 409 }, [8] = { 141 }, [16] = { 324, 1405 }, [32] = { 321 },
+    [64] = { 423, 335 }, [128] = { 327 }, [256] = { 341 }, [512] = { 181 }, [1024] = { 404 }, [2048] = { 398 },
+    [4096] = { 691 }, [8192] = { 479, 263, 264 }, [65536] = { 301 }, [131072] = { 694 },
+    [262144] = { 1462, 1578 }, [524288] = { 1808 }, [1048576] = { 1395, 1400, 1407, 1429 },
+    [2097152] = { 1599, 1673, 1689 }, [4194304] = { 696 }, [8388608] = { 638 }, [16777216] = { 1793 },
+}
+local HOLIDAY_BY_EVENT = {}
+for flag, ids in pairs(HOLIDAY_EVENTS) do for _, id in ipairs(ids) do HOLIDAY_BY_EVENT[id] = flag end end
+
 ---------------------------------------------------------------------- player state
 local completed = {}   -- questID -> true
 local inLog = {}       -- questID -> true
 local statusCache = {} -- questID -> status
 local reasonCache = {} -- questID -> reason text or false
 local player = {}
+local skillRanks = {}  -- skill line -> rank (0 = not learned)
+local activeHolidays = 0
+
+local function skillRank(line)
+    local r = skillRanks[line]
+    if r then return r end
+    r = 0
+    if C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID then
+        local info = C_SkillInfo.GetSkillLineInfoByID(line)
+        r = info and ((info.rank or 0) + (info.modifier or 0)) or 0
+    elseif GetNumSkillLines then
+        local want = SKILL_NAMES[line]
+        for i = 1, GetNumSkillLines() do
+            local name, isHeader, _, rank = GetSkillLineInfo(i)
+            if not isHeader and name == want then r = rank or 0 end
+        end
+    end
+    skillRanks[line] = r
+    return r
+end
+
+-- Today's holidays from the game's calendar, as holiday bits. The calendar must be asked for its
+-- events first (C_Calendar.OpenCalendar) and set to this month while its window is closed.
+local function readHolidays()
+    activeHolidays = 0
+    if not (C_Calendar and C_Calendar.GetNumDayEvents and C_DateAndTime) then return end
+    pcall(function()
+        local now = C_DateAndTime.GetCurrentCalendarTime()
+        local shown = C_Calendar.GetMonthInfo(0)
+        if shown.month ~= now.month or shown.year ~= now.year then
+            if CalendarFrame and CalendarFrame:IsShown() then return end
+            C_Calendar.SetAbsMonth(now.month, now.year)
+        end
+        for i = 1, C_Calendar.GetNumDayEvents(0, now.monthDay) do
+            local e = C_Calendar.GetDayEvent(0, now.monthDay, i)
+            local flag = e and HOLIDAY_BY_EVENT[e.eventID]
+            if flag and bit.band(activeHolidays, flag) == 0 then activeHolidays = activeHolidays + flag end
+        end
+    end)
+end
 
 local function hasBit(mask, bitIndex)
     -- Masks go past 32 bits (Forever's added races), so no bit library here.
@@ -175,6 +238,22 @@ local function compute(qid)
         return "other", "Not for your class"
     end
 
+    -- Holidays: a seasonal quest shows only while its holiday is on the calendar today.
+    if band(flags, FLAG.SEASONAL) ~= 0 then
+        local h = q[F.holiday] or 0
+        if h == 0 or band(activeHolidays, h) == 0 then return "offseason" end
+    end
+    -- Professions: the character must have learned it, at the rank asked for.
+    local skill = q[F.skill]
+    local line, rank = skill and skill[1], skill and skill[2] or 0
+    if not line then line = SORT_SKILL[q[F.zone] or 0] end
+    if line then
+        local have = skillRank(line)
+        if have == 0 or have < rank then
+            return "noskill", (SKILL_NAMES[line] or "Profession") .. (rank > 0 and (" " .. rank) or "")
+        end
+    end
+
     -- Another quest that closes this one has been taken or done.
     local closer = anyDoneOrActive(q[F.excl])
     if closer then return "missed", "Closed by " .. QCG:Name(closer) end
@@ -187,6 +266,15 @@ local function compute(qid)
     -- A breadcrumb is gone once the quest it leads to is taken.
     local target = anyDoneOrActive(q[F.bc_for])
     if target then return "missed", "Skipped: breadcrumb to " .. QCG:Name(target) end
+
+    local req = q[F.req]
+    if req and player.level and player.level < req then
+        return "lowlevel", "Requires level " .. req
+    end
+    local maxlvl = q[F.maxlvl]
+    if maxlvl and maxlvl > 0 and player.level and player.level > maxlvl then
+        return "other", "Only up to level " .. maxlvl
+    end
 
     local all = q[F.pre_all]
     if all then
@@ -203,10 +291,6 @@ local function compute(qid)
         if not ok then
             return "locked", "Needs " .. QCG:Name(any[1]) .. (#any > 1 and " (or another)" or "")
         end
-    end
-    local req = q[F.req]
-    if req and player.level and player.level < req then
-        return "locked", "Requires level " .. req
     end
     return "available"
 end
@@ -390,10 +474,14 @@ ev:SetScript("OnEvent", function(_, event, arg1)
                 for k2, v2 in pairs(v) do if db[k][k2] == nil then db[k][k2] = v2 end end
             end
         end
+        if (db.version or 0) < 2 then db.listLocked = false; db.version = 2 end
         QCG.db = db
     elseif event == "PLAYER_LOGIN" then
         readPlayer(); readCompleted(); readLog()
-        for _, e in ipairs({ "QUEST_TURNED_IN", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "PLAYER_LEVEL_UP" }) do
+        if C_Calendar and C_Calendar.OpenCalendar then pcall(C_Calendar.OpenCalendar) end
+        readHolidays()
+        for _, e in ipairs({ "QUEST_TURNED_IN", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "PLAYER_LEVEL_UP",
+            "SKILL_LINES_CHANGED", "CALENDAR_UPDATE_EVENT_LIST" }) do
             safeRegister(e)
         end
         if QCG.OnLogin then QCG:OnLogin() end
@@ -405,6 +493,13 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" then
         readLog()
         QCG:Invalidate()
+    elseif event == "SKILL_LINES_CHANGED" then
+        wipe(skillRanks)
+        QCG:Invalidate()
+    elseif event == "CALENDAR_UPDATE_EVENT_LIST" then
+        local before = activeHolidays
+        readHolidays()
+        if activeHolidays ~= before then QCG:Invalidate() end
     elseif event == "PLAYER_LEVEL_UP" then
         player.level = arg1 or UnitLevel("player")
         QCG:Invalidate()
@@ -413,7 +508,7 @@ end)
 
 -- After a turn-in the server's completed list can lag; read it again a little later.
 function QCG:Resync()
-    readCompleted(); readLog(); readPlayer()
+    readCompleted(); readLog(); readPlayer(); wipe(skillRanks); readHolidays()
     QCG:Invalidate()
 end
 

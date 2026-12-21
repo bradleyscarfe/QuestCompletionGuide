@@ -23,6 +23,12 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - The world map shows a pin on every quest giver with a quest you can take now.
 - `/qcg map` turns the pins on or off; `/qcg sync` reads your completed quests again.
 
+Quests you can't take are hidden everywhere unless you ask for them in Filters:
+other classes and races, professions you haven't learned (or not at the skill
+needed), quests above your level, and holiday quests while their holiday isn't
+on the calendar. In the guide, a quest whose prerequisite you can't take yet is
+left out too; it shows up once you can.
+
 Quest status: available (yellow), in your log (blue), not yet (grey: a
 prerequisite or level is missing), missed (red: a breadcrumb you skipped, or a
 quest closed by another one you took), completed (green).
