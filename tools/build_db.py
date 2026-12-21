@@ -497,6 +497,53 @@ with open(os.path.join(REPO, "Data", "Zones.lua"), "w", encoding="utf-8") as f:
     f.write("QCG.AreaToMap={" + ",".join(f"[{a}]={area_map[a]}" for a in sorted(used_areas) if area_map.get(a)) + "}\n")
 report["Area with no outdoor map"] = sorted(a for a in used_areas if not area_map.get(a))
 
+# ---------------------------------------------------------------- objective areas
+# Where each objective mob or object spawns, as map squares: GRID x GRID per map (2% of the map a
+# side, about 20-80 yards). The guide uses them to tell whether objectives really overlap a stop.
+GRID = 50
+CELL_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
+
+
+def cells_by_map(ent):
+    out = collections.defaultdict(set)
+    sp = ent.get("spawns") or {}
+    if isinstance(sp, list):
+        return {}
+    for zone, pts in sp.items():
+        m = area_map.get(int(zone))
+        if not m:
+            continue
+        for p in pts:
+            if isinstance(p, list) and len(p) >= 2 and p[0] is not None and p[1] is not None and p[0] >= 0 and p[1] >= 0:
+                gx, gy = min(GRID - 1, int(p[0] / (100 / GRID))), min(GRID - 1, int(p[1] / (100 / GRID)))
+                out[m].add(gx * GRID + gy)
+    return {m: "".join(CELL_CHARS[c // 64] + CELL_CHARS[c % 64] for c in sorted(cs)) for m, cs in out.items()}
+
+
+obj_npcs, obj_objs = set(), set()
+for r in quests.values():
+    obj_npcs |= {n for n, _ in r["obj_kill"]}
+    obj_objs |= {o for o, _ in r["obj_obj"]}
+    for i, _ in r["obj_item"]:
+        it = items.get(str(i)) or {}
+        obj_npcs |= set(ids(it.get("npcDrops"))[:6])
+        obj_objs |= set(ids(it.get("objectDrops"))[:6])
+with open(os.path.join(REPO, "Data", "Areas.lua"), "w", encoding="utf-8") as f:
+    f.write(HDR)
+    f.write(f"-- Map squares where objective NPCs (n) and objects (o) spawn: per UiMapID, a string of two-character\n"
+            f"-- square numbers (x * {GRID} + y, in base 64 over QCG.AreaChars).\n")
+    f.write(f"QCG.AreaGrid={GRID}\nQCG.AreaChars=\"{CELL_CHARS}\"\nQCG.Areas={{n={{\n")
+    for nid in sorted(obj_npcs):
+        c = cells_by_map(npcs.get(str(nid)) or {})
+        if c:
+            f.write(f"[{nid}]={lua(c)},\n")
+    f.write("},o={\n")
+    for oid in sorted(obj_objs):
+        c = cells_by_map(objs.get(str(oid)) or {})
+        if c:
+            f.write(f"[{oid}]={lua(c)},\n")
+    f.write("}}\n")
+
 # ---------------------------------------------------------------- report
 os.makedirs(os.path.join(REPO, "docs"), exist_ok=True)
 fc = collections.Counter()

@@ -215,6 +215,11 @@ local t = QCG:GetTarget()
 io.write("arrow target: ", t and (t.title .. " / " .. t.sub .. string.format(" at %d %.1f,%.1f", t.map, t.x, t.y)) or "none", "\n")
 QCG:UpdateArrow()
 
+-- Overlap: Kobold Vermin (6) spawn around Elwynn 48,36; a spot there overlaps, one far away doesn't.
+local t = { ents = { { "n", 6 } } }
+io.write("overlap near: ", tostring(QCG:ObjectiveOverlaps(t, { map = 1429, x = 48.9, y = 36.4 })),
+    ", far: ", tostring(QCG:ObjectiveOverlaps(t, { map = 1429, x = 80, y = 80 })), "\n")
+
 -- A kill for quest 7 (Kobold Vermin, 10 needed) while it is in the log, when the game says 0/1.
 table.insert(LOG, 7)
 DONE[4] = 0

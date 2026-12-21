@@ -13,6 +13,7 @@ Data\Npcs.lua
 Data\Objects.lua
 Data\Items.lua
 Data\Zones.lua
+Data\Areas.lua
 
 Core.lua
 List.lua

@@ -212,27 +212,29 @@ local function objectiveTargets(qid)
     local out = {}
     for i = 1, #(kill or {}), 2 do
         local name = QCG:NpcName(kill[i])
-        out[#out + 1] = { label = "Kill " .. name, name = name, spots = allSpawns("npc", kill[i]) }
+        out[#out + 1] = { label = "Kill " .. name, name = name, spots = allSpawns("npc", kill[i]), ents = { { "n", kill[i] } } }
     end
     for i = 1, #(items or {}), 2 do
         local item = QCG.Items[items[i]]
         local name = QCG:ItemName(items[i])
-        local spots, from = {}, nil
+        local spots, from, ents = {}, nil, {}
         for n, id in ipairs(item and item[2] or {}) do
             if n > 6 then break end
             from = from or QCG:NpcName(id)
+            ents[#ents + 1] = { "n", id }
             for _, sp in ipairs(allSpawns("npc", id)) do spots[#spots + 1] = sp end
         end
         for n, id in ipairs(item and item[3] or {}) do
             if n > 6 then break end
             from = from or QCG:ObjectName(id)
+            ents[#ents + 1] = { "o", id }
             for _, sp in ipairs(allSpawns("obj", id)) do spots[#spots + 1] = sp end
         end
-        out[#out + 1] = { label = "Get " .. name .. (from and (" from " .. from) or ""), name = name, spots = spots }
+        out[#out + 1] = { label = "Get " .. name .. (from and (" from " .. from) or ""), name = name, spots = spots, ents = ents }
     end
     for i = 1, #(objs or {}), 2 do
         local name = QCG:ObjectName(objs[i])
-        out[#out + 1] = { label = "Use " .. name, name = name, spots = allSpawns("obj", objs[i]) }
+        out[#out + 1] = { label = "Use " .. name, name = name, spots = allSpawns("obj", objs[i]), ents = { { "o", objs[i] } } }
     end
     if #out == 0 then
         -- No kill, loot or use objective: an exploration quest still has something to do first,
@@ -245,6 +247,47 @@ local function objectiveTargets(qid)
     end
     return out
 end
+
+-- Map squares where an NPC ("n") or object ("o") spawns on a map, as a set; from Data/Areas.lua.
+local cellCache = {}
+local function cellsOf(kind, id, map)
+    local key = kind .. id .. ":" .. map
+    local set = cellCache[key]
+    if set == nil then
+        set = false
+        local byMap = QCG.Areas and QCG.Areas[kind][id]
+        local str = byMap and byMap[map]
+        if str then
+            set = {}
+            local chars = QCG.AreaChars
+            for i = 1, #str - 1, 2 do
+                local hi, lo = chars:find(str:sub(i, i), 1, true) - 1, chars:find(str:sub(i + 1, i + 1), 1, true) - 1
+                set[hi * 64 + lo] = true
+            end
+        end
+        cellCache[key] = set
+    end
+    return set
+end
+
+-- Whether a target's mobs or objects spawn at a place: in its map square or one next to it.
+local function overlaps(target, sp)
+    if not (target.ents and sp and sp.map and sp.x) then return false end
+    local grid = QCG.AreaGrid or 50
+    local gx, gy = math.floor(sp.x / (100 / grid)), math.floor(sp.y / (100 / grid))
+    for _, e in ipairs(target.ents) do
+        local set = cellsOf(e[1], e[2], sp.map)
+        if set then
+            for dx = -1, 1 do
+                for dy = -1, 1 do
+                    if set[(gx + dx) * grid + (gy + dy)] then return true end
+                end
+            end
+        end
+    end
+    return false
+end
+QCG.ObjectiveOverlaps = function(_, target, sp) return overlaps(target, sp) end
 
 -- The spot of a target nearest to a place, and how far.
 local function nearestOf(target, here)
@@ -278,7 +321,6 @@ local FAR = 20000 -- yards: another continent, or no known place
 local NEARBY = 100 -- yards: steps this close together are one stop
 local NEARBY_DO = 150 -- yards: objectives whose mobs are this close are done at the same stop
 local PICKUP_AREA = 250 -- yards: quests given out this close are picked up at the stop
-local OBJECTIVE_AREA = 400 -- yards: objectives with mobs this close show at the stop, to finish later
 
 -- Orders pick up, objective and turn-in steps for a set of quests. Greedy nearest step from where
 -- you stand: a step is ready once its quest's prerequisites and breadcrumbs are turned in; pick-ups
@@ -482,8 +524,8 @@ end
 -- Builds the first stop from everything that can be done near the first step now: later steps of
 -- this guide, quests from other zones given out there, and quests in your log handed in there.
 -- Pick-ups within PICKUP_AREA join unless a breadcrumb into them is still open. Objectives whose
--- mobs are within NEARBY_DO are part of the stop; those within OBJECTIVE_AREA are shown as
--- optional ("can finish later"): the stop is done without them.
+-- mobs are within NEARBY_DO are part of the stop; those whose mobs also spawn at the stop (by
+-- Data/Areas.lua's map squares) are shown as optional ("can finish later"): the stop is done without them.
 -- Returns the steps, and the first and last index of the stop in them.
 local function gatherFirstStop(steps)
     for _, x in ipairs(steps) do x.optional = nil end
@@ -507,7 +549,8 @@ local function gatherFirstStop(steps)
                 local sp, d = nearestOf(x.target, anchor)
                 if d and d <= NEARBY_DO then
                     x.spot = sp; out[#out + 1] = x; pulled[i] = true
-                elseif d and d <= OBJECTIVE_AREA then
+                elseif overlaps(x.target, anchor) then
+                    -- Its mobs spawn here too, though its best camp is elsewhere.
                     x.optional = true; optional[#optional + 1] = x; pulled[i] = true
                 end
             elseif x.kind == "accept" then
