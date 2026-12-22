@@ -1122,12 +1122,19 @@ local function nextStop(steps)
     -- Quests this guide doesn't cover, given out nearby.
     local inPlan = {}
     for _, x in ipairs(steps) do inPlan[x.qid] = true end
+    -- Two quests that close each other: the one that isn't planned would close the one that is.
+    local function closesPlanned(qid)
+        for _, other in ipairs(QCG:Get(qid, "excl") or {}) do
+            if inPlan[other] then return true end
+        end
+        return false
+    end
     for _, giver in pairs(QCG:GiversOnMap(anchor.map)) do
         local sp = spot(anchor.map, giver.x, giver.y)
         if near(sp, PICKUP_AREA) then
             for _, qid in ipairs(giver.quests) do
                 if not inPlan[qid] and QCG:Status(qid) == "available" and QCG:CategoryShown(qid)
-                    and not QCG:NameInLog(qid) and not breadcrumbPending(qid) then
+                    and not closesPlanned(qid) and not QCG:NameInLog(qid) and not breadcrumbPending(qid) then
                     inPlan[qid] = true
                     sp.label = giver.kind == "npc" and QCG:NpcName(giver.id) or QCG:ObjectName(giver.id)
                     local x = { kind = "accept", qid = qid, spot = sp, extra = true, giver = giver.kind, why = "Also given out here" }
@@ -1548,14 +1555,14 @@ function QCG:DestroyLeftover(id)
     return false, "it isn't in your bags"
 end
 
--- Who an objective is done with, nearest first, up to `most`: the names, and whether they are foes.
-function QCG:TargetNames(x, target, most)
-    local key = x.who
-    if not (key and key.spot == x.spot) then
-        local how = howTo(target, x.spot, most)
-        x.who = { spot = x.spot, foe = how.kind == "foe", names = how.kind ~= "object" and how.names or {} }
+-- The NPCs or mobs an objective is done with, nearest first: whom its line targets.
+local TARGETS = 4
+local function targetNames(x, target)
+    if not (x.who and x.who.spot == x.spot) then
+        local how = howTo(target, x.spot, TARGETS)
+        x.who = { spot = x.spot, names = how.kind ~= "object" and #how.names > 0 and how.names or false }
     end
-    return x.who.names, x.who.foe
+    return x.who.names or nil
 end
 
 ---------------------------------------------------------------------- the actions of a stop
@@ -1646,20 +1653,26 @@ function QCG:StopLines(stop, current)
     local function endRun()
         if not run then return end
         local text = summaryText(run)
-        if text then table.insert(lines, run.at, { summary = true, text = text }) end
+        if text then table.insert(lines, run.at, { summary = true, text = text, x = run.x, names = #run.names > 0 and run.names or nil }) end
         run = nil
     end
     local function objective(x, target, done)
         giver = nil
-        run = run or { at = #lines + 1 }
-        if target and not done then run[#run + 1] = howFor(x, target) end
+        run = run or { at = #lines + 1, names = {}, x = x }
+        if not target or done then return end
+        run[#run + 1] = howFor(x, target)
+        local names = targetNames(x, target)
+        for _, name in ipairs(names or {}) do
+            if not run.names[name] then run.names[name] = true; run.names[#run.names + 1] = name end
+        end
+        return names
     end
     -- Returns what to say when the data doesn't know who it is.
     local function giverLine(x, kind, unknown)
         local name = x.spot and x.spot.label
         if not (kind and name and name ~= "?") then giver = nil; return unknown end
         if not (giver and giver.giver == kind .. name) then
-            giver = { icon = kind == "obj" and "use" or "talk", giver = kind .. name, done = true, x = x,
+            giver = { icon = kind == "obj" and "use" or "talk", giver = kind .. name, done = true, x = x, names = kind == "npc" and { name } or nil,
                 text = kind == "obj" and "Use " .. painted("object", name) or "Talk to " .. painted("friend", name) }
             lines[#lines + 1] = giver
         end
@@ -1681,6 +1694,7 @@ function QCG:StopLines(stop, current)
         end
         local function add(line)
             line.x, line.under = x, giver ~= nil
+            line.names = line.names or giver and giver.names
             lines[#lines + 1] = line
             return line
         end
@@ -1688,8 +1702,8 @@ function QCG:StopLines(stop, current)
         if x.kind == "accept" then
             if x.starter then
                 local have = done or self:ItemCount(x.starter.item) > 0
-                objective(x, x.starter, have)
-                add({ icon = howFor(x, x.starter).icon, text = (have and "1/1 " or "0/1 ") .. x.starter.name, done = have,
+                local names = objective(x, x.starter, have)
+                add({ names = names, icon = howFor(x, x.starter).icon, text = (have and "1/1 " or "0/1 ") .. x.starter.name, done = have,
                     note = current and "Starts a quest" or nil })
                 endRun()
             else
@@ -1702,8 +1716,11 @@ function QCG:StopLines(stop, current)
             add({ icon = "turnin", text = "Turn in " .. quest, done = done,
                 note = early and "Its objectives aren't done yet" or why, warn = early })
         else
-            objective(x, x.target, done)
-            objectiveLines(x, add)
+            local names = objective(x, x.target, done)
+            objectiveLines(x, function(line)
+                line.names = not line.done and names or nil
+                add(line)
+            end)
         end
     end
     endRun()
@@ -1715,7 +1732,7 @@ local function rideLines(legs, flying)
     local lines = {}
     for i, leg in ipairs(legs) do
         lines[#lines + 1] = { icon = "goto", text = "Go to " .. QCG:BoardText(leg), note = leg.how == "Fly" and leg.from.name or nil,
-            done = flying and i == 1, leg = leg }
+            done = flying and i == 1, leg = leg, names = leg.how == "Fly" and leg.from.npc and { leg.from.npc } or nil }
         lines[#lines + 1] = { icon = leg.how:lower(), text = QCG:RideText(leg), leg = leg }
     end
     return lines
@@ -1739,7 +1756,7 @@ local function sections(steps, stop)
             end
             lines[i] = { icon = "buy", text = "Buy " .. painted("item", QCG:ItemName(e.prep)), prep = e,
                 count = countText(QCG:ItemCount(e.prep), e.count),
-                note = e.vendor and "Sold by " .. QCG:NpcName(e.vendor) or nil }
+                note = e.vendor and "Sold by " .. QCG:NpcName(e.vendor) or nil, names = e.vendor and { QCG:NpcName(e.vendor) } or nil }
         end
         out[#out + 1] = { title = "Prep: buy before you start", lines = lines }
     end
@@ -1797,8 +1814,6 @@ local function setIcon(tex, name)
     tex:SetVertexColor(unpack(TINT[name] or BONE))
 end
 
-QCG.SetGuideIcon = setIcon -- for Buttons.lua
-
 local HEAD_HEIGHT, PAD_HEIGHT, END_HEIGHT, CARD_GAP, LINE_MIN = 22, 5, 11, 6, 20
 local TEXT_X, RIGHT = 32, 46 -- where a line's text starts, and the room kept for its count or tick
 local INDENT = 14 -- for what is done at the giver on the "Talk to" line above
@@ -1840,6 +1855,7 @@ local function makeRow()
     row:SetScript("OnEnter", rowEnter)
     row:SetScript("OnLeave", GameTooltip_Hide)
     row:SetScript("OnClick", rowClick)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     row:SetWidth(PANE)
     row.hover = row:CreateTexture(nil, "HIGHLIGHT")
     row.hover:SetAllPoints()
@@ -1889,7 +1905,9 @@ local function fillLine(row, line, s)
 end
 
 local drawing = false
+local shownRows = 0
 local function placeButtons()
+    if QCG.CoverRows then QCG:CoverRows(rows, shownRows, pane:GetBottom() or 0) end
     local left, bottom = frame:GetLeft(), frame:GetBottom()
     if strip > 0 and left and bottom then QCG:PlaceButtons(left + EDGE, bottom + EDGE + strip) end
 end
@@ -1907,7 +1925,6 @@ local function draw()
     pane:SetHeight(view)
     slider:SetHeight(view)
     frame:SetHeight(TOP + (#drawn > 0 and view + EDGE or 0) + below)
-    placeButtons()
     -- The furthest it scrolls: the last rows that fill the window.
     local last, room = #drawn, view + CARD_GAP
     while last > 0 do
@@ -1970,6 +1987,8 @@ local function draw()
         card.back:SetHeight(math.max(1, math.min(y - (r.last and CARD_GAP or 0), view) - card.top))
     end
     for i = used + 1, #rows do rows[i]:Hide() end
+    shownRows = used
+    placeButtons()
     for i = usedCards + 1, #cards do cards[i].back:Hide(); cards[i].edge:Hide() end
     drawing = false
 end
@@ -1990,19 +2009,33 @@ function QCG:RefreshGuide()
         drawn[#drawn + 1] = { last = true, section = s }
     end
     if stop ~= lastNow then lastNow, offset = stop, 0 end
-    if self.SetButtons then -- a new file: missing until the game is restarted
-        strip = self:SetButtons(self:StopButtons(stop, (self:TravelNow())), WIDTH - 2 * EDGE)
+    if self.StopItems then -- a new file: missing until the game is restarted
+        strip = self:SetButtons(self:StopItems(stop), WIDTH - 2 * EDGE)
     end
     draw()
 end
 QCG.guideRows = drawn -- for tools/test
 
+-- What a left click does on a line that names someone. Away from the step you're on they are seldom
+-- near, and then the arrow points there.
+local function targetHint(entry)
+    local names = entry.line.names
+    return "Click: target " .. (#names > 1 and "the nearest of them" or names[1])
+        .. (entry.section.current and "" or ", or point the arrow there")
+end
+
 function rowEnter(row)
     local line = row.entry and row.entry.line
-    if not line or line.heading or line.summary or line.open then return end
+    if not line or line.heading or line.summary and not line.names or line.open then return end
     local tt = GameTooltip
     tt:SetOwner(row, "ANCHOR_NONE")
     tt:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
+    if line.summary then
+        tt:AddLine(line.text, 1, 1, 1, true)
+        tt:AddLine(targetHint(row.entry), 0.5, 0.5, 0.5)
+        tt:Show()
+        return
+    end
     local hint = "Click: point the arrow here"
     if line.prep then
         local e = line.prep
@@ -2026,15 +2059,21 @@ function rowEnter(row)
     if line.destroy then
         tt:AddLine("No quest needs " .. QCG:ItemName(line.destroy) .. " any more.", 1, 1, 1, true)
         tt:AddLine("Click: destroy it for good, one stack at a time", 1, 0.6, 0.2, true)
-    elseif hint then
-        tt:AddLine(hint, 0.5, 0.5, 0.5)
+    else
+        if line.names then
+            tt:AddLine(targetHint(row.entry), 0.5, 0.5, 0.5)
+            hint = hint and hint:gsub("^Click", "Right-click")
+        end
+        if hint then tt:AddLine(hint, 0.5, 0.5, 0.5) end
     end
     tt:Show()
 end
 
-function rowClick(row)
+-- A left click on a line that names someone targets them: Buttons.lua lays a button over it for that,
+-- but not in a fight. So on the step you're on, the arrow is on the right button there.
+function rowClick(row, mouse)
     local line = row.entry and row.entry.line
-    if not line then return end
+    if not line or line.names and row.entry.section.current and mouse ~= "RightButton" then return end
     if line.open then
         prepOpen = true
         QCG:RefreshGuide()
@@ -2058,6 +2097,8 @@ function rowClick(row)
         end
     end
 end
+
+QCG.GuideRowEnter, QCG.GuideRowClick = rowEnter, rowClick -- for Buttons.lua
 
 -- A small button with one of our icons.
 local function iconButton(name, size, tip, onClick)

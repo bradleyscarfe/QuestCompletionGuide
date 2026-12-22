@@ -66,22 +66,24 @@ for n,key in ipairs(keys) do if n%parts==part then
             if not kept then error("on the way, but not a step later: "..y.qid) end
           end
         else
+          if y.extra and y.kind=="accept" then
+            for _,other in ipairs(QCG:Get(y.qid,"excl") or {}) do
+              for _,z in ipairs(QCG:GuideSteps()) do if z.qid==other then error("an extra quest that closes a planned one: "..y.qid) end end
+            end
+          end
           if aside then error("a step after what's on the way") end
           if talk~=nil and talk~=t then error("talking and objectives in one stop") end
           talk=t
         end
       end
       stopText(stop,true)
-      -- Whoever the step is about can be targeted from the bar.
-      local bar=QCG:StopButtons(stop) local on={}
-      for _,e in ipairs(bar) do
-        if e.item and QCG:ItemCount(e.item)==0 or e.macro and (#e.macro>255 or not e.macro:find("targetexact")) then error("bad button for "..x.qid) end
-        for _,name in ipairs(e.names or {}) do on[name]=true end
-      end
-      if #bar<10 and x.kind~="do" and not x.starter and x.spot and x.spot.label and not on[x.spot.label] then
+      -- Whoever the step is about can be targeted from its lines.
+      local on={} for _,l in ipairs(QCG:StopLines(stop,true)) do for _,name in ipairs(l.names or {}) do on[name]=true end end
+      if x.kind~="do" and not x.starter and x.spot and x.spot.label and x.spot.label~="?" and not on[x.spot.label] then
         local kind=x.kind=="accept" and (x.giver or (QCG:StarterOf(x.qid))) or x.kind=="turnin" and select(6,QCG:EnderOf(x.qid))
-        if kind=="npc" and x.spot.label~="?" then error("nobody to target for "..x.kind.." "..x.qid) end
+        if kind=="npc" then error("nobody to target for "..x.kind.." "..x.qid) end
       end
+      for _,e in ipairs(QCG:StopItems(stop)) do if QCG:ItemCount(e.item)==0 then error("an item you don't have") end end
       if played%10==0 then QuestCompletionGuideGuide:Show() QCG:RefreshGuide() QCG:UpdateGuideTarget() if x.spot and x.spot.map and not QCG:GetTarget() then arrow=arrow+1 end QuestCompletionGuideGuide:Hide() end
       if x.spot and x.spot.cont then
         local c,a,b=QCG:PlayerWorldPos()

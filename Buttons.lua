@@ -1,78 +1,44 @@
--- QuestCompletionGuide: the action bar along the bottom of the guide. A button for each item the
--- step's quests let you use (or that starts one), and one for each NPC or mob to target.
+-- QuestCompletionGuide: what the guide can do for you with a click. A line that names an NPC or
+-- mobs targets them, and a bar along the bottom has the items to use for the step's quests.
 local _, QCG = ...
 
 -- Targeting and using an item need the game's secure buttons, and a frame that holds one can't be
 -- moved, resized or hidden in combat. So these are not part of the guide's window: they are laid
--- over the strip it keeps free, by screen position, and stay as they are until a fight is over.
-local SIZE, GAP, MAX, CHIP_MAX = 30, 5, 10, 168
-local NAMES = 4 -- mobs one button looks for
+-- over it by screen position. The items stay as they are until a fight is over. The ones over the
+-- lines are hidden by the game during one, as the lines under them may move.
+local SIZE, GAP, MAX = 30, 5, 10
 local MACRO_LIMIT = 255 -- the game's, for a button's macro text
 
----------------------------------------------------------------------- what goes on the bar
+---------------------------------------------------------------------- the items
 -- Whether an item does something when used, by the game's own data. Nil until it has loaded.
 local function hasUse(id)
     local spell = C_Item and C_Item.GetItemSpell
     return spell and spell(id) and true or false
 end
 
--- "/targetexact" for the first of these names that is about and alive.
-local function targetMacro(names)
-    local text = "/cleartarget"
-    for _, name in ipairs(names) do
-        local more = text .. "\n/targetexact [noexists][dead] " .. name
-        if #more > MACRO_LIMIT then break end
-        text = more
-    end
-    return text
-end
-
--- The bar for a stop, or for the first ride there: { item = id } and { names, foe, macro }, items first.
-function QCG:StopButtons(stop, legs)
-    local items, targets, seen = {}, {}, {}
+-- The items for a stop, that are in your bags: those its quests have you use, and those that start one.
+function QCG:StopItems(stop)
+    local out, seen = {}, {}
     local function item(id, x)
-        if not seen[id] and self:ItemCount(id) > 0 then
+        if not seen[id] and #out < MAX and self:ItemCount(id) > 0 then
             seen[id] = true
-            items[#items + 1] = { item = id, x = x }
+            out[#out + 1] = { item = id, x = x }
         end
     end
-    local function target(names, foe, x)
-        if #names == 0 or not names[1] or names[1] == "?" then return end
-        local macro = targetMacro(names)
-        if seen[macro] then return end
-        seen[macro] = true
-        targets[#targets + 1] = { names = names, foe = foe, macro = macro, x = x }
-    end
-    local leg = legs and legs[1]
-    if leg and leg.how == "Fly" and leg.from.npc then target({ leg.from.npc }) end
     for _, x in ipairs(stop and stop.steps or {}) do
         if not self:StepDone(x) then
-            local starts = x.kind == "accept" and self:Get(x.qid, "st_item")
-            for _, id in ipairs(starts or {}) do item(id, x) end
-            local farm = x.kind == "do" and x.target or x.kind == "accept" and x.starter
-            if x.kind == "do" then
+            if x.kind == "accept" then
+                for _, id in ipairs(self:Get(x.qid, "st_item") or {}) do item(id, x) end
+            elseif x.kind == "do" then
                 for _, id in ipairs(self:Get(x.qid, "qitems") or {}) do
                     if hasUse(id) then item(id, x) end
                 end
             end
-            -- On the way to a ride there is nobody else to talk to yet.
-            if farm and not (starts and self:ItemCount(farm.item or 0) > 0) then
-                local names, foe = self:TargetNames(x, farm, NAMES)
-                target(names, foe, x)
-            elseif x.kind ~= "do" and not x.starter and not leg then
-                local kind = x.kind == "accept" and (x.giver or (self:StarterOf(x.qid))) or x.kind == "turnin" and select(6, self:EnderOf(x.qid))
-                if kind == "npc" and x.spot and x.spot.label then target({ x.spot.label }, false, x) end
-            end
         end
-    end
-    local out = {}
-    for _, list in ipairs({ items, targets }) do
-        for _, e in ipairs(list) do if #out < MAX then out[#out + 1] = e end end
     end
     return out
 end
 
----------------------------------------------------------------------- the buttons
 local buttons, holder = {}, nil
 local entries, height = {}, 0 -- what is laid out now
 local at -- where: { left, bottom }
@@ -86,13 +52,8 @@ local function tooltip(b)
     if not e then return end
     border(b, 1, 0.82, 0)
     tt:SetOwner(b, "ANCHOR_BOTTOM")
-    if e.item then
-        if tt.SetItemByID then tt:SetItemByID(e.item) else tt:AddLine(QCG:ItemName(e.item)) end
-        tt:AddLine("Click to use", 0.6, 0.6, 0.6)
-    else
-        tt:AddLine(table.concat(e.names, ", "), 1, 1, 1, true)
-        tt:AddLine(#e.names > 1 and "Click to target whichever of these is near" or "Click to target", 0.6, 0.6, 0.6)
-    end
+    if tt.SetItemByID then tt:SetItemByID(e.item) else tt:AddLine(QCG:ItemName(e.item)) end
+    tt:AddLine("Click to use", 0.6, 0.6, 0.6)
     if e.x then tt:AddLine(QCG:Name(e.x.qid), 1, 0.82, 0) end
     tt:Show()
 end
@@ -113,13 +74,14 @@ local function makeButton(i)
     -- Acts on release, whatever the game's "on key down" setting is.
     b:RegisterForClicks("LeftButtonUp", "LeftButtonDown")
     b:SetAttribute("useOnKeyDown", false)
+    b:SetAttribute("type1", "item")
+    b:SetSize(SIZE, SIZE)
     b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetPoint("TOPLEFT", 1, -1)
+    b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     b.count:SetPoint("BOTTOMRIGHT", -2, 2)
-    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    b.text:SetPoint("LEFT", 26, 0)
-    b.text:SetJustifyH("LEFT")
-    b.text:SetWordWrap(false)
     b.cooldown = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
     b.cooldown:SetAllPoints(b.icon)
     local hover = b:CreateTexture(nil, "HIGHLIGHT")
@@ -150,45 +112,10 @@ local function refreshItems()
     end
 end
 
-local function dress(b, e)
-    b.entry = e
-    b.icon:ClearAllPoints()
-    if e.item then
-        b:SetAttribute("type1", "item")
-        b:SetAttribute("item1", "item:" .. e.item)
-        b:SetAttribute("macrotext1", nil)
-        b.icon:SetPoint("TOPLEFT", 1, -1)
-        b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-        local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.item)
-        b.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-        b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-        b.icon:SetVertexColor(1, 1, 1)
-        b.text:SetText("")
-        b:SetSize(SIZE, SIZE)
-        return SIZE
-    end
-    b:SetAttribute("type1", "macro")
-    b:SetAttribute("macrotext1", e.macro)
-    b:SetAttribute("item1", nil)
-    b.icon:SetPoint("LEFT", 6, 0)
-    b.icon:SetSize(16, 16)
-    b.icon:SetDesaturated(false)
-    QCG.SetGuideIcon(b.icon, e.foe and "kill" or "talk")
-    b.count:SetText("")
-    b.cooldown:Clear()
-    b.text:SetWidth(0)
-    local color = e.foe and "|cffff9070" or "|cff7fd97f"
-    b.text:SetText(color .. e.names[1] .. "|r" .. (#e.names > 1 and " +" .. #e.names - 1 or ""))
-    local width = math.min(math.ceil((b.text:GetStringWidth() or 0)) + 36, CHIP_MAX)
-    b.text:SetWidth(width - 32)
-    b:SetSize(width, SIZE)
-    return width
-end
-
 local function same(a, b)
     if #a ~= #b then return false end
     for i, e in ipairs(a) do
-        if e.item ~= b[i].item or e.macro ~= b[i].macro then return false end
+        if e.item ~= b[i].item then return false end
     end
     return true
 end
@@ -203,10 +130,12 @@ function QCG:SetButtons(list, width)
         local x, y = 0, 0
         for i, e in ipairs(list) do
             local b = buttons[i] or makeButton(i)
-            local w = dress(b, e)
-            if x > 0 and x + w > width then x, y = 0, y + SIZE + GAP end
+            b:SetAttribute("item1", "item:" .. e.item)
+            b.icon:SetTexture(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.item) or "Interface\\Icons\\INV_Misc_QuestionMark")
+            b.cooldown:Clear()
+            if x > 0 and x + SIZE > width then x, y = 0, y + SIZE + GAP end
             b.x, b.y = x, y
-            x = x + w + GAP
+            x = x + SIZE + GAP
         end
         height = #list > 0 and y + SIZE or 0
         for i = #list + 1, #buttons do
@@ -237,9 +166,88 @@ end
 function QCG:HideButtons()
     if holder then holder:SetAlpha(0) end
     self:SetButtons({}, 1)
+    self:CoverRows({}, 0)
 end
 
-QCG.ButtonFrames = buttons -- for tools/test
+---------------------------------------------------------------------- targeting from the lines
+-- "/targetexact" for the first of these names that is about and alive.
+local function targetMacro(names)
+    local text = "/cleartarget"
+    for _, name in ipairs(names) do
+        local more = text .. "\n/targetexact [noexists][dead] " .. name
+        if #more > MACRO_LIMIT then break end
+        text = more
+    end
+    return text
+end
+
+local covers, coverHolder = {}, nil
+
+local function makeCover(i)
+    if not coverHolder then
+        coverHolder = CreateFrame("Frame", "QuestCompletionGuideTargets", UIParent, "SecureHandlerStateTemplate")
+        coverHolder:SetSize(1, 1)
+        RegisterStateDriver(coverHolder, "visibility", "[combat] hide; show")
+    end
+    local b = CreateFrame("Button", nil, coverHolder, "SecureActionButtonTemplate")
+    b:SetFrameStrata("HIGH")
+    b:SetFrameLevel(40) -- above the guide's lines
+    b:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp")
+    b:SetAttribute("useOnKeyDown", false)
+    b:SetAttribute("type1", "macro")
+    local hover = b:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetColorTexture(1, 1, 1, 0.05)
+    b:SetScript("OnEnter", function(self) if self.row then QCG.GuideRowEnter(self.row) end end)
+    b:SetScript("OnLeave", GameTooltip_Hide)
+    b:HookScript("PostClick", function(self, mouse, down)
+        if down or not self.row then return end
+        if mouse == "RightButton" then
+            QCG.GuideRowClick(self.row, mouse)
+        elseif not IsModifierKeyDown() and not UnitExists("target") then -- nobody near
+            if not self.row.entry.section.current then
+                QCG.GuideRowClick(self.row, "RightButton")
+            elseif UIErrorsFrame then
+                UIErrorsFrame:AddMessage(self.names[1] .. (#self.names > 1 and " and the others aren't near" or " isn't near"), 1, 0.3, 0.3)
+            end
+        end
+    end)
+    covers[i] = b
+    return b
+end
+
+-- Lays a button over each of the guide's lines on show that names someone to target. `bottom`: where
+-- the lines are cut off.
+function QCG:CoverRows(rows, count, bottom)
+    if InCombatLockdown() or not RegisterStateDriver then return end
+    local n = 0
+    for i = 1, count do
+        local row = rows[i]
+        local names = row.entry.line and row.entry.line.names
+        local left, top = row:GetLeft(), row:GetTop()
+        local height = top and math.min(row:GetHeight(), top - bottom) or 0
+        if names and left and height > 1 then
+            n = n + 1
+            local b = covers[n] or makeCover(n)
+            b.row, b.names = row, names
+            local macro = targetMacro(names)
+            if b.macro ~= macro then
+                b.macro = macro
+                b:SetAttribute("macrotext1", macro)
+            end
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+            b:SetSize(row:GetWidth(), height)
+            b:Show()
+        end
+    end
+    for i = n + 1, #covers do
+        covers[i].row = nil
+        covers[i]:Hide()
+    end
+end
+
+QCG.ButtonFrames, QCG.CoverFrames = buttons, covers -- for tools/test
 
 local watch = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED" }) do pcall(watch.RegisterEvent, watch, e) end

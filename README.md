@@ -28,7 +28,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - A step has a line and an icon for every action: talk,
   accept, turn in, travel, buy, destroy. Objectives start with a summary of who to
   kill and what to loot, then a line each with the game's own count, like the
-  quest tracker. Finished actions get a tick. Hover a line for the quest; click it for a waypoint.
+  quest tracker. Finished actions get a tick. Hover a line for the quest.
 - The guide's steps are pick up, each objective, and turn in. The route is planned
   for the least travel: whole chains first, then every other quest fitted in where
   the route already passes, each objective at whichever mob camp costs least, then
@@ -40,12 +40,15 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   to destroy. Click one to destroy it, a stack for each click. Only true quest items, never gear or trade goods.
 - An arrow in the top of the guide points to the current step, with its distance, and the
   world map marks the spot. It goes away once you are in the step's area. Clicking a quest,
-  a map pin or a line of the guide points it there instead; right-click the arrow to go back
+  a map pin or a line of the guide that names nobody points it there instead; right-click the arrow to go back
   to the guide's step. With the guide closed, your own waypoint has the arrow float on its
   own: drag it anywhere. `/qcg arrow` turns it on or off.
-- Buttons along the bottom of the guide use the step's quest items (and items that start a
-  quest) and target its NPCs and mobs. In combat they work but can't change, so the bar and
-  the window's size catch up when the fight is over.
+- Click a line that names an NPC or mobs to target the nearest of them. On a later step, with
+  nobody near, the arrow points there instead. Right-click a line to point the arrow there.
+  In combat the game doesn't allow targeting from the lines.
+- Buttons along the bottom of the guide use the step's quest items, and items that start a
+  quest. In combat they work but can't change, so the bar and the window's size catch up when
+  the fight is over.
 - Travel is a step too: where a flight, boat, zeppelin or the tram beats walking,
   the guide adds it, from the flight point nearest you to the one nearest the next
   stop, using only flight paths you have discovered. The arrow points at the flight

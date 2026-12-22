@@ -16,6 +16,7 @@ combat = false
 function InCombatLockdown() return combat end
 local function newObj(kind) return setmetatable({ kind = kind, shown = true, scripts = {}, events = {} }, Obj) end
 function Obj:SetScript(name, fn) self.scripts[name] = fn end
+function Obj:HookScript(name, fn) self.hooks = self.hooks or {}; self.hooks[name] = fn end
 function Obj:GetScript(name) return self.scripts[name] end
 function Obj:RegisterEvent(e) self.events[e] = true; frames_by_event[e] = frames_by_event[e] or {}; table.insert(frames_by_event[e], self) end
 function Obj:Show() if self.secure and InCombatLockdown() then error("a secure button shown in a fight", 2) end self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
@@ -66,6 +67,9 @@ end
 UIParent = newObj("Frame")
 GameTooltip = newObj("GameTooltip"); GameTooltip.lines = {}
 UISpecialFrames = {}
+function RegisterStateDriver() end
+function IsModifierKeyDown() return false end
+function UnitExists() return targetNow or false end
 tinsert = table.insert
 wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 bit = { band = function(a, b)
@@ -620,7 +624,7 @@ for _, key in ipairs({ "m1429", "m1436", "m1433", "m1440", "m1449" }) do
             GameTooltip.lines = {}
             f.scripts.OnEnter(f)
             assert(#GameTooltip.lines > 0, "a line has no tooltip")
-            f.scripts.OnClick(f)
+            f.scripts.OnClick(f, "RightButton")
             local sp = line.x and line.x.spot
             if sp and sp.map then local at = QCG:GetTarget(); assert(at.map == sp.map and at.x == sp.x, "a click didn't move the arrow"); pointed = pointed + 1 end
         end
@@ -636,7 +640,7 @@ BAGS, DONE = {}, {}
 -- The bar of buttons, and the arrow in the top of the window.
 local function onBar(want)
     for _, b in ipairs(QCG.ButtonFrames) do
-        if b.shown and b.entry and (b.entry.item == want or b.entry.names and b.entry.names[1] == want) then return b end
+        if b.shown and b.entry and b.entry.item == want then return b end
     end
 end
 LOG, READY, FLAGGED, FAILED = { 7 }, {}, {}, {}
@@ -654,17 +658,19 @@ LOG[2], BAGS[used] = withItem, 1
 QCG:Resync(); runTimers()
 local kill = { kind = "do", qid = withItem, target = QCG:ObjectiveTargets(withItem)[1] }
 kill.spot = kill.target.spots[1] or {}
-local bar = QCG:StopButtons({ steps = { kill } })
-assert(#bar == 2 and bar[1].item == used and bar[2].names[1] == kill.target.name and bar[2].foe, "not the item and the mob on the bar")
+local bar = QCG:StopItems({ steps = { kill } })
+assert(#bar == 1 and bar[1].item == used, "the item to use isn't on the bar")
 BAGS[used] = nil
-assert(#QCG:StopButtons({ steps = { kill } }) == 1, "an item you don't have on the bar")
-assert(#QCG:StopButtons({ steps = { kill } }, { { how = "Fly", from = { npc = "Dungar Longdrink" }, to = {} } }) == 2)
+assert(#QCG:StopItems({ steps = { kill } }) == 0, "an item you don't have on the bar")
+-- The lines name whom they target: the mobs of an objective (and its summary), and the giver.
+local lines = QCG:StopLines({ steps = { kill } }, true)
+assert(#lines == 2 and lines[1].summary and lines[1].names[1] == kill.target.name and lines[2].names[1] == kill.target.name, "an objective's lines don't target its mob")
 for id, item in pairs(QCG.Items) do -- an item that starts a quest
     local qid
     for q in pairs(QCG.Quests) do if (QCG:Get(q, "st_item") or {})[1] == id and QCG:Status(q) == "available" then qid = q; break end end
     if qid then
         BAGS[id] = 1
-        local list = QCG:StopButtons({ steps = { { kind = "accept", qid = qid, spot = {}, starter = { item = id, spots = {}, ents = {} } } } })
+        local list = QCG:StopItems({ steps = { { kind = "accept", qid = qid, spot = {}, starter = { item = id, spots = {}, ents = {} } } } })
         assert(#list == 1 and list[1].item == id, "the item that starts a quest isn't on the bar")
         BAGS[id] = nil
         break
@@ -676,9 +682,44 @@ QCG:GuidePlan("m1429", true)
 local step = QCG:CurrentStep()
 here = { step.spot.map, step.spot.x, step.spot.y } -- there already: no trip to show
 QuestCompletionGuideGuide:Show(); runTimers()
-local shown = 0
-for _, b in ipairs(QCG.ButtonFrames) do if b.shown then shown = shown + 1 end end
-assert(shown > 0, "no buttons for the first step")
+local function covered(name)
+    for _, b in ipairs(QCG.CoverFrames) do
+        if b.shown and b.row and b.names[1] == name then return b end
+    end
+end
+local function checkCovers()
+    local n = 0
+    for _, b in ipairs(QCG.CoverFrames) do
+        if b.shown then
+            n = n + 1
+            local text = b.attributes.macrotext1
+            assert(b.row.shown and b.row.entry.line.names == b.names and #text <= 255 and text:find("/targetexact [noexists][dead] " .. b.names[1], 1, true), "a button over the wrong line")
+        end
+    end
+    return n
+end
+assert(checkCovers() > 0, "no line to click for the first step")
+-- Near: targeted, and the arrow stays. Not near: a message, or for a later step the arrow goes there.
+local now, later
+for _, b in ipairs(QCG.CoverFrames) do
+    if b.shown then
+        if b.row.entry.section.current then now = now or b elseif b.row.entry.line.x and b.row.entry.line.x.kind then later = later or b end
+    end
+end
+assert(now and later, "no lines to target from")
+local said = 0
+UIErrorsFrame = { AddMessage = function() said = said + 1 end }
+local pointed = QCG:GetTarget()
+targetNow = true
+now.hooks.PostClick(now, "LeftButton", false); later.hooks.PostClick(later, "LeftButton", false)
+assert(QCG:GetTarget() == pointed and said == 0, "targeting moved the arrow")
+targetNow = false
+now.hooks.PostClick(now, "LeftButton", false)
+assert(QCG:GetTarget() == pointed and said == 1)
+later.hooks.PostClick(later, "LeftButton", false)
+assert(QCG:GetTarget() ~= pointed and QCG:GetTarget().source == "manual", "the arrow doesn't go to a later step")
+now.scripts.OnEnter(now); assert(#GameTooltip.lines > 0)
+QCG:ClearTarget(); QCG:UpdateGuideTarget()
 combat = true
 fire("PLAYER_REGEN_DISABLED")
 for _ = 1, 6 do
@@ -691,10 +732,12 @@ QuestCompletionGuideGuide:Hide(); QuestCompletionGuideGuide:Show()
 QuestCompletionGuideGuide:Hide()
 combat = false
 fire("PLAYER_REGEN_ENABLED")
-for _, b in ipairs(QCG.ButtonFrames) do assert(not b.shown, "a button left behind by the closed guide") end
+for _, list in ipairs({ QCG.ButtonFrames, QCG.CoverFrames }) do
+    for _, b in ipairs(list) do assert(not b.shown, "a button left behind by the closed guide") end
+end
 QuestCompletionGuideGuide:Show(); runTimers()
-local want = QCG:StopButtons(QCG:CurrentStop(), (QCG:TravelNow()))
-for _, e in ipairs(want) do assert(onBar(e.item or e.names[1]), "the bar didn't catch up after the fight") end
+assert(checkCovers() > 0, "the lines didn't catch up after the fight")
+for _, e in ipairs(QCG:StopItems(QCG:CurrentStop())) do assert(onBar(e.item), "the bar didn't catch up after the fight") end
 -- The arrow: in the window, gone inside the area of an objective, on its own only without the guide.
 local arrow = QuestCompletionGuideArrow
 local area = QCG:ObjectiveTargets(7)[1]
