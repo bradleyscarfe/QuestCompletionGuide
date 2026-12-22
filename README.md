@@ -19,7 +19,8 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - Pick a zone or dungeon in the quest list, then press Guide: the guide plans every
   quest you have left there, after the prerequisites and breadcrumbs that start
   elsewhere, and shows the step you're on with the ones after it below.
-- A step is one thing: talking to whoever is there, or objectives. Objectives whose
+- A step is one thing: one person to talk to, one object to use or one place to go. Only
+  objectives you kill, loot or gather for at the same time share a step. Those whose
   mobs are along the way are listed under the step as "On the way"; what isn't
   finished by the time the route leaves those mobs becomes a step of its own.
 - The steps you're shown stay as they are unless something you did opens, closes or
@@ -29,8 +30,6 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   errand) isn't a step until that one is done, and until then the list says what to do first.
   The same goes for timing: a quest only given while another is in your log, or only until
   another is handed in, gets its place before that one is handed in.
-- A step is one thing: one person to talk to, one object to use, one place to go. Only objectives you kill,
-  loot or gather for at the same time share a step.
 - Elite, group and dungeon quests have a button in the current step to skip them. That leaves the quest,
   and those that need it, out of the guide; put it back at the bottom of the guide, or just take it in the
   game. An elite the data doesn't know is remembered once you target it. "Elite and group quests" in
