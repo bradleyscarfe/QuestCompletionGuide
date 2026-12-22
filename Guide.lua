@@ -1693,7 +1693,7 @@ function QCG:StopLines(stop, current)
             lines[#lines + 1] = { heading = "On the way" }
         end
         local function add(line)
-            line.x, line.under = x, giver ~= nil
+            line.x = x
             line.names = line.names or giver and giver.names
             lines[#lines + 1] = line
             return line
@@ -1816,7 +1816,6 @@ end
 
 local HEAD_HEIGHT, PAD_HEIGHT, END_HEIGHT, CARD_GAP, LINE_MIN = 22, 5, 11, 6, 20
 local TEXT_X, RIGHT = 32, 46 -- where a line's text starts, and the room kept for its count or tick
-local INDENT = 14 -- for what is done at the giver on the "Talk to" line above
 local rows, cards, drawn = {}, {}, {} -- frames in use, and the flat list they show
 local STRIP_GAP = 8 -- over the buttons
 local strip = 0 -- the height of the buttons along the bottom (Buttons.lua)
@@ -1826,8 +1825,7 @@ local measure
 -- Where a line's text starts, and its width. A summary has no icon and no count: it takes the whole line.
 local function textRoom(line)
     if line.summary then return 10, PANE - 20 end
-    local x = TEXT_X + (line.under and INDENT or 0)
-    return x, PANE - x - RIGHT
+    return TEXT_X, PANE - TEXT_X - RIGHT
 end
 
 local function lineHeight(line)
