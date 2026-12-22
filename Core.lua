@@ -317,13 +317,96 @@ function QCG:CategoryShown(qid)
     return true
 end
 
----------------------------------------------------------------------- availability
-local function anyDoneOrActive(list)
-    if not list then return nil end
-    if type(list) == "number" then list = { list } end
-    for _, id in ipairs(list) do
-        if completed[id] or inLog[id] or failed[id] then return id end
+---------------------------------------------------------------------- quests that close others
+-- Taking or finishing some quests closes others for good: a breadcrumb closes once the quest it leads
+-- to is taken, an early errand once the later one is, and the branches of a choice close each other.
+--   closers[qid]  what closes it
+--   before[qid]   what it closes and isn't closed by: to be done first, or it is lost. Not when the two
+--                 are further along different branches of a choice, where one never comes before the other
+--   rivals[qid]   what it closes and is closed by: only one of them can be done
+-- A quest is never closed by one that it needs: some lists name a quest's own chain.
+local closers, before, rivals
+
+local function needs(qid, other, seen)
+    local q = Quests[qid]
+    if not q or seen[qid] then return false end
+    seen[qid] = true
+    for _, field in ipairs({ F.pre_all, F.pre_any }) do
+        for _, p in ipairs(q[field] or {}) do
+            if p == other or needs(p, other, seen) then return true end
+        end
     end
+    return false
+end
+
+-- Whether no character can do both: they close each other, or each way to one goes through such a pair.
+local function apart(a, b, closes, seen)
+    if closes[a] and closes[a][b] and closes[b] and closes[b][a] then return true end
+    local A, B = Quests[a], Quests[b]
+    local key = a .. ":" .. b
+    if a == b or not (A and B) or seen[key] then return false end
+    seen[key] = true
+    local sa, sb = A[F.side], B[F.side]
+    if sa and sb and sa + sb == 3 and sa ~= 0 and sb ~= 0 then return true end -- Alliance and Horde
+    for _, p in ipairs(A[F.pre_all] or {}) do if apart(p, b, closes, seen) then return true end end
+    for _, p in ipairs(B[F.pre_all] or {}) do if apart(a, p, closes, seen) then return true end end
+    local function every(list, test)
+        for _, p in ipairs(list or {}) do if not test(p) then return false end end
+        return list and #list > 0
+    end
+    return every(A[F.pre_any], function(p) return apart(p, b, closes, seen) end)
+        or every(B[F.pre_any], function(p) return apart(a, p, closes, seen) end) or false
+end
+
+local function buildClosing()
+    closers, before, rivals = {}, {}, {}
+    local function add(t, qid, id)
+        t[qid] = t[qid] or {}
+        t[qid][#t[qid] + 1] = id
+    end
+    local closes = {} -- [closer] = { [closed] = true }
+    for qid, q in pairs(Quests) do
+        local function closedBy(id)
+            if id == qid or not Quests[id] or closes[id] and closes[id][qid] or needs(qid, id, {}) then return end
+            closes[id] = closes[id] or {}
+            closes[id][qid] = true
+            add(closers, qid, id)
+        end
+        for _, id in ipairs(q[F.excl] or {}) do closedBy(id) end
+        for _, id in ipairs(q[F.lock_by] or {}) do closedBy(id) end
+        if q[F.bc_for] then closedBy(q[F.bc_for]) end
+    end
+    for id, list in pairs(closes) do
+        for qid in pairs(list) do
+            if closes[qid] and closes[qid][id] then
+                add(rivals, id, qid)
+            elseif band(Quests[qid][F.flags] or 0, FLAG.REPEATABLE) == 0 and not apart(id, qid, closes, {}) then
+                add(before, id, qid)
+            end
+        end
+    end
+    for _, t in ipairs({ closers, before, rivals }) do
+        for _, list in pairs(t) do table.sort(list) end
+    end
+end
+
+local function related(which, qid)
+    if not closers then buildClosing() end
+    return (which == "closers" and closers or which == "before" and before or rivals)[qid] or {}
+end
+function QCG:DoBefore(qid) return related("before", qid) end
+function QCG:RivalsOf(qid) return related("rivals", qid) end
+
+---------------------------------------------------------------------- availability
+
+local function has(list, id)
+    for _, v in ipairs(list or {}) do if v == id then return true end end
+    return false
+end
+
+-- Whether a quest closes this one only when it is handed in, not when it is taken.
+local function lockedOnlyByDone(q, id)
+    return has(q[F.lock_by], id) and q[F.bc_for] ~= id and not has(q[F.excl], id)
 end
 
 local function compute(qid)
@@ -365,17 +448,11 @@ local function compute(qid)
     end
 
     -- Another quest that closes this one has been taken or done.
-    local closer = anyDoneOrActive(q[F.excl])
-    if closer then return "missed", "Closed by " .. QCG:Name(closer) end
-    local lock = q[F.lock_by]
-    if lock then
-        for _, id in ipairs(lock) do
-            if completed[id] then return "missed", "Locked out by " .. QCG:Name(id) end
+    for _, id in ipairs(related("closers", qid)) do
+        if completed[id] or (inLog[id] or failed[id]) and not lockedOnlyByDone(q, id) then
+            return "missed", (q[F.bc_for] == id and "Skipped: breadcrumb to " or "Closed by ") .. QCG:Name(id)
         end
     end
-    -- A breadcrumb is gone once the quest it leads to is taken.
-    local target = anyDoneOrActive(q[F.bc_for])
-    if target then return "missed", "Skipped: breadcrumb to " .. QCG:Name(target) end
 
     local req = q[F.req]
     if req and player.level and player.level < req then
@@ -405,15 +482,114 @@ local function compute(qid)
     return "available"
 end
 
--- A quest's status for this character, and why when it is not available.
+-- Whether a quest's giver can be found, and isn't an enemy-faction NPC.
+local function givenToYou(qid)
+    if not QCG:StarterOf(qid) then return false end
+    local side = player.faction == "Horde" and "H" or "A"
+    local npcs = Quests[qid][F.st_npc]
+    if not npcs or Quests[qid][F.st_obj] or Quests[qid][F.st_item] then return true end
+    for _, id in ipairs(npcs) do
+        local react = Npcs[id] and Npcs[id][4]
+        if not react or react == "" or react:find(side, 1, true) then return true end
+    end
+    return false
+end
+
+-- Whether this character can do a quest, now or later: at a higher level, or once what it needs is done.
+local canDo = {}
+function QCG:CanStillDo(qid)
+    if canDo[qid] ~= nil then return canDo[qid] end
+    canDo[qid] = false -- for one that comes back to itself
+    local s = compute(qid)
+    if s == "active" then
+        canDo[qid] = true
+    elseif (s == "available" or s == "lowlevel" or s == "locked") and givenToYou(qid) then
+        local q, can = Quests[qid], true
+        for _, p in ipairs(q[F.pre_all] or {}) do can = can and (completed[p] or self:CanStillDo(p)) end
+        local any = q[F.pre_any]
+        if can and any and #any > 0 then
+            can = false
+            for _, p in ipairs(any) do can = can or completed[p] or self:CanStillDo(p) end
+        end
+        canDo[qid] = can and true or false
+    end
+    return canDo[qid]
+end
+
+-- The first quest that taking this one would close for good while it can still be done, or nil.
+function QCG:HeldBy(qid)
+    for _, id in ipairs(related("before", qid)) do
+        if self:CanStillDo(id) then return id end
+    end
+end
+
+-- A quest's status for this character, and why when it is not available. One that would close another
+-- that can still be done isn't available yet: that one comes first.
 function QCG:Status(qid)
     local s = statusCache[qid]
     if not s then
         local reason
         s, reason = compute(qid)
+        if s == "available" and not failed[qid] then
+            local first = self:HeldBy(qid)
+            if first then
+                local fs = compute(first)
+                s, reason = "locked", "Do " .. QCG:Name(first) .. " first: this closes it"
+                    .. (fs == "lowlevel" and " (level " .. Quests[first][F.req] .. ")" or "")
+            end
+        end
         statusCache[qid], reasonCache[qid] = s, reason or false
     end
     return s, reasonCache[qid] or nil
+end
+
+---------------------------------------------------------------------- choices
+-- Quests that close each other: the same quest given by several people, or two ways to go on.
+-- What you picked is kept for each character, with the guide you picked it in, so that it stays in that
+-- guide. Taking one in the game settles it.
+local function picks()
+    local who = UnitGUID and UnitGUID("player") or UnitName("player") or "?"
+    QCG.db.picks = QCG.db.picks or {}
+    QCG.db.picks[who] = QCG.db.picks[who] or {}
+    return QCG.db.picks[who]
+end
+function QCG:IsPicked(qid) return picks()[qid] or false end
+function QCG:PickQuest(qid, guide)
+    for _, id in ipairs(self:RivalsOf(qid)) do picks()[id] = nil end
+    picks()[qid] = guide or true
+end
+function QCG:UnpickQuest(qid) picks()[qid] = nil end
+function QCG:PickedIn(guide)
+    local out = {}
+    for qid, key in pairs(picks()) do if key == guide then out[#out + 1] = qid end end
+    table.sort(out)
+    return out
+end
+
+-- The quests to choose between where this one is taken, itself first; nil when there is no choice.
+-- Two with the same name and giver are one to you: the game offers the one that is yours.
+function QCG:ChoicesOf(qid)
+    local s = self:Status(qid)
+    if #self:RivalsOf(qid) == 0 or s == "active" or s == "done" or not self:CanStillDo(qid) then return end
+    local out, seen = {}, {}
+    local function add(id)
+        local kind, giver = self:StarterOf(id)
+        local key = self:Name(id) .. ":" .. (kind == "npc" and self:NpcName(giver) or kind == "obj" and self:ObjectName(giver) or giver or "")
+        if not seen[key] then seen[key] = true; out[#out + 1] = id end
+    end
+    add(qid)
+    for _, id in ipairs(self:RivalsOf(qid)) do
+        if self:CanStillDo(id) then add(id) end
+    end
+    return #out > 1 and out or nil
+end
+
+-- The quest taken in place of this one, once the choice is made.
+function QCG:TakenInstead(qid)
+    if completed[qid] or inLog[qid] then return end
+    for _, id in ipairs(self:RivalsOf(qid)) do
+        if completed[id] or inLog[id] or failed[id] then return id end
+    end
 end
 
 function QCG:Color(status) return "|c" .. (QCG.STATUS_COLOR[status] or "ffffffff") end
@@ -505,8 +681,9 @@ function QCG:QuestTooltip(tt, qid)
     if q[F.pre_all] then tt:AddLine("Needs: " .. nameList(q[F.pre_all], questNamer), 1, 0.82, 0, true) end
     if q[F.pre_any] then tt:AddLine("Needs one of: " .. nameList(q[F.pre_any], questNamer), 1, 0.82, 0, true) end
     if q[F.bc_for] then tt:AddLine("Breadcrumb to: " .. questNamer(self, q[F.bc_for]), 1, 0.82, 0, true) end
-    if q[F.bcs] then tt:AddLine("Do these breadcrumbs first: " .. nameList(q[F.bcs], questNamer), 1, 0.5, 0.25, true) end
-    if q[F.excl] then tt:AddLine("Closes: " .. nameList(q[F.excl], questNamer), 1, 0.5, 0.25, true) end
+    local first, other = self:DoBefore(qid), self:RivalsOf(qid)
+    if #first > 0 then tt:AddLine("Do these first, taking this closes them: " .. nameList(first, questNamer), 1, 0.5, 0.25, true) end
+    if #other > 0 then tt:AddLine("Only one can be done, this or: " .. nameList(other, questNamer), 1, 0.5, 0.25, true) end
     if q[F.unlocks] then tt:AddLine("Leads to: " .. nameList(q[F.unlocks], questNamer), 1, 0.82, 0, true) end
 
     local text = q[F.obj_text] and q[F.obj_text][1]
@@ -549,6 +726,7 @@ end
 local pending, logChanged = false, false
 function QCG:Invalidate()
     wipe(statusCache)
+    wipe(canDo)
     wipe(reasonCache)
     if pending then return end
     pending = true
@@ -559,6 +737,7 @@ function QCG:Invalidate()
             try("reading the quest log", readLog)
         end
         wipe(statusCache)
+        wipe(canDo)
         wipe(reasonCache)
         for i, fn in ipairs(listeners) do try("redrawing " .. i, fn) end
     end)

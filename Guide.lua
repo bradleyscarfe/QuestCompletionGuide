@@ -8,6 +8,8 @@ local WIDTH, HEIGHT = 380, 460
 local EDGE, TOP = 12, 58 -- the margin round the steps, and the room above them
 local PANE = WIDTH - 2 * EDGE
 
+local FAR = 20000 -- yards: another continent, or no known place
+
 local SKIP = { done = true, other = true, unavailable = true, unknown = true, missed = true,
     lowlevel = true, noskill = true, offseason = true }
 
@@ -84,7 +86,57 @@ local function canVisit(qid)
     return true
 end
 
--- The ordered steps for a zone group. Of two quests that close each other, only the first is in it.
+-- How many quests are lost by not doing this one: those that need it, whatever is done instead.
+local function onlyThrough(qid, instead)
+    local lost, n = { [qid] = true }, 0
+    local function follow(id)
+        for _, u in ipairs(QCG:Get(id, "unlocks") or {}) do
+            local st = QCG:Status(u)
+            if not lost[u] and u ~= instead and st ~= "other" and st ~= "unavailable" then
+                local other = false -- one of several ways to it
+                local all = false
+                for _, p in ipairs(QCG:Get(u, "pre_all") or {}) do all = all or lost[p] end
+                for _, p in ipairs(QCG:Get(u, "pre_any") or {}) do other = other or not lost[p] and QCG:CanStillDo(p) end
+                if all or not other then lost[u] = true; n = n + 1; follow(u) end
+            end
+        end
+    end
+    follow(qid)
+    return n
+end
+
+-- Which of the quests that close each other the route takes: the one you picked, else the one you have,
+-- else the one the route had already, the one fewest quests are lost by, one in this zone, the nearest.
+local leaning = {}
+local function preferred(qid, rivals, inGroup)
+    local cont, north, west = QCG:PlayerWorldPos()
+    local list = { qid }
+    for _, id in ipairs(rivals) do list[#list + 1] = id end
+    local best, bestRank
+    for _, id in ipairs(list) do
+        local lost = 0
+        for _, other in ipairs(list) do if other ~= id then lost = math.max(lost, onlyThrough(id, other)) end end
+        local _, _, map, x, y = QCG:StarterOf(id)
+        local away
+        if map and cont then
+            local c, n, w = QCG:WorldPos(map, x, y)
+            away = c and QCG:Yards(cont, north, west, c, n, w)
+        end
+        local rank = { QCG:IsPicked(id) and 1 or 0, QCG:Status(id) == "active" and 1 or 0, leaning[id] and 1 or 0,
+            QCG:Status(id) == "available" and 1 or 0, lost, inGroup[id] and 1 or 0, -(away or FAR), -id }
+        local better = not best
+        for i = 1, #rank do
+            if better or rank[i] ~= bestRank[i] then better = better or rank[i] > bestRank[i]; break end
+        end
+        if better then best, bestRank = id, rank end
+    end
+    for _, id in ipairs(list) do leaning[id] = nil end
+    leaning[best] = true
+    return best
+end
+
+-- The ordered steps for a zone group. Of quests that close each other, one is in it: see preferred.
+-- What a quest would close for good is done before it, and the quest waits when that can't be yet.
 function QCG:BuildGuide(key)
     local group = self:GetGroups()[key]
     if not group then return {} end
@@ -112,16 +164,22 @@ function QCG:BuildGuide(key)
             local met = false
             for _, p in ipairs(any) do if self:IsCompleted(p) then met = true; break end end
             if not met then
-                -- One of them is enough: prefer one in this zone, else the first that can be done.
-                local pick
-                for _, p in ipairs(any) do if inGroup[p] and not SKIP[(self:Status(p))] then pick = p; break end end
-                if not pick then for _, p in ipairs(any) do if not SKIP[(self:Status(p))] then pick = p; break end end end
+                -- One of them is enough: the one you picked, else one in this zone, else the first that can be done.
+                local pick, rank
+                for _, p in ipairs(any) do
+                    local r = self:IsPicked(p) and 3 or inGroup[p] and 2 or 1
+                    if not SKIP[(self:Status(p))] and (not pick or r > rank) then pick, rank = p, r end
+                end
                 if pick and want(pick, "Needed for " .. name) then d[#d + 1] = pick else return drop() end
             end
         end
-        -- Every breadcrumb into a quest has to be done before that quest is taken, or it is lost.
-        for _, b in ipairs(q[F.bcs] or {}) do
-            if want(b, "Breadcrumb to " .. name) then d[#d + 1] = b end
+        -- What this quest closes (a breadcrumb into it, an earlier errand) has to be done first, or it is lost.
+        if self:Status(qid) ~= "active" and not self:IsFailed(qid) then
+            for _, b in ipairs(self:DoBefore(qid)) do
+                local crumb = self:Get(b, "bc_for") == qid
+                if want(b, crumb and "Breadcrumb to " .. name or "Closed by " .. name) then d[#d + 1] = b
+                elseif self:CanStillDo(b) then return drop() end
+            end
         end
         return true
     end
@@ -148,14 +206,31 @@ function QCG:BuildGuide(key)
         if la ~= lb then return la < lb end
         return a < b
     end)
-    for _, qid in ipairs(targets) do want(qid, nil) end
-
-    -- Two quests that close each other cannot both be done: keep the first, list the other.
-    local closed = {}
     for _, qid in ipairs(targets) do
-        if chosen[qid] and not closed[qid] then
-            for _, other in ipairs(self.Quests[qid][F.excl] or {}) do
-                if chosen[other] and not closed[other] then closed[other] = qid end
+        -- A quest you have or picked in place of this one belongs in this guide too, wherever it is from.
+        for _, other in ipairs(self:RivalsOf(qid)) do
+            if self:Status(other) == "active" or self:IsFailed(other) or self:IsPicked(other) and self:CanStillDo(qid) then
+                want(other, "Your choice")
+            end
+        end
+        want(qid, nil)
+    end
+    for _, qid in ipairs(self:PickedIn(key)) do want(qid, "Your choice") end
+
+    -- Of quests that close each other only one can be done: the others are closed by it.
+    local closed, all = {}, {}
+    for qid, on in pairs(chosen) do if on then all[#all + 1] = qid end end
+    table.sort(all)
+    for _, qid in ipairs(all) do
+        while not closed[qid] do
+            local open = {}
+            for _, other in ipairs(self:RivalsOf(qid)) do
+                if chosen[other] and not closed[other] then open[#open + 1] = other end
+            end
+            if #open == 0 then break end
+            local best = preferred(qid, open, inGroup)
+            for _, other in ipairs(self:RivalsOf(best)) do
+                if chosen[other] then closed[other] = closed[other] or best end
             end
         end
     end
@@ -179,7 +254,12 @@ function QCG:BuildGuide(key)
                         end
                         if other then d[i] = other
                         elseif other == false then by = by or closed[d[i]]
-                        else table.remove(d, i) end -- a breadcrumb: not needed
+                        else
+                            -- Not needed, but to be done before this one: then so is what is done instead of it.
+                            local instead = closed[d[i]]
+                            while instead and closed[instead] do instead = closed[instead] end
+                            if instead and instead ~= qid then d[i] = instead else table.remove(d, i) end
+                        end
                     end
                 end
                 if by then closed[qid] = by; again = true end
@@ -497,7 +577,6 @@ end
 
 ---------------------------------------------------------------------- ordering
 local LOG_LIMIT = 20
-local FAR = 20000 -- yards: another continent, or no known place
 local NEARBY = 100 -- yards: steps this close together are one stop
 local NEARBY_DO = 150 -- yards: objectives whose mobs are this close are done at the same stop
 local PICKUP_AREA = 250 -- yards: quests given out this close are picked up at the stop
@@ -1006,15 +1085,6 @@ local function doableNow(x)
     return QCG:IsLogComplete(x.qid)
 end
 
--- A breadcrumb into this quest is still open: pick that up first, or it is lost.
-local function breadcrumbPending(qid)
-    for _, b in ipairs(QCG:Get(qid, "bcs") or {}) do
-        local st = QCG:Status(b)
-        if st ~= "done" and st ~= "missed" and st ~= "other" and st ~= "unavailable" then return true end
-    end
-    return false
-end
-
 -- Whether a step is talking to someone (or using a giver), and not something to kill, loot or find.
 -- A stop is one or the other. A quest that starts from a dropped item is farmed, so it isn't talking.
 local function isTalk(x) return x.kind == "turnin" or x.kind == "accept" and not x.starter end
@@ -1039,6 +1109,10 @@ local function hereOn(map)
     local x, y = pos:GetXY()
     return x and { x = x * 100, y = y * 100 }
 end
+
+-- Further than this from where the route is, an objective is left behind: it is a step of its own later,
+-- and isn't offered on the way to a stop that far from it.
+local LEFT_BEHIND = 1500 -- yards
 
 -- The next stop, from the steps left in order: { steps, spot }.
 -- Quests to take or hand in near the first step come first, as one stop: hand-ins within NEARBY yards,
@@ -1078,9 +1152,8 @@ local function nextStop(steps)
             end
             return true
         end
-        for _, b in ipairs(QCG:Get(x.qid, "bcs") or {}) do
-            local st = QCG:Status(b)
-            if not turned[b] and st ~= "done" and st ~= "missed" and st ~= "other" and st ~= "unavailable" then return false end
+        for _, b in ipairs(QCG:DoBefore(x.qid)) do
+            if not turned[b] and QCG:CanStillDo(b) then return false end
         end
         local st = QCG:Status(x.qid)
         if st == "available" then return true end
@@ -1100,8 +1173,10 @@ local function nextStop(steps)
         for i, y in ipairs(stop.steps) do
             if y.spot.label == x.spot.label then at = i + 1 end
             local waits = y.qid == x.qid
-            for _, field in ipairs({ "pre_all", "pre_any", "bcs" }) do
-                for _, p in ipairs(x.kind == "accept" and QCG:Get(x.qid, field) or {}) do waits = waits or p == y.qid end
+            if x.kind == "accept" then
+                for _, list in ipairs({ QCG:Get(x.qid, "pre_all") or {}, QCG:Get(x.qid, "pre_any") or {}, QCG:DoBefore(x.qid) }) do
+                    for _, p in ipairs(list) do waits = waits or p == y.qid end
+                end
             end
             if waits and at and at <= i then at = nil end
         end
@@ -1122,10 +1197,10 @@ local function nextStop(steps)
     -- Quests this guide doesn't cover, given out nearby.
     local inPlan = {}
     for _, x in ipairs(steps) do inPlan[x.qid] = true end
-    -- Two quests that close each other: the one that isn't planned would close the one that is.
+    -- One that isn't planned must not close one that is, or one you picked.
     local function closesPlanned(qid)
-        for _, other in ipairs(QCG:Get(qid, "excl") or {}) do
-            if inPlan[other] then return true end
+        for _, other in ipairs(QCG:RivalsOf(qid)) do
+            if inPlan[other] or QCG:IsPicked(other) then return true end
         end
         return false
     end
@@ -1134,7 +1209,7 @@ local function nextStop(steps)
         if near(sp, PICKUP_AREA) then
             for _, qid in ipairs(giver.quests) do
                 if not inPlan[qid] and QCG:Status(qid) == "available" and QCG:CategoryShown(qid)
-                    and not closesPlanned(qid) and not QCG:NameInLog(qid) and not breadcrumbPending(qid) then
+                    and not closesPlanned(qid) and not QCG:NameInLog(qid) then
                     inPlan[qid] = true
                     sp.label = giver.kind == "npc" and QCG:NpcName(giver.id) or QCG:ObjectName(giver.id)
                     local x = { kind = "accept", qid = qid, spot = sp, extra = true, giver = giver.kind, why = "Also given out here" }
@@ -1162,7 +1237,7 @@ local function nextStop(steps)
                 -- An objective counts as here when any of its camps is.
                 local target = x.target or x.starter
                 local sp, away = target and nearestOf(target, anchor)
-                if away and away <= NEARBY_DO and not (x.starter and breadcrumbPending(x.qid)) then
+                if away and away <= NEARBY_DO then
                     local copy = take(x)
                     if x.kind == "do" then copy.spot = sp end
                 end
@@ -1174,9 +1249,10 @@ local function nextStop(steps)
     local from = hereOn(stop.spot.map)
     for _, x in ipairs(steps) do
         local target = x.target or x.starter
-        if not taken[x] and not isTalk(x) and target and doableNow(x) and not (x.starter and breadcrumbPending(x.qid))
+        if not taken[x] and not isTalk(x) and target and doableNow(x)
             and onTheWay(target, from, stop.spot) then
-            take(x).optional = true
+            local _, away = nearestOf(target, stop.spot)
+            if away and away <= LEFT_BEHIND then take(x).optional = true end
         end
     end
     return stop
@@ -1237,6 +1313,7 @@ function QCG:GuidePlan(key, force)
     if force or planCache.key ~= key or planCache.sig ~= sig or planStale() then
         -- What is owed (see holdToRoute) is still owed in a new plan for the same zone.
         planCache.owed = planCache.key == key and (currentStop and currentStop.owed or planCache.owed) or nil
+        if planCache.key ~= key then wipe(leaning) end
         planCache.key, planCache.sig = key, sig
         planCache.steps = self:BuildGuide(key)
         self.planWhy = "made new"
@@ -1303,7 +1380,6 @@ end
 -- Moves the objectives in `owed` (by stepKey) up in the plan, to just before the route leaves them:
 -- each stays where it is while its mobs are on the way to the next stop, and no longer.
 -- `own` is the stop you're on, which comes first; `from` is where the rest of the route starts.
-local LEFT_BEHIND = 1500 -- yards
 local function holdToRoute(owed, own, from)
     if not (planCache.steps and next(owed) and from.cont) then return end
     local out, rest, waiting = {}, {}, {}
@@ -1393,7 +1469,10 @@ function QCG:CurrentStop()
     if stop and stop.zone == key then
         local taking, going, lost = {}, false, false
         for _, x in ipairs(stop.steps) do
-            if x.kind == "accept" then taking[x.qid] = true end
+            if x.kind == "accept" then
+                taking[x.qid] = true
+                lost = lost or self:TakenInstead(x.qid) ~= nil -- you took the other one: what follows is different
+            end
             if not x.optional and not self:StepDone(x) then
                 going = true
                 -- The quest failed or was dropped: it has to be taken again before this can be done.
@@ -1643,6 +1722,13 @@ local function summaryText(hows)
     return #out > 0 and table.concat(out, ". ") or nil
 end
 
+-- Who gives a quest, or what it starts from.
+local function giverName(qid)
+    local kind, id = QCG:StarterOf(qid)
+    if kind == "npc" then return QCG:NpcName(id) elseif kind == "obj" then return QCG:ObjectName(id) end
+    return kind == "item" and "Starts from " .. QCG:ItemName(id) or "Not known who gives it"
+end
+
 -- One line for each action at a stop, in order: { icon, text, count, done, note, x }. What several
 -- quests at one giver need comes under one "Talk to" line, ticked once all of it is done. Objectives
 -- in a row get a summary of who to kill and what to use, and under it a line each with its count.
@@ -1667,11 +1753,28 @@ function QCG:StopLines(stop, current)
         end
         return names
     end
+    -- The quests to choose between, under the other lines of the one who gives it. A click picks one.
+    local toChoose = {}
+    local function choices()
+        for _, c in ipairs(toChoose) do
+            lines[#lines + 1] = { heading = "Choose one. Taking it closes the others." }
+            for _, qid in ipairs(c.ids) do
+                local _, _, _, _, _, area = self:StarterOf(qid)
+                local from = giverName(qid) .. (area and ", " .. self:ZoneName(area) or "")
+                local st, reason = self:Status(qid)
+                lines[#lines + 1] = { icon = "accept", text = painted("quest", self:Name(qid)), x = c.x, choice = qid,
+                    note = from .. (st ~= "available" and reason and ". " .. reason or ""),
+                    count = self:IsPicked(qid) and "picked" or nil }
+            end
+        end
+        toChoose = {}
+    end
     -- Returns what to say when the data doesn't know who it is.
     local function giverLine(x, kind, unknown)
         local name = x.spot and x.spot.label
         if not (kind and name and name ~= "?") then giver = nil; return unknown end
         if not (giver and giver.giver == kind .. name) then
+            choices()
             giver = { icon = kind == "obj" and "use" or "talk", giver = kind .. name, done = true, x = x, names = kind == "npc" and { name } or nil,
                 text = kind == "obj" and "Use " .. painted("object", name) or "Talk to " .. painted("friend", name) }
             lines[#lines + 1] = giver
@@ -1686,9 +1789,11 @@ function QCG:StopLines(stop, current)
         end
     end
     for _, x in ipairs(stop.steps) do
-        local done, quest = self:StepDone(x), painted("quest", self:Name(x.qid))
+        -- Another one taken in its place is what was accepted.
+        local done, quest = self:StepDone(x), painted("quest", self:Name(x.kind == "accept" and self:TakenInstead(x.qid) or x.qid))
         if x.kind ~= "do" and not x.starter or x.optional and not aside then endRun() end
         if x.optional and not aside then
+            choices()
             aside, giver = true, nil
             lines[#lines + 1] = { heading = "On the way" }
         end
@@ -1709,7 +1814,9 @@ function QCG:StopLines(stop, current)
             else
                 why = giverLine(x, x.giver or (self:StarterOf(x.qid)), "Not known who gives it") or why
             end
-            add({ icon = "accept", text = "Accept " .. quest, done = done, note = why })
+            local ids = not done and self:ChoicesOf(x.qid)
+            if ids then toChoose[#toChoose + 1] = { x = x, ids = ids }
+            else add({ icon = "accept", text = "Accept " .. quest, done = done, note = why }) end
         elseif x.kind == "turnin" then
             why = giverLine(x, (select(6, self:EnderOf(x.qid))), "Not known who takes it") or why
             local early = current and not done and self:IsInLog(x.qid) and not self:IsLogComplete(x.qid)
@@ -1724,6 +1831,7 @@ function QCG:StopLines(stop, current)
         end
     end
     endRun()
+    choices()
     return lines
 end
 
@@ -2047,6 +2155,9 @@ function rowEnter(row)
         if line.leg.how == "Fly" and not QCG.flightsKnown then
             tt:AddLine("The game didn't say which flight paths you know, so this may be one you don't.", 1, 0.6, 0.2, true)
         end
+    elseif line.choice then
+        QCG:QuestTooltip(tt, line.choice)
+        hint = "Click: pick this one. The route is planned again with it."
     else
         local t = line.x.kind == "do" and line.x.target or line.x.starter
         if t then tt:AddLine(doText({ target = t, spot = line.x.spot }, 6, painted), 1, 1, 1, true) end
@@ -2075,6 +2186,19 @@ function rowClick(row, mouse)
     if line.open then
         prepOpen = true
         QCG:RefreshGuide()
+    elseif line.choice then
+        local key, planned = QCG.db.guideZone, false
+        QCG:PickQuest(line.choice, key)
+        for _, x in ipairs(QCG:GuidePlan(key, true)) do planned = planned or x.qid == line.choice end
+        if not planned then -- your level is too low for it, or for what it needs
+            QCG:UnpickQuest(line.choice)
+            QCG:GuidePlan(key, true)
+            print("|cffffd100QuestCompletionGuide|r you can't do " .. QCG:Name(line.choice) .. " yet. "
+                .. (select(2, QCG:Status(line.choice)) or "Not open to you") .. ". It stays open as long as you don't take another one of the choice.")
+        end
+        GameTooltip:Hide()
+        QCG:RefreshGuide()
+        QCG:UpdateGuideTarget()
     elseif line.destroy then
         local gone, why = QCG:DestroyLeftover(line.destroy)
         local name = QCG:ItemName(line.destroy)

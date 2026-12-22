@@ -1,12 +1,14 @@
 -- Plays the guide of every zone and dungeon to the end, through game events only. No quest is named
 -- here: whatever the guide does has to hold for all of them. Run from the repo's root:
 --   for k in 0 1 2 3; do lua5.1 tools/test/zones.lua $k 4 Alliance 60 & done; wait
+-- CLASS=9 plays a warlock; KEY=m1429 one zone; OFFSET=1 or 2 takes other sides of the choices.
 local part, parts, side, level = tonumber(arg[1]), tonumber(arg[2]), arg[3], tonumber(arg[4])
 local src=io.open("tools/test/run.lua"):read("*a")
 local i=src:find("\nlocal function fire%(") ; local j=select(2,src:find("runTimers%(%)",i))
 src=src:sub(1,j)
 if side=="Horde" then src=src:gsub('return "Alliance" end','return "Horde" end',1):gsub('return "Human", "Human", 1','return "Orc", "Orc", 2',1) end
 src=src:gsub("LEVEL = 20","LEVEL = "..level,1)
+if os.getenv("CLASS") then src=src:gsub('"Warrior", "WARRIOR", 1','"Class", "CLASS", '..os.getenv("CLASS"),1) end -- 2 paladin, 3 hunter, ... 11 druid
 assert(loadstring(src..[[
  
 local part, parts = ...
@@ -19,6 +21,24 @@ local here={1429,42,65}
 C_Map.GetBestMapForUnit=function() return here[1] end
 C_Map.GetPlayerMapPosition=function() return vec(here[2]/100,here[3]/100) end
 local checks,changes,failures,whys=0,0,0,{}
+-- What each quest closes, straight from the data: taking one must never lose another that can still be
+-- done, unless it is one of a choice the guide shows.
+local F,shuts,offered,switched,elsewhere=QCG.QuestFields,{},tonumber(os.getenv("OFFSET") or 0),0,0
+for qid,q in pairs(QCG.Quests) do
+  local function by(c) shuts[c]=shuts[c] or {} shuts[c][#shuts[c]+1]=qid end
+  for _,c in ipairs(q[F.excl] or {}) do by(c) end
+  for _,c in ipairs(q[F.lock_by] or {}) do by(c) end
+  if q[F.bc_for] then by(q[F.bc_for]) end
+end
+-- Whether a quest is only got to through one of the quests in a list: further along that branch.
+local function through(qid,list,depth)
+  local q=QCG.Quests[qid] if not q or depth>12 then return false end
+  if list[qid] then return true end
+  for _,p in ipairs(q[F.pre_all] or {}) do if through(p,list,depth+1) then return true end end
+  local any=q[F.pre_any] or {} for _,p in ipairs(any) do if not through(p,list,depth+1) then return false end end
+  return #any>0
+end
+local function planned(kind,qid) for _,x in ipairs(QCG:GuideSteps()) do if x.qid==qid and (not kind or x.kind==kind) then return true end end return false end
 do local check,mode=QCG.CheckPlan,os.getenv("MODE")
   function QCG:CheckPlan()
     checks=checks+1
@@ -28,8 +48,8 @@ do local check,mode=QCG.CheckPlan,os.getenv("MODE")
     if why then changes=changes+1 why=why:match("^%d+ (yards shorter)") or why:match("^[^:]+") whys[why]=(whys[why] or 0)+1 end
     return why
   end end
-for n,key in ipairs(keys) do if n%parts==part then
-  LOG,READY,FLAGGED,FAILED={}, {}, {}, {}
+for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.getenv("KEY")==key) then
+  LOG,READY,FLAGGED,FAILED={}, {}, {}, {} QCG.db.picks=nil
   QCG:Resync() fire("QUEST_LOG_UPDATE") runTimers()
   QCG.db.guideZone=key
   local t0=os.clock()
@@ -67,7 +87,7 @@ for n,key in ipairs(keys) do if n%parts==part then
           end
         else
           if y.extra and y.kind=="accept" then
-            for _,other in ipairs(QCG:Get(y.qid,"excl") or {}) do
+            for _,other in ipairs(shuts[y.qid] or {}) do
               for _,z in ipairs(QCG:GuideSteps()) do if z.qid==other then error("an extra quest that closes a planned one: "..y.qid) end end
             end
           end
@@ -92,6 +112,31 @@ for n,key in ipairs(keys) do if n%parts==part then
       end
       local st=QCG:Status(x.qid)
       if x.kind=="accept" and st~="available" or x.kind~="accept" and st~="active" then error("not possible yet: "..x.kind.." "..x.qid.." "..st) end
+      local took=x.qid
+      if x.kind=="accept" and not FAILED[x.qid] then
+        local ids,shown=QCG:ChoicesOf(x.qid),{}
+        for _,l in ipairs(QCG:StopLines(stop,true)) do if l.choice then shown[l.choice]=true end end
+        for _,id in ipairs(ids or {}) do if not shown[id] then error("a choice not shown: "..id.." for "..x.qid) end end
+        local names={} for id in pairs(shown) do names[QCG:Name(id)]=true end names[QCG:Name(x.qid)]=true
+        for _,v in ipairs(shuts[x.qid] or {}) do
+          if v~=x.qid and not through(v,shown,0) and not QCG:HasFlag(v,QCG.FLAG.REPEATABLE) and not names[QCG:Name(v)] and QCG:CanStillDo(v) and not QCG:IsInLog(v) then error("taking "..x.qid.." loses "..v.." "..QCG:Name(v)) end
+          if v~=x.qid and not shown[v] and QCG:Get(v,"bc_for")==x.qid and QCG:CanStillDo(v) then error("taking "..x.qid.." skips the breadcrumb "..v) end
+        end
+        if ids then offered=offered+1
+          local other for _,id in ipairs(ids) do if id~=x.qid and QCG:Status(id)=="available" then other=id end end
+          if other and offered%3==1 then -- pick another one in the window
+            QCG:PickQuest(other,key) QCG:GuidePlan(key,true) switched=switched+1
+            if not planned("accept",other) then error("picked, but not in the guide: "..other) end
+            if planned(nil,x.qid) then error("another was picked, but still in the guide: "..x.qid) end
+            local st2=QCG:CurrentStop() x=nil
+            for _,y in ipairs(st2.steps) do if not y.optional and not QCG:StepDone(y) then x=y break end end
+            stop,last,took=st2,st2,x.qid
+            if QCG:Status(x.qid)~=(x.kind=="accept" and "available" or "active") then error("not possible after picking: "..x.kind.." "..x.qid) end
+            if x.kind=="accept" and x.qid~=other then goto_next=true end
+          elseif other and offered%3==2 then took=other elsewhere=elsewhere+1 end -- take another one in the game, without telling the guide
+        end
+      end
+      if goto_next then goto_next=nil played=played+1 else
       -- Now and then a quest fails: the guide must have it taken again, and say to abandon it first.
       local fails=x.kind=="do" and not lostOnce[x.qid] and played%5==0 and not os.getenv("MODE")
       if fails then
@@ -107,15 +152,23 @@ for n,key in ipairs(keys) do if n%parts==part then
         FAILED[x.qid]=nil for i,q in ipairs(LOG) do if q==x.qid then table.remove(LOG,i) break end end
       end
       if fails then -- nothing gained
-      elseif x.kind=="accept" then table.insert(LOG,x.qid) elseif x.kind=="do" then READY[x.qid]=true
+      elseif x.kind=="accept" then table.insert(LOG,took) elseif x.kind=="do" then READY[x.qid]=true
       else for i,q in ipairs(LOG) do if q==x.qid then table.remove(LOG,i) break end end FLAGGED[x.qid]=true fire("QUEST_TURNED_IN",x.qid) end
       fire("QUEST_LOG_UPDATE") 
       runTimers() played=played+1
       if not fails and not QCG:StepDone(x) then error("stuck: "..x.kind.." "..x.qid.." "..QCG:Name(x.qid).." "..QCG:Status(x.qid)) end
+      if took~=x.qid and not planned("turnin",took) and not QCG:IsInLog(took) then error("taken in the game, but not in the guide: "..took) end
+      end
+    end
+    -- Nothing that can be done now is left over in the zone.
+    for _,q in ipairs(QCG:GetGroups()[key].quests) do
+      if played<900 and QCG:CategoryShown(q) then
+        local s,why=QCG:Status(q) if s=="available" then io.write("LEFT ",q," ",QCG:Name(q),"\n") elseif QCG:HeldBy(q) and s=="locked" then io.write("HELD ",q," ",QCG:Name(q),": ",why,"\n") end
+      end
     end
     io.write(("R %s %s steps=%d played=%d left=%d bad=%d noarrow=%d plan=%.2f checks=%d changes=%d walked=%d secs=%.1f\n"):format(key,QCG:GetGroups()[key].name,total,played,#QCG:GuideSteps(),bad,arrow,plan,checks,changes,walked,os.clock()-t0))
   end)
   if not ok then io.write("FAIL ",key," ",tostring(err),"\n") end
 end end
 for why,n in pairs(whys) do io.write("WHY ",why," = ",n,"\n") end
-io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)
+io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)

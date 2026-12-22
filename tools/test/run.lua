@@ -738,6 +738,43 @@ end
 QuestCompletionGuideGuide:Show(); runTimers()
 assert(checkCovers() > 0, "the lines didn't catch up after the fight")
 for _, e in ipairs(QCG:StopItems(QCG:CurrentStop())) do assert(onBar(e.item), "the bar didn't catch up after the fight") end
+-- A choice in the window: every quest of it has a line, and a click picks one and plans the route with it.
+-- What a quest would close is done first, so until then it isn't one to take.
+do
+    local zoneWas, clicked, keys, savedLog = QCG.db.guideZone, 0, {}, LOG
+    LOG = {}; QCG:Resync(); runTimers()
+    for k in pairs(QCG:GetGroups()) do keys[#keys + 1] = k end
+    table.sort(keys)
+    for _, key in ipairs(keys) do
+        if clicked >= 5 then break end
+        QCG:OpenGuide(key); QCG:RefreshGuide()
+        local options = {}
+        for _, r in ipairs(QCG.guideRows) do if r.line and r.line.choice then options[#options + 1] = r end end
+        local pick = options[#options]
+        if pick then
+            assert(not pick.line.names, "a click on a choice would target instead")
+            QCG.GuideRowEnter({ entry = pick })
+            QCG.GuideRowClick({ entry = pick }, "LeftButton"); runTimers()
+            local there = not QCG:IsPicked(pick.line.choice)
+            if there then assert(QCG:Status(pick.line.choice) ~= "available" and log[#log]:find("you can't do"), "a click on a choice didn't pick it") end
+            for _, x in ipairs(QCG:GuideSteps()) do
+                there = there or x.qid == pick.line.choice
+                for _, other in ipairs(QCG:IsPicked(pick.line.choice) and QCG:RivalsOf(pick.line.choice) or {}) do assert(x.qid ~= other, "the other one is still in the guide") end
+            end
+            assert(there, "the picked quest isn't in the guide")
+            if QCG:IsPicked(pick.line.choice) then clicked = clicked + 1 end
+        end
+    end
+    assert(clicked == 5, "no choices in the window")
+    local held = 0
+    for qid in pairs(QCG.Quests) do
+        if QCG:HeldBy(qid) and not QCG:IsInLog(qid) then held = held + 1; assert(QCG:Status(qid) ~= "available", "a quest that closes another is open: " .. qid) end
+    end
+    assert(held > 0)
+    QCG.db.picks = nil
+    LOG = savedLog; QCG:Resync(); runTimers()
+    QCG:OpenGuide(zoneWas)
+end
 -- The arrow: in the window, gone inside the area of an objective, on its own only without the guide.
 local arrow = QuestCompletionGuideArrow
 local area = QCG:ObjectiveTargets(7)[1]
