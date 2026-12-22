@@ -27,6 +27,8 @@ function Obj:SetPoint(p, a, b, c, d)
     else self.points[p] = { self.parent, p, a or 0, b or 0 } end
 end
 function Obj:ClearAllPoints() self.points = {} end
+function Obj:SetParent(p) self.parent = p end
+function Obj:SetRotation(r) self.turn = r end
 function Obj:SetAllPoints() self.points = {}; self:SetPoint("TOPLEFT"); self:SetPoint("BOTTOMRIGHT") end
 function Obj:SetColorTexture(r, g, b, a) self.color = { r, g, b, a or 1 } end
 function Obj:SetBackdropColor(r, g, b, a) self.color = { r, g, b, a or 1 } end
@@ -35,6 +37,7 @@ function Obj:SetVertexColor(r, g, b) self.vertex = { r, g, b } end
 function Obj:SetTextColor(r, g, b) self.vertex = { r, g, b } end
 function Obj:SetTexture(t) self.tex = t end
 function Obj:SetTexCoord(...) self.coord = { ... } end
+function Obj:SetClipsChildren() self.clips = self end
 function Obj:SetAlpha(a) self.alpha = a end
 function Obj:SetJustifyH(j) self.justify = j end
 function Obj:SetThumbTexture(t) t.thumb = true end
@@ -55,6 +58,7 @@ function Obj:Wrapped()
     if line ~= "" then out[#out + 1] = line end
     return out
 end
+function Obj:GetStringWidth() return textWidth(strip(self:GetText()), SIZE[self.font] or 12) end
 function Obj:GetStringHeight() return #self:Wrapped() * (SIZE[self.font] or 12) end
 ]==]
 local dump = [==[
@@ -64,6 +68,7 @@ local FX = { L = 0, R = 1 }
 local rect
 local function anchor(p) return p:find("LEFT") and 0 or p:find("RIGHT") and 1 or 0.5, p:find("TOP") and 0 or p:find("BOTTOM") and 1 or 0.5 end
 function rect(o)
+    if o == UIParent then return -100, -200, 1000, 800 end -- the window's corner is at 100, 600 from the bottom left
     if o == QuestCompletionGuideGuide or not o.parent then return 0, 0, o.w or 0, o.h or 0 end
     local w, h = o.w, o.h
     if o.kind == "FontString" then
@@ -84,8 +89,8 @@ function rect(o)
     return x, y, w, h
 end
 local function rgba(c) return ("rgba(%d,%d,%d,%.3f)"):format(c[1] * 255, c[2] * 255, c[3] * 255, c[4] or 1) end
-local function under(o) while o do if o == QuestCompletionGuideGuide then return true end o = o.parent end end
-local function shown(o) while o do if o.shown == false then return false end if o == QuestCompletionGuideGuide then return true end o = o.parent end end
+local function under(o) while o do if o == QuestCompletionGuideGuide or o == QuestCompletionGuideButtons then return true end o = o.parent end end
+local function shown(o) while o do if o.shown == false then return false end if o == QuestCompletionGuideGuide or o == QuestCompletionGuideButtons then return true end o = o.parent end end
 local Z = { BACKGROUND = 1, BORDER = 2, ARTWORK = 3, OVERLAY = 4 }
 local html, F = {}, QuestCompletionGuideGuide
 local function esc(t) return (t:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub("|c%x%x(%x%x%x%x%x%x)", '<span style="color:#%1">'):gsub("|r", "</span>")) end
@@ -93,9 +98,21 @@ html[#html + 1] = ('<div style="position:absolute;left:0;top:0;width:%dpx;height
 for _, o in ipairs(made) do
     if o ~= F and under(o) and shown(o) and o.layer and o.layer ~= "HIGHLIGHT" and not o.thumb then
         local x, y, w, h = rect(o)
-        local clip = F.h - 12 -- the steps pane's lower edge
+        local inPane = false -- what scrolls is cut off at the pane's lower edge
+        do local p = o.parent while p do inPane = inPane or p.clips; p = p.parent end end
+        local clip = inPane and select(2, rect(inPane)) + inPane.h or F.h
         local z, a = Z[o.layer] or 3, o.alpha or 1
-        if o.kind == "Texture" and o.tex then
+        if o.parent.kind == "Button" and o.parent.border and not o.parent.framed then
+            local b = o.parent
+            b.framed = true
+            local bx, by, bw, bh = rect(b)
+            html[#html + 1] = ('<div style="position:absolute;z-index:2;left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;box-sizing:border-box;background:%s;border:1px solid %s"></div>'):format(bx, by, bw, bh, rgba(b.color), rgba(b.border))
+        end
+        if o.kind == "Texture" and type(o.tex) == "string" and o.tex:find("Arrow$") then
+            html[#html + 1] = ('<div style="position:absolute;z-index:3;left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;transform:rotate(%.3frad);background:%s;-webkit-mask:url(arrow.png) 0 0 / 100%% 100%% no-repeat"></div>'):format(x, y, w, h, -(o.turn or 0), rgba(o.vertex))
+        elseif o.kind == "Texture" and o.tex and not tostring(o.tex):find("GuideIcons") then -- an item's picture
+            html[#html + 1] = ('<div style="position:absolute;z-index:3;left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;background:linear-gradient(135deg,#7a5aa0,#3c2a55)"></div>'):format(x, y, w, h)
+        elseif o.kind == "Texture" and o.tex then
             if y + h <= clip + 8 then
             html[#html + 1] = ('<div style="position:absolute;z-index:%d;left:%.1fpx;top:%.1fpx;width:%.1fpx;height:%.1fpx;opacity:%.2f;background:%s;-webkit-mask:url(icons.png) %.1fpx %.1fpx / %.1fpx %.1fpx no-repeat"></div>'):format(
                 z, x, y, w, h, a, rgba(o.vertex or { 1, 1, 1 }), -o.coord[1] * 8 * w, -o.coord[3] * 4 * h, 8 * w, 4 * h) end

@@ -85,7 +85,8 @@ for flag, ids in pairs(HOLIDAY_EVENTS) do for _, id in ipairs(ids) do HOLIDAY_BY
 
 ---------------------------------------------------------------------- player state
 local completed = {}   -- questID -> true
-local inLog = {}       -- questID -> true
+local inLog = {}       -- questID -> true, but not for one that has failed
+local failed = {}      -- questID -> true for one still in the log that has failed: it has to be taken again
 local logNames = {}    -- quest title -> true, for variants of a quest under another ID
 local logComplete = {} -- questID -> true when its objectives are done
 local statusCache = {} -- questID -> status
@@ -157,15 +158,23 @@ local function readCompleted()
     end
 end
 
+-- Whether a quest in the log has failed, as the game has it.
+local function hasFailed(qid)
+    local L = C_QuestLog
+    return L and L.IsFailed and L.IsOnQuest and L.IsOnQuest(qid) and L.IsFailed(qid) and true or false
+end
+
 local function readLog()
     local before = {}
     for qid in pairs(inLog) do before[qid] = true end
-    wipe(inLog); wipe(logNames); wipe(logComplete)
+    wipe(inLog); wipe(failed); wipe(logNames); wipe(logComplete)
     -- The log's lines leave out quests under a collapsed zone header, so ask about each quest too.
     local isOn = C_QuestLog and C_QuestLog.IsOnQuest
     if isOn then
         for qid, q in pairs(Quests) do
-            if isOn(qid) then
+            if hasFailed(qid) then
+                failed[qid] = true
+            elseif isOn(qid) then
                 inLog[qid] = true
                 if q[F.name] then logNames[q[F.name]] = true end
             end
@@ -175,7 +184,7 @@ local function readLog()
     if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
         for i = 1, C_QuestLog.GetNumQuestLogEntries() or 0 do
             local info = C_QuestLog.GetInfo(i)
-            if info and not info.isHeader and info.questID and info.questID > 0 then
+            if info and not info.isHeader and info.questID and info.questID > 0 and not hasFailed(info.questID) then
                 inLog[info.questID] = true
                 if info.title then logNames[info.title] = true end
             end
@@ -183,7 +192,9 @@ local function readLog()
     elseif GetNumQuestLogEntries and GetQuestLogTitle then
         for i = 1, GetNumQuestLogEntries() do
             local title, _, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
-            if not isHeader and title then
+            if not isHeader and title and isComplete == -1 then
+                if questID and questID > 0 then failed[questID] = true end
+            elseif not isHeader and title then
                 logNames[title] = true
                 if questID and questID > 0 then
                     inLog[questID] = true
@@ -205,7 +216,11 @@ end
 function QCG:QuestChanged(qid)
     local L = C_QuestLog
     if not L then return false end
-    if L.IsOnQuest and (L.IsOnQuest(qid) and true or false) ~= (inLog[qid] == true) and not completed[qid] then return true end
+    if L.IsOnQuest and not completed[qid] then
+        local lost = hasFailed(qid)
+        if lost ~= (failed[qid] == true) then return true end
+        if not lost and (L.IsOnQuest(qid) and true or false) ~= (inLog[qid] == true) then return true end
+    end
     if L.IsQuestFlaggedCompleted and not completed[qid] and L.IsQuestFlaggedCompleted(qid) then
         completed[qid] = true
         return true
@@ -215,10 +230,11 @@ end
 
 function QCG:IsCompleted(qid) return completed[qid] == true end
 function QCG:IsInLog(qid) return inLog[qid] == true end
+function QCG:IsFailed(qid) return failed[qid] == true end
 -- Ready to hand in: asked of the game each time (C_QuestLog.IsComplete, IsQuestComplete), with
 -- the quest log's own flag as the fallback.
 function QCG:IsLogComplete(qid)
-    if completed[qid] then return false end
+    if completed[qid] or failed[qid] then return false end
     if C_QuestLog and C_QuestLog.IsComplete then
         local ok, r = pcall(C_QuestLog.IsComplete, qid)
         if ok and r then return true end
@@ -233,7 +249,13 @@ function QCG:IsLogComplete(qid)
     end
     return logComplete[qid] == true
 end
-function QCG:LogCount() local n = 0 for _ in pairs(inLog) do n = n + 1 end return n end
+-- How many places in the log are taken: a failed quest keeps its place until it is abandoned.
+function QCG:LogCount()
+    local n = 0
+    for _ in pairs(inLog) do n = n + 1 end
+    for _ in pairs(failed) do n = n + 1 end
+    return n
+end
 -- A quest of the same name is in the log: the same quest under another ID (a race or class variant).
 function QCG:NameInLog(qid) return logNames[self:Name(qid)] == true end
 
@@ -300,7 +322,7 @@ local function anyDoneOrActive(list)
     if not list then return nil end
     if type(list) == "number" then list = { list } end
     for _, id in ipairs(list) do
-        if completed[id] or inLog[id] then return id end
+        if completed[id] or inLog[id] or failed[id] then return id end
     end
 end
 
@@ -308,6 +330,7 @@ local function compute(qid)
     local q = Quests[qid]
     if not q then return "unknown" end
     if completed[qid] then return "done" end
+    if failed[qid] then return "available", "Failed: abandon it, then take it again" end
     if onQuest(qid) then return "active" end
     local flags = q[F.flags] or 0
     if band(flags, FLAG.UNAVAILABLE) ~= 0 then return "unavailable" end
@@ -590,7 +613,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         QCG:Invalidate()
     elseif event == "QUEST_TURNED_IN" then
         completed[arg1] = true
-        inLog[arg1] = nil
+        inLog[arg1], failed[arg1] = nil, nil
         QCG:LogChanged()
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" or event == "UNIT_QUEST_LOG_CHANGED"
         or event == "QUEST_WATCH_UPDATE" or event == "QUEST_REMOVED" or event == "QUEST_DATA_LOAD_RESULT" then
@@ -637,6 +660,7 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
             seen.QUEST_TURNED_IN or 0, seen.QUEST_REMOVED or 0, seen.QUEST_LOG_UPDATE or 0))
         local step = QCG.CurrentStep and QCG:CurrentStep()
         if step then print("   current step: " .. step.kind .. " " .. QCG:Name(step.qid) .. " (" .. step.qid .. "), " .. QCG:Status(step.qid)) end
+        if QCG.planWhy then print("   route last changed: " .. QCG.planWhy) end
         for what, err in pairs(errors) do print("   |cffff5555error " .. what .. ":|r " .. err) end
     elseif msg == "sync" then
         QCG:Resync()

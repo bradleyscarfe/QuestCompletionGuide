@@ -1,5 +1,5 @@
---[[ Our own waypoint and arrow. The waypoint is a marker on the world map; the arrow is a small
-movable frame that turns toward the waypoint and shows how far it is. The guide points both at its
+--[[ Our own waypoint and arrow. The waypoint is a marker on the world map; the arrow, in the top of
+the guide window, turns toward the waypoint and shows how far it is. The guide points both at its
 next step; a click on a quest in the list or on a map pin points them there instead. ]]--
 local ADDON, QCG = ...
 
@@ -51,25 +51,58 @@ function QCG:Yards(c1, n1, w1, c2, n2, w2)
 end
 
 ---------------------------------------------------------------------- the arrow
+-- It sits in the top of the guide window. Only a waypoint you set yourself while the guide is
+-- closed has it float on its own, with what it points at under it.
 local arrow
+local home -- the guide window, once it is made
+local inArea = false -- inside the area of the guide's step
+
+local function docked() return home and home:IsShown() end
+
+local function placeArrow()
+    arrow:ClearAllPoints()
+    arrow.dist:ClearAllPoints()
+    if docked() then
+        arrow:SetParent(home)
+        arrow:SetFrameLevel(home:GetFrameLevel() + 5)
+        arrow:SetSize(36, 36)
+        arrow:SetPoint("TOPRIGHT", home, "TOPRIGHT", -62, -5)
+        arrow.dist:SetPoint("RIGHT", arrow, "LEFT", -5, 0)
+    else
+        arrow:SetParent(UIParent)
+        arrow:SetSize(64, 64)
+        local pos = QCG.db.arrowPos
+        if pos then
+            arrow:SetPoint(pos[1], UIParent, pos[1], pos[2], pos[3])
+        else
+            arrow:SetPoint("TOP", UIParent, "TOP", 0, -140)
+        end
+        arrow.dist:SetPoint("TOP", arrow.sub, "BOTTOM", 0, -2)
+    end
+    arrow.title:SetShown(not docked())
+    arrow.sub:SetShown(not docked())
+end
+
+-- The guide window calls this when it is made, opened and closed.
+function QCG:DockArrow(window)
+    home = window
+    if arrow then
+        placeArrow()
+        self:UpdateArrow()
+    end
+end
 
 local function createArrow()
     arrow = CreateFrame("Button", "QuestCompletionGuideArrow", UIParent)
-    arrow:SetSize(64, 64)
-    local pos = QCG.db.arrowPos
-    if pos then
-        arrow:SetPoint(pos[1], UIParent, pos[1], pos[2], pos[3])
-    else
-        arrow:SetPoint("TOP", UIParent, "TOP", 0, -140)
-    end
     arrow:SetMovable(true)
     arrow:EnableMouse(true)
     arrow:RegisterForDrag("LeftButton")
     arrow:RegisterForClicks("RightButtonUp")
     arrow:SetClampedToScreen(true)
-    arrow:SetScript("OnDragStart", arrow.StartMoving)
+    arrow:SetScript("OnDragStart", function(self) if not docked() then self:StartMoving() end end)
     arrow:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
+        if docked() then return end
         local point, _, _, x, y = self:GetPoint()
         QCG.db.arrowPos = { point, x, y }
     end)
@@ -79,10 +112,13 @@ local function createArrow()
         QCG:UpdateGuideTarget()
     end)
     arrow:SetScript("OnEnter", function(self)
+        if not target then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Quest Completion Guide arrow")
-        GameTooltip:AddLine("Drag to move. Right-click to drop a waypoint you set and go back to the guide.", 1, 1, 1, true)
-        GameTooltip:AddLine("/qcg arrow turns it on or off.", 0.6, 0.6, 0.6)
+        GameTooltip:AddLine(target.title, 1, 1, 1, true)
+        if target.sub ~= "" then GameTooltip:AddLine(target.sub, 1, 0.82, 0, true) end
+        if target.source ~= "guide" then
+            GameTooltip:AddLine("Your own waypoint. Right-click to drop it.", 0.6, 0.6, 0.6, true)
+        end
         GameTooltip:Show()
     end)
     arrow:SetScript("OnLeave", GameTooltip_Hide)
@@ -95,16 +131,25 @@ local function createArrow()
     arrow.sub = arrow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     arrow.sub:SetPoint("TOP", arrow.title, "BOTTOM", 0, -2)
     arrow.dist = arrow:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    arrow.dist:SetPoint("TOP", arrow.sub, "BOTTOM", 0, -2)
+    placeArrow()
 
-    local elapsed = 0
-    arrow:SetScript("OnUpdate", function(self, dt)
-        elapsed = elapsed + dt
+    local elapsed, looked = 0, 0
+    arrow:SetScript("OnUpdate", function(_, dt)
+        elapsed, looked = elapsed + dt, looked + dt
         if elapsed < 0.05 then return end
         elapsed = 0
+        if looked > 0.3 then
+            looked = 0
+            QCG:LookForArea()
+        end
         QCG:UpdateArrow()
     end)
     arrow:Hide()
+end
+
+-- Whether you are where the guide's step is done (Guide.lua knows where its mobs are).
+function QCG:LookForArea()
+    inArea = target and target.source == "guide" and target.area and self:InStepArea(target.area, inArea) or false
 end
 
 -- Colour from green (straight ahead) through yellow to red (behind).
@@ -119,14 +164,21 @@ function QCG:UpdateArrow()
     local tc, tn, tw = self:WorldPos(target.map, target.x, target.y)
     local pc, pn, pw = self:PlayerWorldPos()
     local yards = self:Yards(pc, pn, pw, tc, tn, tw)
+    local there = inArea or yards and yards <= ARRIVED_YARDS
+    -- In the guide it is gone once you're there, and where the game gives no position to point from.
+    local on = not (docked() and (there or not pc))
+    arrow.icon:SetShown(on)
+    arrow.dist:SetShown(on)
+    arrow:EnableMouse(on)
+    if not on then return end
     local icon = arrow.icon
     if not yards then
         icon:SetRotation(0)
         icon:SetVertexColor(0.5, 0.5, 0.5)
-        arrow.dist:SetText(tc and pc and "On another continent" or "No position here")
+        arrow.dist:SetText(tc and pc and (docked() and "Far away" or "On another continent") or "No position here")
         return
     end
-    if yards <= ARRIVED_YARDS then
+    if there then
         icon:SetRotation(0)
         icon:SetVertexColor(0.3, 0.6, 1)
         arrow.dist:SetText("|cff66bbffYou're there|r")
@@ -143,14 +195,16 @@ end
 
 ---------------------------------------------------------------------- the target
 -- Points the arrow and the map marker at a place. source "guide" targets follow the guide;
--- any other target stays until the guide's next step changes or it is cleared.
-function QCG:SetTarget(map, x, y, title, sub, source)
+-- any other target stays until the guide's next step changes or it is cleared. `area`: what is done
+-- there (an objective of the guide), when it is spread over an area.
+function QCG:SetTarget(map, x, y, title, sub, source, area)
     if not (map and x and y) then return false end
-    target = { map = map, x = x, y = y, title = title or "", sub = sub or "", source = source }
+    target = { map = map, x = x, y = y, title = title or "", sub = sub or "", source = source, area = area }
     if not arrow then createArrow() end
     arrow.title:SetText(target.title)
     arrow.sub:SetText(target.sub)
     if self.db.arrow then arrow:Show() end
+    self:LookForArea()
     self:UpdateArrow()
     self:RefreshTargetPin()
     return true
@@ -163,20 +217,6 @@ function QCG:ClearTarget()
 end
 
 function QCG:GetTarget() return target end
-
--- The arrow with nowhere to point: grey, with the step's text.
-function QCG:ShowIdleArrow(title, sub)
-    if target or not self.db.arrow then return end
-    if not arrow then createArrow() end
-    arrow.title:SetText(title)
-    arrow.sub:SetText(sub)
-    arrow.dist:SetText("No map location")
-    arrow.icon:SetRotation(0)
-    arrow.icon:SetVertexColor(0.5, 0.5, 0.5)
-    arrow:Show()
-end
-
-function QCG:HideArrow() if arrow then arrow:Hide() end end
 
 -- The list and the map pins used to set the game's own waypoint; they now set ours.
 function QCG:SetWaypoint(map, x, y, title, sub)

@@ -18,9 +18,14 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   available and missed quests are listed.
 - Pick a zone or dungeon in the quest list, then press Guide: the guide plans every
   quest you have left there, after the prerequisites and breadcrumbs that start
-  elsewhere, and shows the step you're on. Finish it and the rest is planned again
-  from where you stand.
-  A step has a line and an icon for every action: talk,
+  elsewhere, and shows the step you're on with the ones after it below.
+- A step is one thing: talking to whoever is there, or objectives. Objectives whose
+  mobs are along the way are listed under the step as "On the way"; what isn't
+  finished by the time the route leaves those mobs becomes a step of its own.
+- The steps you're shown stay as they are unless something you did opens, closes or
+  drops a quest, or a new route is at least a tenth and 300 yards shorter.
+- A failed quest comes back as a step: abandon it, take it again, do it again.
+- A step has a line and an icon for every action: talk,
   accept, turn in, travel, buy, destroy. Objectives start with a summary of who to
   kill and what to loot, then a line each with the game's own count, like the
   quest tracker. Finished actions get a tick. Hover a line for the quest; click it for a waypoint.
@@ -29,15 +34,18 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   the route already passes, each objective at whichever mob camp costs least, then
   single steps moved to cheaper places, keeping within the size of the quest log.
   Re-plan works it out again at any time.
-- Steps within 100 yards of each other are one stop: pick up, hand in and do
-  everything there at once. A step goes once
-  everything in it is done.
+- Pick-ups and hand-ins within 100 yards of each other are one step, and so are
+  objectives at the same camp. A step goes once everything in it is done.
 - Clean up: quest items still in your bags that no quest needs any more are listed
   to destroy. Click one to destroy it, a stack for each click. Only true quest items, never gear or trade goods.
-- An arrow (our own) points to the guide's next step, with its distance, and the
-  world map marks the spot. Drag the arrow to move it; right-click drops your own waypoint and returns to
-  the next step. `/qcg arrow` turns it on or off. Clicking a quest or a map pin
-  points the arrow there instead.
+- An arrow in the top of the guide points to the current step, with its distance, and the
+  world map marks the spot. It goes away once you are in the step's area. Clicking a quest,
+  a map pin or a line of the guide points it there instead; right-click the arrow to go back
+  to the guide's step. With the guide closed, your own waypoint has the arrow float on its
+  own: drag it anywhere. `/qcg arrow` turns it on or off.
+- Buttons along the bottom of the guide use the step's quest items (and items that start a
+  quest) and target its NPCs and mobs. In combat they work but can't change, so the bar and
+  the window's size catch up when the fight is over.
 - Travel is a step too: where a flight, boat, zeppelin or the tram beats walking,
   the guide adds it, from the flight point nearest you to the one nearest the next
   stop, using only flight paths you have discovered. The arrow points at the flight

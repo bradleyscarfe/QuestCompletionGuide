@@ -21,5 +21,6 @@ List.lua
 Nav.lua
 Travel.lua
 Map.lua
+Buttons.lua
 Guide.lua
 QuestCompletionGuide.xml

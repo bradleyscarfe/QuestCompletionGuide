@@ -15,6 +15,7 @@ font = ImageFont.truetype(FONT, 100)
 with open(tmp + "/widths.lua", "w") as f:
     f.write("return {" + ",".join("[%s]=%.3f" % ('"\\%d"' % c, font.getlength(chr(c)) / 100) for c in range(32, 127)) + "}")
 Image.open("Media/GuideIcons.tga").save(tmp + "/icons.png")
+Image.open("Media/Arrow.tga").save(tmp + "/arrow.png")
 shutil.copy(FONT, tmp + "/font")
 subprocess.run(["lua5.1", "tools/test/preview.lua", tmp + "/widths.lua", key, tmp + "/page.html"] + sys.argv[3:4], check=True)
 js = """const { chromium } = require('playwright');

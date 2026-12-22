@@ -12,12 +12,19 @@ Obj.__index = function(t, k)
     if v ~= nil then return v end
     return noop
 end
+combat = false
+function InCombatLockdown() return combat end
 local function newObj(kind) return setmetatable({ kind = kind, shown = true, scripts = {}, events = {} }, Obj) end
 function Obj:SetScript(name, fn) self.scripts[name] = fn end
 function Obj:GetScript(name) return self.scripts[name] end
 function Obj:RegisterEvent(e) self.events[e] = true; frames_by_event[e] = frames_by_event[e] or {}; table.insert(frames_by_event[e], self) end
-function Obj:Show() self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
-function Obj:Hide() self.shown = false end
+function Obj:Show() if self.secure and InCombatLockdown() then error("a secure button shown in a fight", 2) end self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
+function Obj:Hide()
+    if self.secure and InCombatLockdown() then error("a secure button hidden in a fight", 2) end
+    local was = self.shown
+    self.shown = false
+    if was and self.scripts.OnHide then self.scripts.OnHide(self) end
+end
 function Obj:IsShown() return self.shown end
 function Obj:SetShown(on) if on then self:Show() else self.shown = false end end
 function Obj:SetSize(w, h) self.w, self.h = w, h end
@@ -27,6 +34,14 @@ function Obj:GetWidth() return self.w or 0 end
 function Obj:GetHeight() return self.h or 0 end
 function Obj:GetLeft() return 100 end
 function Obj:GetTop() return 600 end
+function Obj:GetBottom() return 600 - (self.h or 0) end
+function Obj:GetFrameLevel() return 1 end
+function Obj:GetStringWidth() return #self:GetText() * 6 end
+-- Secure buttons, and what can't be done to them in a fight.
+local function locked(self) if self.secure and InCombatLockdown() then error("a secure button changed in a fight", 3) end end
+function Obj:SetAttribute(k, v) locked(self); self.attributes = self.attributes or {}; self.attributes[k] = v end
+function Obj:SetPoint() locked(self) end
+function Obj:ClearAllPoints() locked(self) end
 function Obj:GetStringHeight() return self:GetText() == "" and 0 or 12 end
 function Obj:SetText(t) rawset(self, "_text", t) end
 function Obj:GetText() return rawget(self, "_text") or "" end
@@ -42,6 +57,8 @@ FRAMES = {}
 function CreateFrame(kind, name, parent, template)
     local f = newObj(kind)
     f.shown = kind ~= "Frame" or name == nil
+    f.parent = parent
+    f.secure = template and template:find("Secure") and true
     if name then _G[name] = f end
     FRAMES[#FRAMES + 1] = f
     return f
@@ -65,7 +82,6 @@ local tickers = {}
 C_Timer = { After = function(_, fn) table.insert(timers, fn) end, NewTicker = function(_, fn) table.insert(tickers, fn) end }
 local function runTimers() while #timers > 0 do table.remove(timers, 1)() end end
 function GameTooltip_Hide() end
-function InCombatLockdown() return false end
 function print(...) table.insert(log, table.concat({ ... }, " ")) end
 
 -- A level 20 Human Warrior in Elwynn Forest who has done a few early quests.
@@ -79,7 +95,7 @@ DONE = { 783, 7, 15, 21, 18, 33, 3903, 6 }
 -- GetQuestLogLeaderBoard, GetItemInfo and GetItemCount are not there, and calling one is an error.
 -- Quests under a collapsed header are not listed (COLLAPSED), but IsOnQuest still knows them.
 LOG = { 5545 }
-READY, FLAGGED, OBJECTIVES, COLLAPSED = {}, {}, {}, false
+READY, FLAGGED, FAILED, OBJECTIVES, COLLAPSED = {}, {}, {}, {}, false
 local function on(q) for _, id in ipairs(LOG) do if id == q then return true end end return false end
 C_QuestLog = {
     GetAllCompletedQuestIDs = function() return DONE end,
@@ -91,6 +107,7 @@ C_QuestLog = {
     GetLogIndexForQuestID = function(q) if COLLAPSED then return nil end for i, id in ipairs(LOG) do if id == q then return i + 1 end end end,
     IsOnQuest = on,
     IsComplete = function(q) return READY[q] or false end,
+    IsFailed = function(q) return FAILED[q] or false end,
     IsQuestFlaggedCompleted = function(q) return FLAGGED[q] or false end,
     GetQuestObjectives = function(q) return OBJECTIVES[q] or { { text = "Something: 0/1", numFulfilled = 0, numRequired = 1, finished = false } } end,
     GetMaxNumQuestsCanAccept = function() return 40 end,
@@ -164,10 +181,10 @@ local dataKB = collectgarbage("count") - before
 
 -- A stop's lines as the guide window shows them, checked: each has an icon we drew and its text.
 local GUIDE_ICONS = {}
-for name in ("talk accept turnin kill loot use explore destroy"):gmatch("%a+") do GUIDE_ICONS[name] = true end
-function stopText(stop)
+for name in ("talk accept turnin kill loot use explore destroy cross"):gmatch("%a+") do GUIDE_ICONS[name] = true end
+function stopText(stop, current)
     local out = {}
-    for _, l in ipairs(ns.StopLines(ns, stop)) do
+    for _, l in ipairs(ns.StopLines(ns, stop, current)) do
         if l.heading then
             out[#out + 1] = "  " .. l.heading
         elseif l.summary then
@@ -175,6 +192,8 @@ function stopText(stop)
             out[#out + 1] = "  " .. l.text
         else
             assert(GUIDE_ICONS[l.icon] and l.text and l.text ~= "" and l.x, "a line without an icon, text or step")
+            local have, need = l.text:match("^(%d+)/(%d+)")
+            assert(not (l.done and have) or have == need, "a finished line without its whole count: " .. l.text)
             out[#out + 1] = (l.done and "[x] " or "[ ] ") .. l.icon .. ": " .. l.text .. (l.count and "  " .. l.count or "") .. (l.note and "  -- " .. l.note or "")
         end
     end
@@ -237,17 +256,22 @@ if pins[1] then
     pins[1]:OnMouseClickAction("LeftButton")
 end
 
--- The guide for a few zones: the window shows one step, whatever the plan holds.
+-- The guide for a few zones: the step you're on is marked, and every action planned is on show once.
 for _, key in ipairs({ "m1436", "m1429", "m1433", "z717" }) do
     QCG.db.guideZone = key
     QCG:ToggleGuide()
     io.write("--- guide ", key, ": ", #QCG:GuideSteps(), " actions planned ---\n")
-    local now = 0
+    local now, on = 0, {}
     for _, r in ipairs(QCG.guideRows) do
+        local x = r.line and not r.line.giver and r.line.x
+        if x and x.kind then on[x.kind .. x.qid .. (x.target and x.target.label or "")] = true end
         if r.last and r.section.current then now = now + 1 end
         if r.line then io.write("  ", r.line.heading or r.line.text, "\n") end
     end
-    assert(now == (QCG:CurrentStop() and 1 or 0), "the window shows more than the step you're on")
+    assert(now == (QCG:CurrentStop() and 1 or 0), "the window doesn't mark one step as the current one")
+    for _, x in ipairs(QCG:GuideSteps()) do
+        assert(on[x.kind .. x.qid .. (x.target and x.target.label or "")], "a planned action isn't in the window")
+    end
     QCG:ToggleGuide()
 end
 
@@ -255,7 +279,7 @@ OBJECTIVES[5545] = { { text = "4/8 Bundle of Wood", numFulfilled = 4, numRequire
     { text = "1/1 Thing", numFulfilled = 1, numRequired = 1, finished = true } }
 QCG.db.guideZone = "m1429"
 QCG:ToggleGuide()
-io.write("--- current stop ---\n", stopText(QCG:CurrentStop()), "\n")
+io.write("--- current stop ---\n", stopText(QCG:CurrentStop(), true), "\n")
 QCG:ToggleGuide()
 QCG:UpdateGuideTarget()
 local t = QCG:GetTarget()
@@ -297,12 +321,18 @@ io.write("overlap near: ", tostring(QCG:ObjectiveOverlaps(t, { map = 1429, x = 4
 
 -- Counts come from the game.
 table.insert(LOG, 7)
-DONE[4] = 0
+DONE[2], DONE[4], READY[7] = 0, 0, nil
 OBJECTIVES[7] = { { text = "2/10 Kobold Vermin slain", numFulfilled = 2, numRequired = 10, finished = false } }
-fire("QUEST_LOG_UPDATE"); runTimers()
-local shown = stopText({ steps = { { kind = "do", qid = 7, target = QCG:ObjectiveTargets(7)[1], spot = {} } } })
+QCG:Resync(); fire("QUEST_LOG_UPDATE"); runTimers()
+local shown = stopText({ steps = { { kind = "do", qid = 7, target = QCG:ObjectiveTargets(7)[1], spot = {} } } }, true)
 io.write(shown, "\n")
-assert(shown:find("2/10 Kobold Vermin slain", 1, true), "objective count not shown as the game's")
+assert(shown:find("[ ] kill: 2/10 Kobold Vermin slain", 1, true), "objective count not shown as the game's")
+READY[7] = true -- ready to hand in, with a count that never moved
+shown = stopText({ steps = { { kind = "do", qid = 7, target = QCG:ObjectiveTargets(7)[1], spot = {} } } }, true)
+assert(shown:find("[x] kill: 10/10 Kobold Vermin slain", 1, true), "a finished objective without its whole count")
+DONE[2], READY[7] = 7, nil
+table.remove(LOG)
+QCG:Resync(); runTimers()
 
 -- Turning in a quest updates statuses.
 local before6 = QCG:Status(5545)
@@ -503,8 +533,10 @@ for qid in pairs(QCG.Quests) do
     steps[#steps + 1] = { kind = "turnin", qid = qid, spot = { label = (select(5, QCG:EnderOf(qid))) } }
     LOG = qid % 2 == 0 and { qid } or {}
     QCG:Resync()
-    local _, n = stopText({ steps = steps }):gsub("\n", "")
-    lineCount = lineCount + n + 1
+    for _, current in ipairs({ true, false }) do
+        local _, n = stopText({ steps = steps }, current):gsub("\n", "")
+        lineCount = lineCount + n + 1
+    end
 end
 io.write("lines drawn for every quest: ", lineCount, "\n")
 
@@ -533,8 +565,7 @@ for _, e in ipairs(QCG:LeftoverItems()) do
     for _, qid in ipairs(users[e.destroy]) do local s = QCG:Status(qid); assert(s == "done" or s == "other" or s == "missed" or s == "unavailable") end
 end
 -- Clicking a clean-up line destroys one stack of that item and nothing else, and only when it may.
-local slots, cursor, combat = {}, nil, false
-InCombatLockdown = function() return combat end
+local slots, cursor = {}, nil
 GetCursorInfo = function() if cursor then return "item", slots[cursor].itemID end end
 ClearCursor = function() cursor = nil end
 DeleteCursorItem = function() if not REFUSE then slots[cursor] = nil; cursor = nil end end
@@ -561,10 +592,15 @@ assert(slots[2] and slots[4] and slots[5] and slots[7])
 -- Through the window: click the line.
 QCG.db.guideZone = "m1429"
 QuestCompletionGuideGuide:Show(); QCG:RefreshGuide()
-local clicked
-for _, f in ipairs(FRAMES) do
-    local line = f.shown and f.entry and f.entry.line
-    if line and line.destroy == usedUp then f.scripts.OnEnter(f); f.scripts.OnClick(f); clicked = true; break end
+local clicked, wheel
+for _, f in ipairs(FRAMES) do wheel = wheel or f.parent == QuestCompletionGuideGuide and f.scripts.OnMouseWheel end
+for turn = 0, 20 do -- it can be below what fits in the window
+    if turn > 0 then wheel(nil, -1) end
+    for _, f in ipairs(FRAMES) do
+        local line = f.shown and f.entry and f.entry.line
+        if line and line.destroy == usedUp then f.scripts.OnEnter(f); f.scripts.OnClick(f); clicked = true; break end
+    end
+    if clicked then break end
 end
 assert(clicked, "no clean-up line in the window")
 assert(not slots[4] and slots[2] and slots[5] and slots[7], "one click must destroy exactly one stack")
@@ -596,6 +632,85 @@ QuestCompletionGuideGuide:Hide()
 io.write("clean-up click: ", log[#log], "\n")
 io.write("clean-up: ", #left, " items once everything is done, ", shared, " shared by several quests\n")
 BAGS, DONE = {}, {}
+
+-- The bar of buttons, and the arrow in the top of the window.
+local function onBar(want)
+    for _, b in ipairs(QCG.ButtonFrames) do
+        if b.shown and b.entry and (b.entry.item == want or b.entry.names and b.entry.names[1] == want) then return b end
+    end
+end
+LOG, READY, FLAGGED, FAILED = { 7 }, {}, {}, {}
+QCG:Resync(); runTimers()
+local withItem -- a quest with an item to use
+for qid in pairs(QCG.Quests) do
+    local items = QCG:Get(qid, "qitems")
+    local target = QCG:ObjectiveTargets(qid)[1]
+    if items and target and target.verb == "kill" and (not withItem or qid < withItem) then withItem = qid end
+end
+local used = QCG:Get(withItem, "qitems")[1]
+C_Item.GetItemSpell = function(id) if id == used then return "Spell", 1 end end
+C_Item.GetItemIconByID = function(id) return id end
+LOG[2], BAGS[used] = withItem, 1
+QCG:Resync(); runTimers()
+local kill = { kind = "do", qid = withItem, target = QCG:ObjectiveTargets(withItem)[1] }
+kill.spot = kill.target.spots[1] or {}
+local bar = QCG:StopButtons({ steps = { kill } })
+assert(#bar == 2 and bar[1].item == used and bar[2].names[1] == kill.target.name and bar[2].foe, "not the item and the mob on the bar")
+BAGS[used] = nil
+assert(#QCG:StopButtons({ steps = { kill } }) == 1, "an item you don't have on the bar")
+assert(#QCG:StopButtons({ steps = { kill } }, { { how = "Fly", from = { npc = "Dungar Longdrink" }, to = {} } }) == 2)
+for id, item in pairs(QCG.Items) do -- an item that starts a quest
+    local qid
+    for q in pairs(QCG.Quests) do if (QCG:Get(q, "st_item") or {})[1] == id and QCG:Status(q) == "available" then qid = q; break end end
+    if qid then
+        BAGS[id] = 1
+        local list = QCG:StopButtons({ steps = { { kind = "accept", qid = qid, spot = {}, starter = { item = id, spots = {}, ents = {} } } } })
+        assert(#list == 1 and list[1].item == id, "the item that starts a quest isn't on the bar")
+        BAGS[id] = nil
+        break
+    end
+end
+-- In a fight the bar keeps what it has; after it, it catches up.
+QCG.db.guideZone = "m1429"
+QCG:GuidePlan("m1429", true)
+local step = QCG:CurrentStep()
+here = { step.spot.map, step.spot.x, step.spot.y } -- there already: no trip to show
+QuestCompletionGuideGuide:Show(); runTimers()
+local shown = 0
+for _, b in ipairs(QCG.ButtonFrames) do if b.shown then shown = shown + 1 end end
+assert(shown > 0, "no buttons for the first step")
+combat = true
+fire("PLAYER_REGEN_DISABLED")
+for _ = 1, 6 do
+    local x = QCG:CurrentStep()
+    if x.kind == "accept" then LOG[#LOG + 1] = x.qid elseif x.kind == "do" then READY[x.qid] = true
+    else for i, q in ipairs(LOG) do if q == x.qid then table.remove(LOG, i) break end end FLAGGED[x.qid] = true end
+    fire("QUEST_LOG_UPDATE"); runTimers()
+end
+QuestCompletionGuideGuide:Hide(); QuestCompletionGuideGuide:Show()
+QuestCompletionGuideGuide:Hide()
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+for _, b in ipairs(QCG.ButtonFrames) do assert(not b.shown, "a button left behind by the closed guide") end
+QuestCompletionGuideGuide:Show(); runTimers()
+local want = QCG:StopButtons(QCG:CurrentStop(), (QCG:TravelNow()))
+for _, e in ipairs(want) do assert(onBar(e.item or e.names[1]), "the bar didn't catch up after the fight") end
+-- The arrow: in the window, gone inside the area of an objective, on its own only without the guide.
+local arrow = QuestCompletionGuideArrow
+local area = QCG:ObjectiveTargets(7)[1]
+local spotNow = area.spots[1]
+local function look() QCG:LookForArea(); QCG:UpdateArrow(); return arrow.icon.shown end
+here = { spotNow.map, spotNow.x + 30, spotNow.y }
+QCG:SetTarget(spotNow.map, spotNow.x, spotNow.y, "Kill", "", "guide", area)
+assert(look() and not arrow.title.shown, "no arrow in the guide on the way to the area")
+here = { spotNow.map, spotNow.x, spotNow.y }
+assert(not look(), "the arrow is still there inside the area")
+QuestCompletionGuideGuide:Hide()
+QCG:SetWaypoint(1429, 50, 50, "Mine", "")
+assert(look() and arrow.title.shown, "no arrow for your own waypoint with the guide closed")
+QCG:ClearTarget()
+BAGS, LOG, READY, FLAGGED = {}, {}, {}, {}
+QCG:Resync(); runTimers()
 C_QuestLog.GetQuestObjectives = realObjectives
 io.write(("items taken as collected wrongly: %d of %d quests %s\n"):format(#wrong, tried, wrong[1] or ""))
 assert(#wrong == 0)
