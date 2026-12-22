@@ -872,11 +872,11 @@ local function doText(x, most, paint)
     return how .. " " .. item .. (same and "" or " from " .. who), how == "Get" and "talk" or "loot"
 end
 
--- Where a step is: zone, coordinates.
-local function whereText(s)
-    if not (s and s.map) then return "", "" end
+-- The zone a step is in, when it isn't the guide's own.
+local function awayZone(s)
+    if not (s and s.map) or "m" .. s.map == QCG.db.guideZone then return end
     local info = C_Map.GetMapInfo(s.map)
-    return info and info.name or "", string.format("%.0f, %.0f", s.x, s.y)
+    return info and info.name
 end
 
 -- A step in a few words, for the arrow: who or what to go to.
@@ -1331,7 +1331,7 @@ end
 
 -- One line for each action at a stop, in order: { icon, text, count, done, note, x }. What several
 -- quests at one giver need comes under one "Talk to" line, ticked once all of it is done.
--- `current`: the stop you're on, which also says which quest a line is for.
+-- `current`: the stop you're on, which also says why a quest from elsewhere is there.
 function QCG:StopLines(stop, current)
     local lines, giver = {}, nil
     -- Returns what to say when the data doesn't know who it is.
@@ -1376,10 +1376,7 @@ function QCG:StopLines(stop, current)
                 note = early and "Its objectives aren't done yet" or why, warn = early })
         else
             giver = nil
-            objectiveLines(x, function(line)
-                line.note = current and ("For " .. self:Name(x.qid)) or nil
-                add(line)
-            end)
+            objectiveLines(x, add)
         end
     end
     return lines
@@ -1410,22 +1407,21 @@ local function sections()
         if not e.travel then legs = nil end
         if e.prep then
             local s = out[#out]
-            if not (s and s.prep) then s = section({ no = 0, title = "Prep: buy before you start", prep = true, lines = {} }) end
+            if not (s and s.prep) then s = section({ title = "Prep: buy before you start", prep = true, lines = {} }) end
             s.lines[#s.lines + 1] = { icon = "buy", text = "Buy " .. painted("item", QCG:ItemName(e.prep)), prep = e,
                 count = countText(QCG:ItemCount(e.prep), e.count),
                 note = e.vendor and "Sold by " .. QCG:NpcName(e.vendor) or nil }
         elseif e.travel then
             if not legs then
                 no, legs = no + 1, {}
-                section({ no = no, legs = legs, current = no == 1 })
+                section({ legs = legs, current = no == 1 })
             end
             legs[#legs + 1] = e.travel
         elseif e.steps then
             no, stopNo = no + 1, stopNo + 1
-            local place, coords = whereText(e.spot)
-            local away = e.spot and e.spot.map and "m" .. e.spot.map ~= QCG.db.guideZone and place ~= ""
-            section({ no = no, title = away and place or nil, coords = coords, outside = away,
-                tag = e.steps[1].finishElsewhere and "ends elsewhere" or nil, current = no == 1, stop = e, detail = stopNo == 1 })
+            local away = awayZone(e.spot)
+            section({ title = away, outside = away ~= nil, tag = e.steps[1].finishElsewhere and "ends elsewhere" or nil,
+                current = no == 1, stop = e, detail = stopNo == 1 })
         elseif e.destroy then
             local s = out[#out]
             if not (s and s.clean) then s = section({ title = "Clean up: click an item to destroy it", clean = true, lines = {} }) end
@@ -1473,7 +1469,7 @@ local function setIcon(tex, name)
     tex:SetVertexColor(unpack(TINT[name] or BONE))
 end
 
-local HEAD_HEIGHT, END_HEIGHT, CARD_GAP, LINE_MIN = 22, 10, 6, 20
+local HEAD_HEIGHT, PAD_HEIGHT, END_HEIGHT, CARD_GAP, LINE_MIN = 22, 5, 11, 6, 20
 local TEXT_X, RIGHT = 32, 46 -- where a line's text starts, and the room kept for its count or tick
 local INDENT = 14 -- for what is done at the giver on the "Talk to" line above
 local rows, cards, drawn = {}, {}, {} -- frames in use, and the flat list they show
@@ -1496,7 +1492,7 @@ local function lineHeight(line)
 end
 
 local function rowHeight(r)
-    return r.line and lineHeight(r.line) or r.head and HEAD_HEIGHT or END_HEIGHT
+    return r.line and lineHeight(r.line) or r.head and HEAD_HEIGHT or r.pad and PAD_HEIGHT or END_HEIGHT
 end
 
 local rowEnter, rowClick
@@ -1534,10 +1530,8 @@ local function makeRow()
 end
 
 local function fillHead(row, s)
-    local title = s.no and "Step " .. s.no .. (s.title and "  " or "") or ""
-    row.small:SetText((s.current and LIGHT or MUTED) .. title .. "|r"
-        .. (s.title and (s.outside and AMBER or s.current and LIGHT or MUTED) .. s.title .. "|r" or ""))
-    row.tag:SetText((s.tag and AMBER .. s.tag .. "|r   " or "") .. MUTED .. (s.coords or "") .. "|r")
+    row.small:SetText((s.outside and AMBER or s.current and LIGHT or MUTED) .. (s.title or "") .. "|r")
+    row.tag:SetText(s.tag and AMBER .. s.tag .. "|r" or "")
 end
 
 local function fillLine(row, line, s)
@@ -1632,7 +1626,9 @@ function QCG:RefreshGuide()
     wipe(drawn)
     local list = sections()
     for _, s in ipairs(list) do
-        drawn[#drawn + 1] = { head = true, section = s }
+        -- A heading only where it says something: another zone, a trip, prep or clean-up.
+        local titled = s.title or s.tag
+        drawn[#drawn + 1] = { head = titled and true, pad = not titled, section = s }
         for _, line in ipairs(s.lines) do drawn[#drawn + 1] = { line = line, section = s } end
         drawn[#drawn + 1] = { last = true, section = s }
     end
