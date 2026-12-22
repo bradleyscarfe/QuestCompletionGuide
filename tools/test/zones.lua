@@ -68,6 +68,8 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
       local stop=QCG:CurrentStop() if not stop then break end
       local x for _,y in ipairs(stop.steps) do if not y.optional and not QCG:StepDone(y) then x=y break end end
       if not x then error("stop with nothing to do") end
+      for _,y in ipairs(stop.steps) do if not y.optional and y~=stop.steps[1] and not QCG.SameAction(stop.steps[1],y) then
+        error("two things in one step: "..stop.steps[1].kind.." "..QCG:Name(stop.steps[1].qid).." and "..y.kind.." "..QCG:Name(y.qid)) end end
       -- What was on the way is done before the route goes to another map without its mobs.
       if last and last~=stop and stop.spot.map and stop.spot.map~=last.spot.map then
         for _,y in ipairs(last.steps) do

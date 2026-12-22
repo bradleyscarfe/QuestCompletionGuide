@@ -1148,6 +1148,15 @@ local function howTo(t, at, most)
         icon = how == "Get" and "talk" or "loot" }
 end
 
+-- How a step's objective is done, worked out once for each place: it looks at every spawn of every source.
+local function howFor(x, target)
+    if not (x.how and x.how.spot == x.spot) then
+        x.how = howTo(target, x.spot, 3)
+        x.how.spot = x.spot
+    end
+    return x.how
+end
+
 -- "A, B and C", or "A, B and others".
 local function listNames(names, kind, paint, word, more)
     local out = {}
@@ -1217,6 +1226,30 @@ end
 -- A stop is one or the other. A quest that starts from a dropped item is farmed, so it isn't talking.
 local function isTalk(x) return x.kind == "turnin" or x.kind == "accept" and not x.starter end
 
+-- Whether two steps are done at the same time, and so are one step in the guide: a talk with one person
+-- (or a use of one object), whatever quests it is for; and objectives to kill, loot or gather, which count
+-- side by side. Anything else to do (use this, go there) is a step by itself.
+local function gathers(x)
+    local t = x.target or x.starter
+    if not t or t.verb == "use" then return false end
+    if t.verb == "kill" then return true end
+    local how = howFor(x, t).how
+    return how == "Kill" or how == "Collect"
+end
+local function sameAction(a, b)
+    if isTalk(a) ~= isTalk(b) then return false end
+    if isTalk(a) then
+        local who = a.spot and a.spot.label
+        return who ~= nil and who ~= "?" and who == (b.spot and b.spot.label)
+    end
+    if gathers(a) or gathers(b) then return gathers(a) and gathers(b) end
+    local ta, tb = a.target or a.starter, b.target or b.starter
+    if not (ta and tb) then return false end
+    local ha, hb = howFor(a, ta), howFor(b, tb)
+    return ha.how ~= nil and ha.how == hb.how and #ha.names > 0 and table.concat(ha.names, "|") == table.concat(hb.names, "|")
+end
+QCG.SameAction = sameAction -- for tools/test
+
 -- Whether a target's mobs or objects are on the way from one place to another, or there.
 local function onTheWay(target, from, to)
     local _, away = nearestOf(target, to)
@@ -1246,17 +1279,26 @@ local function staysNear(target, sp)
     return away and away <= LEFT_BEHIND or false
 end
 
--- The next stop, from the steps left in order: { steps, spot }.
--- Quests to take or hand in near the first step come first, as one stop: hand-ins within NEARBY yards,
--- pick-ups within PICKUP_AREA (unless a breadcrumb into them is still open), those of quests this guide
--- doesn't cover, and what opens up by doing them. With none, it is the objectives at the first step's camp.
--- Objectives whose mobs are on the way there are added as optional: the stop is done without them, and
--- they stay in the plan, so what's unfinished is a stop of its own before the route leaves it behind.
-local function nextStop(steps)
+-- The next stop, from the steps left in order: { steps, spot, hub, after }.
+-- Quests to take or hand in near the first step come first: hand-ins within NEARBY yards, pick-ups within
+-- PICKUP_AREA (unless a breadcrumb into them is still open), those of quests this guide doesn't cover, and
+-- what opens up by doing them. The stop is the first person of those; `after` holds the steps with the
+-- others, the nearest next. `last`: the stop just done; the others at its place (`hub`) come first.
+-- With nobody there, it is the objectives to kill, loot or gather for at the first step's camp, or the
+-- one other thing to do there. Objectives of that kind whose mobs are on the way there are added as
+-- optional: the stop is done without them, and they stay in the plan, so what's unfinished is a stop of
+-- its own before the route leaves it behind.
+local nextStop
+function nextStop(steps, last)
+    local hub = last and last.hub
     local first = steps[1]
     if not first then return end
-    local stop = { steps = {} }
+    local stop = { steps = {}, after = {}, took = {} }
     local taken, turned, has = {}, {}, {}
+    -- What was taken at this place can be handed in here, though the data knows of nothing to do for it.
+    for qid in pairs(hub and last.took or {}) do
+        if QCG:IsInLog(qid) then has["accept" .. qid], stop.took[qid] = true, true end
+    end
     local function take(x, at)
         local copy = {} -- what is worked out for the plan later doesn't change the stop you're on
         for k, v in pairs(x) do copy[k] = v end
@@ -1266,12 +1308,12 @@ local function nextStop(steps)
         if x.kind == "turnin" then turned[x.qid] = true end
         return copy
     end
-    if not (first.spot and first.spot.cont) then -- no known place: a stop of its own
+    if not hub and not (first.spot and first.spot.cont) then -- no known place: a stop of its own
         take(first)
         stop.spot = first.spot or {}
         return stop
     end
-    local anchor = first.spot
+    local anchor = hub or first.spot
     local function near(sp, yards) return sp and sp.cont and (distance(anchor, sp) or FAR) <= yards end
 
     -- Whether a quest can be taken or handed in once what the stop already holds is done.
@@ -1281,7 +1323,13 @@ local function nextStop(steps)
                 if not turned[b] and QCG:CanStillDo(b) then return false end
             end
             if QCG:IsLogComplete(x.qid) then return true end
-            if not has["accept" .. x.qid] then return false end
+            if not has["accept" .. x.qid] then
+                -- In the log, and not something the game wants more for: it only has to be brought there.
+                if not QCG:IsInLog(x.qid) or QCG:IsFailed(x.qid) then return false end
+                local live, loaded = QCG:LiveObjectives(x.qid)
+                for _, o in ipairs(live) do if not o[2] then return false end end
+                if not loaded then return false end
+            end
             for _, y in ipairs(steps) do
                 if y.qid == x.qid and y.kind == "do" then return false end
             end
@@ -1307,30 +1355,73 @@ local function nextStop(steps)
         return not (any and #any > 0)
     end
     -- With the others at the same giver, if nothing it waits for comes later in the stop.
+    local function waitsFor(x, y)
+        if y.qid == x.qid then return x.kind == "turnin" end
+        if x.kind == "accept" then
+            for _, list in ipairs({ QCG:Get(x.qid, "pre_all") or {}, QCG:Get(x.qid, "pre_any") or {}, QCG:DoBefore(x.qid) }) do
+                for _, p in ipairs(list) do if p == y.qid then return true end end
+            end
+            for _, field in ipairs({ "parent", "after", "off_by" }) do if QCG:Get(x.qid, field) == y.qid then return true end end
+        else
+            for _, p in ipairs(QCG:FinishBefore(x.qid)) do if p == y.qid then return true end end
+        end
+        return false
+    end
     local function placeFor(x)
         local at
         for i, y in ipairs(stop.steps) do
             if y.spot.label == x.spot.label then at = i + 1 end
-            local waits = y.qid == x.qid
-            if x.kind == "accept" then
-                for _, list in ipairs({ QCG:Get(x.qid, "pre_all") or {}, QCG:Get(x.qid, "pre_any") or {}, QCG:DoBefore(x.qid) }) do
-                    for _, p in ipairs(list) do waits = waits or p == y.qid end
-                end
-                for _, field in ipairs({ "parent", "after", "off_by" }) do waits = waits or QCG:Get(x.qid, field) == y.qid end
-            else
-                for _, p in ipairs(QCG:FinishBefore(x.qid)) do waits = waits or p == y.qid end
-            end
-            if waits and at and at <= i then at = nil end
+            if at and at <= i and waitsFor(x, y) then at = nil end
         end
         return at
     end
+    -- Splits the stop into what is done with each person, the nearest next: { { step, ... }, ... }.
+    local function byPerson(at)
+        local runs, out = {}, {}
+        for _, x in ipairs(stop.steps) do
+            local run = runs[#runs]
+            if run and sameAction(run[1], x) then run[#run + 1] = x else runs[#runs + 1] = { x } end
+        end
+        while #runs > 0 do
+            local best, bestD
+            for i, run in ipairs(runs) do
+                local free = true
+                for j = 1, i - 1 do -- what it waits for was put before it
+                    for _, x in ipairs(run) do
+                        for _, y in ipairs(runs[j]) do free = free and not waitsFor(x, y) end
+                    end
+                end
+                local d = free and (distance(at, run[1].spot) or FAR)
+                if d and (not best or d < bestD) then best, bestD = i, d end
+            end
+            local run = table.remove(runs, best)
+            local before = out[#out]
+            if before and sameAction(before[1], run[1]) then
+                for _, x in ipairs(run) do before[#before + 1] = x end
+            else
+                out[#out + 1] = run
+            end
+            at = run[1].spot
+        end
+        return out
+    end
 
-    if isTalk(first) then take(first) end
+    -- Whether a place is beside the anchor, where you just were, or someone the stop already has.
+    local function besideOne(sp)
+        if near(sp, NEARBY) then return true end
+        if not (sp and sp.cont) then return false end
+        if hub and (distance(last.spot, sp) or FAR) <= NEARBY then return true end
+        for _, y in ipairs(stop.steps) do
+            if y.kind == "accept" and (distance(y.spot, sp) or FAR) <= NEARBY then return true end
+        end
+        return false
+    end
+    if isTalk(first) and not hub then take(first) end
     local again = true
     while again do
         again = false
         for _, x in ipairs(steps) do
-            if not taken[x] and isTalk(x) and near(x.spot, x.kind == "accept" and PICKUP_AREA or NEARBY) and opens(x) then
+            if not taken[x] and isTalk(x) and (x.kind == "accept" and near(x.spot, PICKUP_AREA) or x.kind == "turnin" and besideOne(x.spot)) and opens(x) then
                 take(x, placeFor(x))
                 again = true
             end
@@ -1373,10 +1464,18 @@ local function nextStop(steps)
         end
     end
 
-    if #stop.steps == 0 then
+    if #stop.steps > 0 then
+        stop.hub = anchor
+        for i, run in ipairs(byPerson(hub and last.spot or stop.steps[1].spot)) do
+            if i == 1 then stop.steps = run else for _, x in ipairs(run) do table.insert(stop.after, x) end end
+        end
+        for _, x in ipairs(stop.steps) do if x.kind == "accept" then stop.took[x.qid] = true end end
+    elseif hub then
+        return nextStop(steps) -- nobody left here: on to the next place
+    else
         take(first)
         for _, x in ipairs(steps) do
-            if not taken[x] and not isTalk(x) and doableNow(x) then
+            if not taken[x] and not isTalk(x) and doableNow(x) and sameAction(first, x) then
                 -- An objective counts as here when any of its camps is.
                 local target = x.target or x.starter
                 local sp, away = target and nearestOf(target, anchor)
@@ -1389,18 +1488,18 @@ local function nextStop(steps)
     end
     stop.spot = stop.steps[1].spot
 
-    local from = hereOn(stop.spot.map)
+    local start = hereOn(stop.spot.map)
     for _, x in ipairs(steps) do
         local target = x.target or x.starter
-        if not taken[x] and not isTalk(x) and target and doableNow(x)
-            and onTheWay(target, from, stop.spot) then
+        if not taken[x] and not isTalk(x) and target and doableNow(x) and gathers(x)
+            and onTheWay(target, start, stop.spot) then
             if staysNear(target, stop.spot) then take(x).optional = true end
         end
     end
     return stop
 end
 
--- The steps after the current stop as stops: those of a kind (talking or not) near each other are one.
+-- The steps after the current stop as stops: those near each other that are one action (sameAction) are one.
 -- A step also joins the stop before the last, unless it waits for something in between.
 local function groupSteps(steps)
     local groups = {}
@@ -1410,7 +1509,7 @@ local function groupSteps(steps)
         for back = 0, 1 do
             local g = groups[#groups - back]
             if not g or home then break end
-            if g.talk == talk and sp and sp.cont and g.spot.cont
+            if g.talk == talk and sp and sp.cont and g.spot.cont and sameAction(g.steps[1], x)
                 and (distance(g.spot, sp) or FAR) <= (talk and NEARBY or NEARBY_DO) then
                 home = g
             else
@@ -1631,7 +1730,8 @@ function QCG:CurrentStop()
     local before = stop and stop.zone == key and stop.owed or planCache.owed or {}
     planCache.owed = nil
     holdToRoute(before, {}, hereSpot())
-    stop = key and nextStop(self:GuideSteps()) or nil
+    -- The others at the place you're at come before anything else.
+    stop = key and nextStop(self:GuideSteps(), stop and stop.zone == key and stop.hub and stop or nil) or nil
     if stop then
         stop.zone, stop.owed = key, {}
         local own = {}
@@ -1803,15 +1903,6 @@ local function trackerText(text)
     if not have then return text end
     local rest = text:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", "")
     return have .. "/" .. need .. " " .. rest
-end
-
--- How a step's objective is done, worked out once for each place: it looks at every spawn of every source.
-local function howFor(x, target)
-    if not (x.how and x.how.spot == x.spot) then
-        x.how = howTo(target, x.spot, 3)
-        x.how.spot = x.spot
-    end
-    return x.how
 end
 
 -- The tracker lines for an objective step: one, or one for each of the quest's objectives when the
@@ -2057,6 +2148,9 @@ local function sections(steps, stop)
     local onIt, rest = {}, {}
     for _, x in ipairs(stop and stop.steps or {}) do
         if not x.optional then onIt[stepKey(x)] = true end -- what's on the way still has its own step
+    end
+    for _, x in ipairs(stop and stop.after or {}) do -- the others at this place come next
+        if not QCG:StepDone(x) then rest[#rest + 1] = x; onIt[stepKey(x)] = true end
     end
     for _, x in ipairs(steps) do
         if not onIt[stepKey(x)] then rest[#rest + 1] = x end

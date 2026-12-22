@@ -29,6 +29,8 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   errand) isn't a step until that one is done, and until then the list says what to do first.
   The same goes for timing: a quest only given while another is in your log, or only until
   another is handed in, gets its place before that one is handed in.
+- A step is one thing: one person to talk to, one object to use, one place to go. Only objectives you kill,
+  loot or gather for at the same time share a step.
 - Elite, group and dungeon quests have a button in the current step to skip them. That leaves the quest,
   and those that need it, out of the guide; put it back at the bottom of the guide, or just take it in the
   game. An elite the data doesn't know is remembered once you target it. "Elite and group quests" in
