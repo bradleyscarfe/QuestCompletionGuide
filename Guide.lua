@@ -1396,18 +1396,6 @@ local function rideLines(legs, flying)
     return lines
 end
 
--- Marks the one action to do now: the one the arrow points at, or else the first not done.
-local function markNext(section)
-    local step, first = QCG:CurrentStep(), nil
-    for _, line in ipairs(section.lines) do
-        if not line.done and not line.heading and not line.giver then
-            first = first or line
-            if section.stop and line.x == step then first = line; break end
-        end
-    end
-    if first then first.next = true end
-end
-
 -- A long shopping list is cut short until you open it, so it doesn't push the current step away.
 local PREP_LINES = 4
 local prepOpen = false
@@ -1462,7 +1450,6 @@ local function sections()
         elseif s.stop then
             s.lines = QCG:StopLines(s.stop, s.detail)
         end
-        if s.current then markNext(s) end
     end
     return out
 end
@@ -1522,10 +1509,6 @@ local function makeRow()
     row.hover = row:CreateTexture(nil, "HIGHLIGHT")
     row.hover:SetAllPoints()
     row.hover:SetColorTexture(1, 1, 1, 0.05)
-    row.next = row:CreateTexture(nil, "BORDER") -- behind the one action to do next
-    row.next:SetPoint("TOPLEFT", 2, 0)
-    row.next:SetPoint("BOTTOMRIGHT")
-    row.next:SetColorTexture(1, 0.62, 0.2, 0.22)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(16, 16)
     row.icon:SetPoint("TOPLEFT", 10, -2)
@@ -1627,7 +1610,6 @@ local function draw()
             row.text:SetPoint("TOPLEFT", TEXT_X + inset, -3)
             row.text:SetWidth(PANE - TEXT_X - RIGHT - inset)
             row.note:SetWidth(PANE - TEXT_X - RIGHT - inset)
-            row.next:SetShown(action and r.line.next or false)
             row.icon:SetShown(action and r.line.icon and true or false)
             row.tick:SetShown(action and r.line.done or false)
             row:EnableMouse(action or false)
@@ -1764,7 +1746,7 @@ local function createFrame()
 
     -- Top: the zone, how much of it is done, and the buttons. The zone is picked in the quest list.
     header = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    header:SetTextColor(0.95, 0.92, 0.86) -- gold is kept for quests and what to do next
+    header:SetTextColor(0.95, 0.92, 0.86) -- gold is kept for quests
     header:SetPoint("TOPLEFT", EDGE + 2, -10)
     header:SetWidth(WIDTH - 90)
     header:SetJustifyH("LEFT")

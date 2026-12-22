@@ -21,7 +21,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   the prerequisites and breadcrumbs that start elsewhere (shown in orange).
   Each step is its own section, with a line and an icon for every action: talk,
   accept, turn in, kill, collect, use, explore, travel, buy, destroy. The step
-  you're on is highlighted, and so is the one action the arrow points at. Actions
+  you're on is highlighted. Actions
   get a tick, or a count while they're under way. Hover a line for the quest;
   click it for a waypoint.
 - The guide's steps are pick up, each objective, and turn in. The route is planned
