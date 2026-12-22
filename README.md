@@ -30,9 +30,10 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   errand) isn't a step until that one is done, and until then the list says what to do first.
   The same goes for timing: a quest only given while another is in your log, or only until
   another is handed in, gets its place before that one is handed in.
-- Elite, group and dungeon quests have a button in the current step to skip them. That leaves the quest,
-  and those that need it, out of the guide; put it back at the bottom of the guide, or just take it in the
-  game. An elite the data doesn't know is remembered once you target it. "Elite and group quests" in
+- The skip button at the top skips the step you're on. That leaves its quests, and those that need them,
+  out of the guide; put them back at the bottom of the guide, or just take them in the game. Skipping a
+  trip only drops the trip. When an elite or group quest shares a step with others it has a skip button of
+  its own. An elite the data doesn't know is remembered once you target it. "Elite and group quests" in
   Filters leaves them all out at once.
 - Where quests close each other (the same quest from several people, or two ways to go on),
   the step says "Choose one" with who gives each. Click one to have the route use it, or

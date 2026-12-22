@@ -878,7 +878,7 @@ do
     local function inPlan(qid) for _, x in ipairs(QCG:GuideSteps()) do if x.qid == qid then return true end end return false end
     LOG, READY, FLAGGED, DONE, BAGS = {}, {}, {}, {}, {}
     QCG:Resync(); runTimers()
-    local tried, keys = 0, {}
+    local tried, trips, keys = 0, 0, {}
     for key in pairs(QCG:GetGroups()) do if key:find("^m") then keys[#keys + 1] = key end end
     table.sort(keys)
     for _, key in ipairs(keys) do
@@ -894,12 +894,24 @@ do
                 assert(#lines("skip") == 0 or lines("skip")[1].skip ~= x.qid)
                 TAGGED[x.qid] = 1; fire("QUEST_ACCEPTED", x.qid); runTimers(); QCG:RefreshGuide()
             end
-            local button
+            -- With other quests in the step it has a button of its own; else the one in the header does it.
+            local alone, button = true, nil
+            for _, y in ipairs(stop.steps) do alone = alone and (y.optional or y.qid == x.qid) end
             for _, l in ipairs(lines("skip")) do if l.skip == x.qid then button = l end end
-            assert(button, "no skip button for " .. x.qid)
-            local pressed
-            for _, f in ipairs(FRAMES) do if f.skip == x.qid and f.shown and f.parent.shown then f.scripts.OnClick(f); pressed = true; break end end
-            assert(pressed, "the skip button isn't on show: " .. x.qid)
+            assert((button == nil) == alone, "wrong skip button for " .. x.qid)
+            if alone then
+                -- The way there is a step of its own: skipped first, the step itself stays.
+                if #QCG:TravelNow() > 0 then
+                    trips = trips + 1
+                    QCG.guideSkipButton.scripts.OnClick(QCG.guideSkipButton)
+                    assert(#QCG:TravelNow() == 0 and QCG:CurrentStop() == stop and not QCG:IsSkipped(x.qid), "the trip isn't skipped")
+                end
+                QCG.guideSkipButton.scripts.OnClick(QCG.guideSkipButton)
+            else
+                local pressed
+                for _, f in ipairs(FRAMES) do if f.skip == x.qid and f.shown and f.parent.shown then f.scripts.OnClick(f); pressed = true; break end end
+                assert(pressed, "the skip button isn't on show: " .. x.qid)
+            end
             assert(QCG:IsSkipped(x.qid) and not inPlan(x.qid), "skipped, but still in the guide: " .. x.qid)
             click(lines("open")[#lines("open")])
             assert(#lines("unskip") == 1 and lines("unskip")[1].unskip == x.qid, "can't be put back: " .. x.qid)
@@ -910,7 +922,20 @@ do
             QCG:GuidePlan(key, true)
         end
     end
-    assert(tried == 6)
+    assert(tried == 6 and trips > 0)
+    -- A hand-in can be skipped too, though its quest is ready; one that gets ready after it was skipped is back.
+    for _, ready in ipairs({ true, false }) do
+        local stop = QCG:CurrentStop()
+        local qid = stop.steps[1].qid
+        LOG, READY = { qid }, { [qid] = ready }
+        fire("QUEST_LOG_UPDATE"); runTimers()
+        QCG.SkipInGuide(qid)
+        READY[qid] = true
+        fire("QUEST_LOG_UPDATE"); runTimers()
+        assert(QCG:IsSkipped(qid) == ready, "skipping a hand-in: " .. qid)
+        QCG:UnskipQuest(qid); LOG, READY = {}, {}
+        fire("QUEST_LOG_UPDATE"); runTimers(); QCG:GuidePlan(QCG.db.guideZone, true)
+    end
     TAGGED = {}
     -- The filter leaves them all out, but not dungeon quests; an elite you target is remembered.
     local n, mob = 0, nil

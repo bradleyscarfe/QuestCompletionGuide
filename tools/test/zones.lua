@@ -170,6 +170,15 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
           skippedAll=(skippedAll or 0)+1 goto_next=true break
         end end
       end
+      -- And any step at all with the button in the header.
+      if not goto_next and played%23==9 and not os.getenv("MODE") then
+        local gone={} for _,y in ipairs(stop.steps) do if not y.optional and not QCG:StepDone(y) then gone[y.qid]=true end end
+        if #QCG:TravelNow()>0 then QCG:SkipStep() if QCG:CurrentStop()~=stop or #QCG:TravelNow()>0 then error("the trip isn't skipped") end end
+        QCG:SkipStep() local now=QCG:CurrentStop()
+        for q in pairs(gone) do if planned(nil,q) then error("skipped step, still in the guide: "..q) end
+          for _,y in ipairs(now and now.steps or {}) do if y.qid==q then error("skipped step, still in the step: "..q) end end end
+        stepsSkipped=(stepsSkipped or 0)+1 goto_next=true
+      end
       if goto_next then goto_next=nil played=played+1 else
       -- Now and then a quest fails: the guide must have it taken again, and say to abandon it first.
       local fails=x.kind=="do" and not lostOnce[x.qid] and played%5==0 and not os.getenv("MODE")
@@ -208,4 +217,4 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
   if not ok then io.write("FAIL ",key," ",tostring(err),"\n") end
 end end
 for why,n in pairs(whys) do io.write("WHY ",why," = ",n,"\n") end
-io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("NOT OFFERED ",refused or 0,"\n") io.write("SKIPPED ",skippedAll or 0,", waiting on a skipped one ",waiting or 0,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)
+io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("NOT OFFERED ",refused or 0,"\n") io.write("STEPS SKIPPED ",stepsSkipped or 0,"\n") io.write("SKIPPED ",skippedAll or 0,", waiting on a skipped one ",waiting or 0,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)

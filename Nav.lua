@@ -66,7 +66,7 @@ local function placeArrow()
         arrow:SetParent(home)
         arrow:SetFrameLevel(home:GetFrameLevel() + 5)
         arrow:SetSize(36, 36)
-        arrow:SetPoint("TOPRIGHT", home, "TOPRIGHT", -62, -5)
+        arrow:SetPoint("TOPRIGHT", home, "TOPRIGHT", -86, -5)
         arrow.dist:SetPoint("RIGHT", arrow, "LEFT", -5, 0)
     else
         arrow:SetParent(UIParent)

@@ -1200,7 +1200,7 @@ local function stepText(x)
 end
 
 ---------------------------------------------------------------------- window
-local frame, pane, slider, header, sub, bar
+local frame, pane, slider, header, sub, bar, skipButton
 local offset = 0 -- rows scrolled past
 
 local function remaining(group)
@@ -1454,7 +1454,7 @@ function nextStop(steps, last)
     end
     -- Quests in your log, done, handed in here.
     for qid in pairs(QCG.Quests) do
-        if not inPlan[qid] and QCG:IsInLog(qid) and QCG:IsLogComplete(qid) and opens({ kind = "turnin", qid = qid }) then
+        if not inPlan[qid] and QCG:IsInLog(qid) and QCG:IsLogComplete(qid) and not QCG:IsSkipped(qid) and opens({ kind = "turnin", qid = qid }) then
             local map, x, y, _, name = QCG:EnderOf(qid)
             local sp = spot(map, x, y, name)
             if near(sp, NEARBY) then
@@ -1756,9 +1756,16 @@ function QCG:CurrentStep()
     return nil, stop
 end
 
+-- A trip you skipped stays away while its step is the current one, and until you're in the zone it goes to.
+local tripSkipped
 -- The rides to take from here to the current step (Travel.lua). Second value: on a flight now.
 function QCG:TravelNow()
-    local step = self:CurrentStep()
+    local step, stop = self:CurrentStep()
+    if tripSkipped then
+        if stop and (stop == tripSkipped.stop or stop.spot.map == tripSkipped.map
+            and C_Map.GetBestMapForUnit("player") ~= tripSkipped.map) then return {} end
+        tripSkipped = nil
+    end
     if not self.RouteFromHere then return {} end -- a new file: missing until the game is restarted
     return self:RouteFromHere(step and step.spot)
 end
@@ -1965,9 +1972,14 @@ local function giverName(qid)
 end
 
 -- A button to skip each quest of the step that is one for a group, under that quest's lines. Not in the
--- guide of a dungeon or raid, where they all are.
+-- guide of a dungeon or raid, where they all are, and not when it is all the step is for: then the button
+-- in the header does that.
 local function skipLines(stop, lines)
-    local seen = {}
+    local seen, only = {}, nil
+    for _, x in ipairs(stop.steps) do
+        if not x.optional and not QCG:StepDone(x) then only = (only == nil or only == x.qid) and x.qid end
+    end
+    if only then seen[only] = true end
     for _, x in ipairs(stop.steps) do
         local kind = not seen[x.qid] and x.kind ~= "turnin" and not QCG:StepDone(x) and QCG:GroupKind(x.qid)
         if kind and (kind == "elite" or kind == "group" or (QCG.db.guideZone or ""):sub(1, 1) == "m") then
@@ -2181,7 +2193,7 @@ end
 -- Cells of Media/GuideIcons.tga (tools/media/make_guide_icons.py draws it), and each icon's colour.
 local ICONS = {}
 for i, name in ipairs({ "talk", "accept", "turnin", "kill", "loot", "use", "explore", "fly",
-    "boat", "zeppelin", "tram", "goto", "buy", "destroy", "tick", "cross", "replan" }) do
+    "boat", "zeppelin", "tram", "goto", "buy", "destroy", "tick", "cross", "replan", "skip" }) do
     local col, row = (i - 1) % 8, math.floor((i - 1) / 8)
     ICONS[name] = { col / 8, (col + 1) / 8, row / 4, (row + 1) / 4 }
 end
@@ -2273,19 +2285,51 @@ local function planAgain()
     QCG:UpdateGuideTarget()
 end
 
-local function skip(qid)
-    local before, gone = {}, 0
+-- Leaves quests out of the guide, with those that need them.
+local function skip(...)
+    local before, gone, names = {}, 0, {}
     for _, x in ipairs(QCG:GuideSteps()) do before[x.qid] = true end
-    QCG:SkipQuest(qid, QCG.db.guideZone)
+    for i, qid in ipairs({ ... }) do
+        QCG:SkipQuest(qid, QCG.db.guideZone)
+        names[i] = QCG:Name(qid)
+    end
     planAgain()
     for _, x in ipairs(QCG:GuideSteps()) do before[x.qid] = nil end
-    before[qid] = nil
+    for _, qid in ipairs({ ... }) do before[qid] = nil end
     for _ in pairs(before) do gone = gone + 1 end
-    print("|cffffd100QuestCompletionGuide|r skipped " .. QCG:Name(qid)
-        .. (gone > 0 and ", and " .. gone .. (gone == 1 and " quest that needs" or " quests that need") .. " it" or "")
-        .. ". Put it back at the bottom of the guide.")
+    local it = #names == 1 and "it" or "them"
+    print("|cffffd100QuestCompletionGuide|r skipped " .. table.concat(names, ", ")
+        .. (gone > 0 and ", and " .. gone .. (gone == 1 and " quest that needs " or " quests that need ") .. it or "")
+        .. ". Put " .. it .. " back at the bottom of the guide.")
 end
 QCG.SkipInGuide = skip -- for tools/test
+
+-- The quests the current step is for: what is on the way isn't, and of a choice it is all of them.
+local function stepQuests(stop)
+    local out, seen = {}, {}
+    local function add(qid) if not seen[qid] then seen[qid] = true; out[#out + 1] = qid end end
+    for _, x in ipairs(stop and stop.steps or {}) do
+        if not x.optional and not QCG:StepDone(x) then
+            add(x.qid)
+            for _, qid in ipairs(x.kind == "accept" and QCG:ChoicesOf(x.qid) or {}) do add(qid) end
+        end
+    end
+    return out
+end
+
+-- Skips the step you're on. A trip gives way to the step it goes to: you get there your own way.
+function QCG:SkipStep()
+    local stop = self:CurrentStop()
+    if not stop then return end
+    if #self:TravelNow() > 0 then
+        tripSkipped = { stop = stop, map = stop.spot.map }
+        GameTooltip:Hide()
+        self:RefreshGuide()
+        self:UpdateGuideTarget()
+        return
+    end
+    skip(unpack(stepQuests(stop)))
+end
 
 -- The skip button on a row of its own, made when first needed.
 function showSkip(row, line)
@@ -2442,6 +2486,7 @@ function QCG:RefreshGuide()
     local stop = self:CurrentStop() -- first: finishing one plans the rest again
     local steps = self:GuideSteps()
     drawHeader(#steps)
+    skipButton:SetShown(stop ~= nil)
     wipe(drawn)
     for _, s in ipairs(sections(steps, stop)) do
         -- A heading only where it says something: another zone, a trip, prep or clean-up.
@@ -2634,7 +2679,7 @@ local function createFrame()
     header = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     header:SetTextColor(0.95, 0.92, 0.86) -- gold is kept for quests
     header:SetPoint("TOPLEFT", EDGE + 2, -10)
-    header:SetWidth(WIDTH - 178) -- the arrow and its distance are beside it (Nav.lua)
+    header:SetWidth(WIDTH - 202) -- the arrow and its distance are beside it (Nav.lua)
     header:SetJustifyH("LEFT")
     header:SetWordWrap(false)
     sub = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -2663,6 +2708,18 @@ local function createFrame()
         QCG:RefreshGuide()
         QCG:UpdateGuideTarget()
     end):SetPoint("TOPRIGHT", -EDGE - 26, -10)
+
+    skipButton = iconButton("skip", 15, function(tt)
+        tt:AddLine("Skip this step")
+        if #QCG:TravelNow() > 0 then
+            tt:AddLine("Get there your own way.", 1, 1, 1, true)
+            return
+        end
+        for _, qid in ipairs(stepQuests(QCG:CurrentStop())) do tt:AddLine(QCG:Name(qid), 1, 1, 1, true) end
+        tt:AddLine("Leaves this out of the guide, with the quests that need it. You can put it back at the bottom of the guide.", 0.7, 0.7, 0.7, true)
+    end, function() QCG:SkipStep() end)
+    skipButton:SetPoint("TOPRIGHT", -EDGE - 51, -11)
+    QCG.guideSkipButton = skipButton -- for tools/test
 
     -- The steps, a section each.
     pane = CreateFrame("Frame", nil, frame)

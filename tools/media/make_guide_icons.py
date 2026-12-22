@@ -155,9 +155,14 @@ def replan(p):
     p.poly([(48, 2), (48, 38), (74, 20)])
 
 
+def skip(p):
+    p.poly([(18, 14), (18, 86), (70, 50)])
+    p.box(70, 14, 83, 86, 3)
+
+
 ICONS = [talk, accept, turnin, kill, loot, use, explore, fly,
          boat, zeppelin, tram, goto, buy, destroy, tick, cross,
-         replan]
+         replan, skip]
 
 sheet = Image.new("L", (CELL * COLS, CELL * ROWS), 0)
 for i, draw in enumerate(ICONS):

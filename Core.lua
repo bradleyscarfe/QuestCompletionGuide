@@ -369,21 +369,25 @@ local function readTarget()
 end
 
 -- Quests you skipped in the guide, for each character: { [quest] = the guide it was skipped in }. One you
--- take in the game after all, or have ready to hand in, isn't skipped any more.
+-- take in the game after all, or get ready to hand in, isn't skipped any more; one that was ready when
+-- you skipped it (marked with a "+") stays skipped.
 local function skips()
     local who = UnitGUID and UnitGUID("player") or "?"
     QCG.db.skipped = QCG.db.skipped or {}
     QCG.db.skipped[who] = QCG.db.skipped[who] or {}
     return QCG.db.skipped[who]
 end
-function QCG:SkipQuest(qid, guide) skips()[qid] = guide end
+function QCG:SkipQuest(qid, guide) skips()[qid] = guide .. (self:IsLogComplete(qid) and "+" or "") end
 function QCG:UnskipQuest(qid) skips()[qid] = nil end
-function QCG:IsSkipped(qid) return skips()[qid] ~= nil and not self:IsLogComplete(qid) end
+function QCG:IsSkipped(qid)
+    local guide = skips()[qid]
+    return guide ~= nil and (guide:sub(-1) == "+" or not self:IsLogComplete(qid))
+end
 function QCG:SkippedIn(guide)
     local out = {}
     for qid, key in pairs(skips()) do
         local st = self:Status(qid)
-        if key == guide and st ~= "done" and st ~= "missed" and self:IsSkipped(qid) then out[#out + 1] = qid end
+        if key:gsub("%+$", "") == guide and st ~= "done" and st ~= "missed" and self:IsSkipped(qid) then out[#out + 1] = qid end
     end
     table.sort(out)
     return out
