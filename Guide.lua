@@ -797,12 +797,48 @@ local KIND_TEXT = { accept = "Pick up", ["do"] = "Do", turnin = "Turn in" }
 local KIND_COLOR = { accept = "|cffffd100", ["do"] = "|cffffffff", turnin = "|cff66ff66" }
 
 -- What to do for a step: text, where, and the spot.
+-- What to do for an objective at the place the step picked: the mobs that are really there, nearest
+-- first. "Kill" for mobs and "from" for friendly NPCs, so a drop doesn't read as a hand-out.
+local SOURCES_HERE = 250 -- yards
+local function doText(x, most)
+    local t = x.target
+    if not (t.item and t.ents and #t.ents > 0) then return t.label end
+    local here = {}
+    for n, e in ipairs(t.ents) do
+        local best
+        for _, sp in ipairs(allSpawns(e[1] == "n" and "npc" or "obj", e[2])) do
+            local d = x.spot and x.spot.cont and distance(x.spot, sp)
+            if d and (not best or d < best) then best = d end
+        end
+        here[#here + 1] = { kind = e[1], id = e[2], d = best or FAR, n = n }
+    end
+    table.sort(here, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.n < b.n end)
+    local side = UnitFactionGroup("player") == "Horde" and "H" or "A"
+    local function verb(e)
+        if e.kind == "o" then return "Collect" end
+        local react = QCG.Npcs[e.id] and QCG.Npcs[e.id][4]
+        return react and react:find(side, 1, true) and "Get" or "Kill"
+    end
+    local how, names, more, listed = verb(here[1]), {}, 0, {}
+    for k, e in ipairs(here) do
+        local name = e.kind == "n" and QCG:NpcName(e.id) or QCG:ObjectName(e.id)
+        if (k == 1 or e.d <= SOURCES_HERE) and verb(e) == how and not listed[name] then
+            listed[name] = true
+            if #names < (most or 3) then names[#names + 1] = name else more = more + 1 end
+        end
+    end
+    local last = #names > 1 and more == 0 and table.remove(names)
+    local who = table.concat(names, ", ") .. (last and " or " .. last or "") .. (more > 0 and " and others" or "")
+    if how == "Kill" then return "Kill " .. who .. " for " .. t.name end
+    return who == t.name and how .. " " .. t.name or how .. " " .. t.name .. " from " .. who
+end
+
 local function nextAction(x)
     local s = x.spot
     local where = ""
     if s and s.map then local info = C_Map.GetMapInfo(s.map); where = (info and info.name or "") .. string.format(" %.0f, %.0f", s.x, s.y) end
     local verb = x.kind == "accept" and (x.starter and "" or "Pick up from ") or x.kind == "turnin" and "Turn in to " or ""
-    if x.kind == "do" and x.target then return x.target.label, where, s end
+    if x.kind == "do" and x.target then return doText(x, 1), where, s end
     return verb .. (s and s.label or "?"), where, s
 end
 
@@ -988,7 +1024,7 @@ end
 
 local function stepText(x)
     local text = KIND_TEXT[x.kind]
-    if x.kind == "do" and x.target then text = x.target.label end
+    if x.kind == "do" and x.target then text = doText(x, 1) end
     return KIND_COLOR[x.kind] .. text .. ":|r " .. QCG:Name(x.qid)
 end
 
@@ -1283,7 +1319,7 @@ function QCG:StopProgress(stop)
                 (ready and "  |cff40c040ready|r" or (self:IsInLog(x.qid) and "  |cffff9933objectives not done|r" or "")))
         else
             local objs = objectives(x.qid)
-            add(self:StepDone(x), name .. ": |cffaaaaaa" .. (x.target and x.target.label or label) .. "|r" ..
+            add(self:StepDone(x), name .. ": |cffaaaaaa" .. (x.target and doText(x) or label) .. "|r" ..
                 (x.optional and "  |cff66bbff(mobs around here too: can finish later)|r" or ""))
             if #objs == 0 then
                 -- Not in the log yet: the objectives from the data, one per line.
