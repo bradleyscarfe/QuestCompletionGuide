@@ -634,6 +634,12 @@ local PICKUP_AREA = 250 -- yards: quests given out this close are picked up at t
 -- Whether an objective is something a quest given meanwhile hands you: it has no place of its own.
 local function fromElsewhere(x) return x.kind == "do" and not (x.target and #x.target.spots > 0) end
 
+-- The game's own log size (Forever allows more than Classic's 20).
+local function maxInLog()
+    return C_QuestLog and C_QuestLog.GetMaxNumQuestsCanAccept and C_QuestLog.GetMaxNumQuestsCanAccept()
+        or MAX_QUESTS or LOG_LIMIT
+end
+
 function QCG:OrderActions(plan, deps, why, inGroup, unfinished)
     local byQuest, inPlan = {}, {}
     for _, qid in ipairs(plan) do inPlan[qid] = true end
@@ -854,9 +860,7 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished)
     end
 
     -- Keep the log under the limit: a pick-up that would overfill it waits for the next hand-in.
-    -- The game's own log size (Forever allows more than Classic's 20).
-    local logLimit = (C_QuestLog and C_QuestLog.GetMaxNumQuestsCanAccept and C_QuestLog.GetMaxNumQuestsCanAccept())
-        or MAX_QUESTS or LOG_LIMIT
+    local logLimit = maxInLog()
     local active = self:LogCount()
     local i = 1
     local moves = 0
@@ -899,47 +903,47 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished)
     return route
 end
 
--- Steps in other zones: a trip that leads back here (the quest, or a quest that needs it, has steps
--- in this zone) is done as soon as it can be; one whose chain ends elsewhere goes to the end.
+-- Steps in other zones: a trip that leads back here (something after it, in the quest or in one that
+-- needs it, is in this zone) is done as soon as it can be; one that doesn't goes to the end. So a quest
+-- done here and handed in elsewhere is only handed in early when that opens up more to do here.
 function QCG:PlaceOutsideSteps(steps, deps, zoneMap)
     local function outside(x) return x.spot and x.spot.map and x.spot.map ~= zoneMap end
-    local inside, dependents = {}, {}
-    for _, x in ipairs(steps) do
-        if not outside(x) then inside[x.qid] = true end
+    local byQuest, opened = {}, {}
+    local function opens(p, x, kind) -- once quest p is taken or handed in (kind), step x can be done
+        local k = kind .. p
+        opened[k] = opened[k] or {}
+        table.insert(opened[k], x)
     end
     for _, x in ipairs(steps) do
+        byQuest[x.qid] = byQuest[x.qid] or {}
+        table.insert(byQuest[x.qid], x)
         if x.kind == "accept" then
-            for _, p in ipairs(deps[x.qid] or {}) do
-                dependents[p] = dependents[p] or {}
-                dependents[p][x.qid] = true
-            end
-            for _, p in ipairs(deps.taken[x.qid] or {}) do -- done while you have it: they go together
-                dependents[p], dependents[x.qid] = dependents[p] or {}, dependents[x.qid] or {}
-                dependents[p][x.qid], dependents[x.qid][p] = true, true
-            end
+            for _, p in ipairs(deps[x.qid] or {}) do opens(p, x, "turnin") end
+            for _, p in ipairs(deps.taken[x.qid] or {}) do opens(p, x, "accept") end
+        elseif x.kind == "turnin" or fromElsewhere(x) then
+            for _, p in ipairs(deps.finish[x.qid] or {}) do opens(p, x, "turnin") end
         end
     end
-    -- Whether a quest, or any quest after it in its chain, has steps in this zone.
+    local ORDER = { accept = 1, ["do"] = 2, turnin = 3 }
+    -- Whether a step, or anything after it, is in this zone.
     local back = {}
-    local function leadsBack(qid, seen)
-        if back[qid] ~= nil then return back[qid] end
-        seen = seen or {}
-        if seen[qid] then return false end
-        seen[qid] = true
-        local r = inside[qid] or false
-        if not r then
-            for dq in pairs(dependents[qid] or {}) do
-                if leadsBack(dq, seen) then r = true; break end
-            end
+    local function leadsBack(x)
+        if back[x] ~= nil then return back[x] end
+        if not outside(x) then back[x] = true; return true end
+        back[x] = false -- until found
+        for _, y in ipairs(byQuest[x.qid]) do
+            if ORDER[y.kind] > ORDER[x.kind] and leadsBack(y) then back[x] = true; return true end
         end
-        back[qid] = r
-        return r
+        for _, y in ipairs(opened[x.kind .. x.qid] or {}) do
+            if leadsBack(y) then back[x] = true; return true end
+        end
+        return false
     end
 
     local now, rest, last = {}, {}, {}
     for _, x in ipairs(steps) do
         if outside(x) then
-            if leadsBack(x.qid) then now[x] = true; rest[#rest + 1] = x else last[#last + 1] = x end
+            if leadsBack(x) then now[x] = true; rest[#rest + 1] = x else last[#last + 1] = x end
         else
             rest[#rest + 1] = x
         end
@@ -970,7 +974,56 @@ function QCG:PlaceOutsideSteps(steps, deps, zoneMap)
         end
         i = i + 1
     end
-    for _, x in ipairs(last) do x.finishElsewhere = true; rest[#rest + 1] = x end
+    for _, x in ipairs(last) do x.finishElsewhere = true end
+    local function free(x, others, from) -- whether x waits for none of these
+        for k = from or 1, #others do if waitsFor(x, others[k]) then return false end end
+        return true
+    end
+
+    -- Where the log would be full, what is ready to hand in elsewhere can't wait for the end: the zone
+    -- with the most of it is visited first.
+    local limit, count = maxInLog(), self:LogCount()
+    i = 1
+    while i <= #rest do
+        local x = rest[i]
+        if x.kind == "accept" and count >= limit then
+            local byMap, most = {}, nil
+            for _, y in ipairs(last) do
+                if y.kind == "turnin" and free(y, rest, i) and free(y, last) then
+                    local m = y.spot.map
+                    byMap[m] = byMap[m] or {}
+                    table.insert(byMap[m], y)
+                    if not most or #byMap[m] > #byMap[most] then most = m end
+                end
+            end
+            for _, y in ipairs(most and byMap[most] or {}) do
+                for k, z in ipairs(last) do if z == y then table.remove(last, k); break end end
+                table.insert(rest, i, y)
+                i, count = i + 1, count - 1
+            end
+        end
+        if x.kind == "accept" then count = count + 1 elseif x.kind == "turnin" then count = count - 1 end
+        i = i + 1
+    end
+
+    -- The end of the route: one zone at a time, the nearest first.
+    local from = rest[#rest] and rest[#rest].spot
+    if not (from and from.cont) then
+        from = { map = zoneMap }
+        from.cont, from.north, from.west = self:PlayerWorldPos()
+    end
+    while #last > 0 do
+        local best, bestC
+        for k, x in ipairs(last) do
+            if free(x, last) then
+                local c = (distance(from, x.spot) or FAR) + (x.spot.map == from.map and 0 or 2 * FAR)
+                if not bestC or c < bestC then best, bestC = k, c end
+            end
+        end
+        local x = table.remove(last, best or 1)
+        rest[#rest + 1] = x
+        if x.spot.cont then from = x.spot end
+    end
     return rest
 end
 

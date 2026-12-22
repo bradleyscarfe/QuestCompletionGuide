@@ -927,3 +927,40 @@ do
     TALKING, CLASSIFICATION, QCG.db.elites = nil, nil, nil
     io.write("elite quests outside dungeons: ", n, "\n")
 end
+
+-- A trip out of the zone before the end of the route is only made when it opens up something in the zone:
+-- a quest done here and handed in elsewhere, with nothing after it here, is handed in at the end.
+do
+    local zones, atEnd, away = 0, 0, 0
+    for key in pairs(QCG:GetGroups()) do
+        local home = key:sub(1, 1) == "m" and tonumber(key:sub(2))
+        local steps = home and QCG:BuildGuide(key) or {}
+        local lastHere = 0
+        local function outside(x) return x.spot and x.spot.map and x.spot.map ~= home end
+        for i, x in ipairs(steps) do if not outside(x) then lastHere = i end end
+        zones = zones + (home and 1 or 0)
+        local turnin = {}
+        for i, x in ipairs(steps) do if x.kind == "turnin" then turnin[x.qid] = i end end
+        for i, x in ipairs(steps) do
+            if x.kind == "turnin" and outside(x) then
+                if i > lastHere then atEnd = atEnd + 1
+                else
+                    -- Something later has to wait for it: a quest that needs it, or one that can't be handed in before it.
+                    local needed = false
+                    for k = i + 1, #steps do
+                        local y = steps[k]
+                        for _, list in ipairs({ QCG:Get(y.qid, "pre_all") or {}, QCG:Get(y.qid, "pre_any") or {},
+                            QCG:DoBefore(y.qid), QCG:FinishBefore(y.qid), { QCG:Get(y.qid, "off_by") } }) do
+                            for _, p in ipairs(list) do needed = needed or p == x.qid end
+                        end
+                        if needed then break end
+                    end
+                    assert(needed, key .. ": leaves the zone to hand in " .. x.qid .. " " .. QCG:Name(x.qid) .. ", with nothing after it")
+                    away = away + 1
+                end
+            end
+        end
+    end
+    io.write(("handed in elsewhere: %d at the end, %d earlier, in %d zones\n"):format(atEnd, away, zones))
+    assert(atEnd > 0)
+end
