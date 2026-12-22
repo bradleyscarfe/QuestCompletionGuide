@@ -179,6 +179,12 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
           if y and y.kind and QCG:CurrentStop()==stop then for _,z in ipairs(stop.steps) do if z==y then own=r.section end end end end
         for _,r in ipairs(QCG.guideRows) do local y=r.line and not r.line.giver and r.line.x
           if y and y.kind and own and r.section~=own and mine[y.kind..y.qid..(y.target and y.target.label or "")] then error("listed twice: "..y.kind.." "..QCG:Name(y.qid)) end end
+        -- Of a talk only the next line is highlighted; what is on the way is too.
+        local lit,talk=0,stop.steps[1].kind=="turnin" or stop.steps[1].kind=="accept" and not stop.steps[1].starter
+        for _,r in ipairs(QCG.guideRows) do if r.line and r.active then
+          if not r.section.current or r.line.done and not (r.line.x and r.line.x.optional) then error("highlighted, but not to do now") end
+          if r.line.x and not r.line.x.optional and not r.line.choice or r.line.leg then lit=lit+1 end end end
+        if (talk or #QCG:TravelNow()>0) and lit>1 or not talk and #QCG:TravelNow()==0 and lit==0 then error("highlighted lines: "..lit) end
         if not shown then QCG:ToggleGuide() end twice=(twice or 0)+1
       end
       -- And any step at all with the button in the header.

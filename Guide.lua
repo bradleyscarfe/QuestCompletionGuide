@@ -2078,7 +2078,7 @@ function QCG:StopLines(stop, current)
             aside, giver = true, nil
             local there = true
             for _, y in ipairs(stop.steps) do if y.optional then there = there and y.there end end
-            lines[#lines + 1] = { heading = there and "While you're here" or "On the way" }
+            lines[#lines + 1] = { heading = there and "While you're here" or "On the way", aside = true }
         end
         local function add(line)
             line.x, line.under = x, giver ~= nil or nil
@@ -2208,6 +2208,30 @@ local function sections(steps, stop)
     return out
 end
 
+-- Marks what is to be done now in the section you're on, which is what is highlighted: of a talk or a trip
+-- the first line not done yet (all of a choice), of objectives all of them, and what is on the way.
+local function markActive(s)
+    local aside, first
+    for _, line in ipairs(s.lines) do
+        if line.aside then aside = true end
+        if aside then
+            line.active = true
+        elseif not line.giver and not line.skip and not line.done then
+            local inTurn = line.leg or line.x and isTalk(line.x)
+            line.active = not inTurn or not first or first.choice and line.choice and first.x == line.x or false
+            first = first or not line.heading and line or nil
+        end
+    end
+    -- What is on the way is no longer active once all of it is done.
+    local left = false
+    for _, line in ipairs(s.lines) do left = left or line.x and line.x.optional and not line.done end
+    aside = false
+    for _, line in ipairs(s.lines) do
+        aside = aside or line.aside
+        if aside then line.active = left or false end
+    end
+end
+
 ---------------------------------------------------------------------- drawing
 -- Cells of Media/GuideIcons.tga (tools/media/make_guide_icons.py draws it), and each icon's colour.
 local ICONS = {}
@@ -2230,6 +2254,7 @@ end
 local HEAD_HEIGHT, PAD_HEIGHT, END_HEIGHT, CARD_GAP, LINE_MIN = 22, 5, 11, 6, 20
 local TEXT_X, RIGHT = 32, 46 -- where a line's text starts, and the room kept for its count or tick
 local rows, cards, drawn = {}, {}, {} -- frames in use, and the flat list they show
+local bands = {} -- the highlight behind what is to be done now
 local STRIP_GAP = 8 -- over the buttons
 local strip = 0 -- the height of the buttons along the bottom (Buttons.lua)
 local heights = {} -- by text: measuring is the slow part
@@ -2446,7 +2471,7 @@ local function draw()
     slider:SetValue(offset)
     slider:SetShown(last > 0)
 
-    local y, used, card, usedCards = 0, 0, nil, 0
+    local y, used, card, usedCards, band, usedBands = 0, 0, nil, 0, nil, 0
     for i = offset + 1, #drawn do
         if y >= view then break end
         local r, height = drawn[i], rowHeight(drawn[i])
@@ -2454,20 +2479,40 @@ local function draw()
             usedCards = usedCards + 1
             card = cards[usedCards]
             if not card then
-                card = { back = pane:CreateTexture(nil, "BACKGROUND"), edge = pane:CreateTexture(nil, "BORDER") }
-                card.edge:SetColorTexture(1, 0.82, 0, 0.9)
-                card.edge:SetWidth(2)
-                card.edge:SetPoint("TOPLEFT", card.back)
-                card.edge:SetPoint("BOTTOMLEFT", card.back)
+                card = { back = pane:CreateTexture(nil, "BACKGROUND") }
+                card.back:SetColorTexture(1, 0.9, 0.75, 0.045)
                 cards[usedCards] = card
             end
             card.section, card.top = r.section, y
             card.back:ClearAllPoints()
             card.back:SetPoint("TOPLEFT", 0, -y)
             card.back:SetWidth(PANE)
-            if r.section.current then card.back:SetColorTexture(1, 0.78, 0.42, 0.13) else card.back:SetColorTexture(1, 0.9, 0.75, 0.045) end
             card.back:Show()
-            card.edge:SetShown(r.section.current or false)
+            band = nil
+        end
+        if not r.active then
+            band = nil
+        else
+            if not band then
+                usedBands = usedBands + 1
+                band = bands[usedBands]
+                if not band then
+                    band = { back = pane:CreateTexture(nil, "BORDER"), edge = pane:CreateTexture(nil, "ARTWORK") }
+                    band.back:SetColorTexture(1, 0.78, 0.42, 0.13)
+                    band.back:SetWidth(PANE)
+                    band.edge:SetColorTexture(1, 0.82, 0, 0.9)
+                    band.edge:SetWidth(2)
+                    band.edge:SetPoint("TOPLEFT", band.back)
+                    band.edge:SetPoint("BOTTOMLEFT", band.back)
+                    bands[usedBands] = band
+                end
+                band.top = y
+                band.back:ClearAllPoints()
+                band.back:SetPoint("TOPLEFT", 0, -y)
+                band.back:Show()
+                band.edge:Show()
+            end
+            band.back:SetHeight(math.max(1, math.min(y + height - (r.last and CARD_GAP or 0), view) - band.top))
         end
         if r.line or r.head then
             used = used + 1
@@ -2500,7 +2545,8 @@ local function draw()
     for i = used + 1, #rows do rows[i]:Hide() end
     shownRows = used
     placeButtons()
-    for i = usedCards + 1, #cards do cards[i].back:Hide(); cards[i].edge:Hide() end
+    for i = usedCards + 1, #cards do cards[i].back:Hide() end
+    for i = usedBands + 1, #bands do bands[i].back:Hide(); bands[i].edge:Hide() end
     drawing = false
 end
 
@@ -2516,9 +2562,11 @@ function QCG:RefreshGuide()
     for _, s in ipairs(sections(steps, stop)) do
         -- A heading only where it says something: another zone, a trip, prep or clean-up.
         local titled = s.title or s.tag
-        drawn[#drawn + 1] = { head = titled and true, pad = not titled, section = s }
-        for _, line in ipairs(s.lines) do drawn[#drawn + 1] = { line = line, section = s } end
-        drawn[#drawn + 1] = { last = true, section = s }
+        if s.current then markActive(s) end
+        local first, last = s.lines[1], s.lines[#s.lines]
+        drawn[#drawn + 1] = { head = titled and true, pad = not titled, section = s, active = not titled and first and first.active }
+        for _, line in ipairs(s.lines) do drawn[#drawn + 1] = { line = line, section = s, active = line.active } end
+        drawn[#drawn + 1] = { last = true, section = s, active = last and last.active }
     end
     if stop ~= lastNow then lastNow, offset = stop, 0 end
     if self.StopItems then -- a new file: missing until the game is restarted
