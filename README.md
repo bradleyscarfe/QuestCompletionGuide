@@ -19,16 +19,21 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - Pick a zone or dungeon in the quest list, then press Guide: the guide window
   lists every quest you have left there in order, after
   the prerequisites and breadcrumbs that start elsewhere (shown in orange).
-  Hover a step for what to do next; click it for a waypoint.
+  Each step is its own section, with a line and an icon for every action: talk,
+  accept, turn in, kill, collect, use, explore, travel, buy, destroy. The step
+  you're on is highlighted, and so is the one action the arrow points at. Actions
+  get a tick, or a count while they're under way. Hover a line for the quest;
+  click it for a waypoint.
 - The guide's steps are pick up, each objective, and turn in. The route is planned
   for the least travel: whole chains first, then every other quest fitted in where
   the route already passes, each objective at whichever mob camp costs least, then
   single steps moved to cheaper places, keeping the quest log under 20. Re-plan
   works it out again from where you stand.
 - Steps within 100 yards of each other are one stop: pick up, hand in and do
-  everything there at once. The panel at the top of the guide shows the
-  current stop: each step ticked off as you do it, objective counts from your
-  quest log, and quest items to destroy after handing in.
+  everything there at once. A step goes once
+  everything in it is done.
+- Clean up: quest items still in your bags that no quest needs any more are listed
+  to destroy. Only true quest items, never gear or trade goods.
 - An arrow (our own) points to the guide's next step, with its distance, and the
   world map marks the spot. Drag the arrow to move it; right-click drops your own waypoint and returns to
   the next step. `/qcg arrow` turns it on or off. Clicking a quest or a map pin

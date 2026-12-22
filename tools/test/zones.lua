@@ -31,8 +31,8 @@ for n,key in ipairs(keys) do if n%parts==part then
       local stop=QCG:CurrentStop() if not stop then break end
       local x for _,y in ipairs(stop.steps) do if not y.optional and not QCG:StepDone(y) then x=y break end end
       if not x then error("stop with nothing to do") end
-      QCG:StopProgress(stop)
-      if played%10==0 then QuestCompletionGuideGuide:Show() QCG:RefreshGuide() QCG:UpdateGuideTarget() if x.spot and x.spot.map and not QCG:GetTarget() then arrow=arrow+1 end QuestCompletionGuideGuide:Hide() end
+      stopText(stop,true)
+      if played%10==0 then QuestCompletionGuideGuide:Show() QCG:RefreshGuide() QCG:UpdateGuideTarget() local nexts=0 for _,r in ipairs(QCG.guideRows) do if r.line and r.line.next then nexts=nexts+1 end end if nexts~=1 then error(nexts..' lines marked as next') end if x.spot and x.spot.map and not QCG:GetTarget() then arrow=arrow+1 end QuestCompletionGuideGuide:Hide() end
       if x.kind=="accept" then table.insert(LOG,x.qid) elseif x.kind=="do" then READY[x.qid]=true
       else for i,q in ipairs(LOG) do if q==x.qid then table.remove(LOG,i) break end end FLAGGED[x.qid]=true fire("QUEST_TURNED_IN",x.qid) end
       fire("QUEST_LOG_UPDATE") 

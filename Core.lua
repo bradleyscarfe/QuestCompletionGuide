@@ -248,6 +248,9 @@ end
 ---------------------------------------------------------------------- quest access
 function QCG:Get(qid, field) local q = Quests[qid]; return q and q[F[field]] end
 function QCG:Name(qid) return (Quests[qid] and Quests[qid][F.name]) or ("Quest " .. qid) end
+function QCG:IsRepeatable(qid) return band(self:Flags(qid), FLAG.REPEATABLE) ~= 0 end
+-- A true quest item (item class 12): no use for anything but its quests.
+function QCG:IsQuestItem(id) return (QCG.Items[id] and QCG.Items[id][5]) == 12 end
 function QCG:Flags(qid) return (Quests[qid] and Quests[qid][F.flags]) or 0 end
 function QCG:HasFlag(qid, flag) return band(self:Flags(qid), flag) ~= 0 end
 
@@ -485,9 +488,11 @@ function QCG:QuestTooltip(tt, qid)
 
     local text = q[F.obj_text] and q[F.obj_text][1]
     if text then tt:AddLine(" "); tt:AddLine(text, 1, 1, 1, true) end
-    if q[F.qitems] then
+    local own = {}
+    for _, id in ipairs(q[F.qitems] or {}) do if self:IsQuestItem(id) then own[#own + 1] = id end end
+    if #own > 0 then
         tt:AddLine(" ")
-        tt:AddLine("Quest items (destroy after): |cffffffff" .. nameList(q[F.qitems], QCG.ItemName) .. "|r", 1, 0.82, 0, true)
+        tt:AddLine("Quest items (destroy after): |cffffffff" .. nameList(own, QCG.ItemName) .. "|r", 1, 0.82, 0, true)
     end
     if q[F.rew_fixed] or q[F.rew_choice] then tt:AddLine(" ") end
     if q[F.rew_fixed] then

@@ -1,13 +1,12 @@
---[[ The completion guide. Pick a zone or dungeon on the left; the right side lists, in order,
+--[[ The completion guide for the zone or dungeon picked in the quest list. It lists, in order,
 every quest there you have not done, plus the quests that must come first wherever they are:
 prerequisites earlier in a chain and breadcrumbs that lead in from other zones. ]]--
 local _, QCG = ...
 local F = QCG.QuestFields
 
-local WIDTH, HEIGHT = 500, 420
-local PANE = WIDTH - 50 -- the steps pane's inner width
-local ZONE_ROWS, STEP_ROWS, ROW_HEIGHT = 30, 30, 16
-local PROGRESS_LINES, PROGRESS_HEIGHT = 9, 158
+local WIDTH, HEIGHT = 380, 460
+local EDGE, TOP = 12, 58 -- the margin round the steps, and the room above them
+local PANE = WIDTH - 2 * EDGE
 
 local SKIP = { done = true, other = true, unavailable = true, unknown = true, missed = true,
     lowlevel = true, noskill = true, offseason = true }
@@ -18,20 +17,20 @@ local function giverKey(qid)
     return kind and (kind .. (id or 0)) or ""
 end
 
--- Turn-in NPC or object location: uiMapID, x, y, area, name.
+-- Turn-in NPC or object location: uiMapID, x, y, area, name, and "npc" or "obj".
 function QCG:EnderOf(qid)
     local q = QCG.Quests[qid]
     if not q then return end
     for _, id in ipairs(q[F.en_npc] or {}) do
         local map, x, y, area = self:SpawnOf("npc", id)
-        if map or area then return map, x, y, area, self:NpcName(id) end
+        if map or area then return map, x, y, area, self:NpcName(id), "npc" end
     end
     for _, id in ipairs(q[F.en_obj] or {}) do
         local map, x, y, area = self:SpawnOf("obj", id)
-        if map or area then return map, x, y, area, self:ObjectName(id) end
+        if map or area then return map, x, y, area, self:ObjectName(id), "obj" end
     end
     local npc = q[F.en_npc] and q[F.en_npc][1]
-    if npc then return nil, nil, nil, nil, self:NpcName(npc) end
+    if npc then return nil, nil, nil, nil, self:NpcName(npc), "npc" end
 end
 
 -- Returns the ordered steps for a zone group: { qid, why, outside } each, and the quests left out
@@ -224,7 +223,7 @@ local function pickUpSpot(qid)
     return spot(map, x, y, name) or { label = name }
 end
 
--- The objective lines of a quest in the log: { text, finished } each.
+-- The objective lines of a quest in the log: { text, finished, type } each.
 -- Second value: whether the game has the quest's details yet (it loads them a little after login).
 local asked = {}
 function QCG:LiveObjectives(qid)
@@ -252,7 +251,7 @@ function QCG:ReadObjectives(qid)
                 if o.numRequired and o.numRequired > 0 and not text:find("%d+%s*/%s*%d+") then
                     text = text .. ": " .. (o.numFulfilled or 0) .. "/" .. o.numRequired
                 end
-                if text ~= "" then out[#out + 1] = { text, o.finished } end
+                if text ~= "" then out[#out + 1] = { text, o.finished, o.type } end
             end
             if #out > 0 then return out end
         end
@@ -296,7 +295,8 @@ local function objectiveTargets(qid)
     local out = {}
     for i = 1, #(kill or {}), 2 do
         local name = QCG:NpcName(kill[i])
-        out[#out + 1] = { label = "Kill " .. name, name = name, spots = allSpawns("npc", kill[i]), ents = { { "n", kill[i] } } }
+        out[#out + 1] = { label = "Kill " .. name, name = name, verb = "kill", count = kill[i + 1] or 1,
+            spots = allSpawns("npc", kill[i]), ents = { { "n", kill[i] } } }
     end
     for i = 1, #(items or {}), 2 do
         local item = QCG.Items[items[i]]
@@ -319,7 +319,8 @@ local function objectiveTargets(qid)
     end
     for i = 1, #(objs or {}), 2 do
         local name = QCG:ObjectName(objs[i])
-        out[#out + 1] = { label = "Use " .. name, name = name, spots = allSpawns("obj", objs[i]), ents = { { "o", objs[i] } } }
+        out[#out + 1] = { label = "Use " .. name, name = name, verb = "use", count = objs[i + 1] or 1,
+            spots = allSpawns("obj", objs[i]), ents = { { "o", objs[i] } } }
     end
     if #out == 0 then
         -- No kill, loot or use objective: an exploration quest still has something to do first,
@@ -404,19 +405,24 @@ local function nearestOf(target, here)
     return best, bestD
 end
 
+-- The game's objective line for a name. Of several that fit, the one with least besides the name.
+local function lineFor(live, name)
+    local stem = name:sub(1, math.max(4, #name - 2)):lower()
+    local best
+    for _, o in ipairs(live) do
+        if o[1]:lower():find(stem, 1, true) and (not best or #o[1] < #best[1]) then best = o end
+    end
+    return best
+end
+
 -- Whether the game says one objective of a quest is done (matched by name), or the whole quest is.
 function QCG:ObjectiveDone(qid, target)
     if self:IsLogComplete(qid) then return true end
     if not self:IsInLog(qid) then return false end
     local live, loaded = self:LiveObjectives(qid)
     if target.name then
-        -- The game's line for it. Of several that fit, the one with least besides the name.
-        local stem = target.name:sub(1, math.max(4, #target.name - 2)):lower()
-        local best
-        for _, o in ipairs(live) do
-            if o[1]:lower():find(stem, 1, true) and (not best or #o[1] < #best[1]) then best = o end
-        end
-        if best then return best[2] and true or false end
+        local own = lineFor(live, target.name)
+        if own then return own[2] and true or false end
     end
     -- No line for it. An item then counts only when it is in the bags; anything else only when the
     -- game has the quest's details and lists nothing to do. Never because details are missing.
@@ -815,16 +821,23 @@ function QCG:StepDone(x)
     return false
 end
 
-local KIND_TEXT = { accept = "Pick up", ["do"] = "Do", turnin = "Turn in" }
-local KIND_COLOR = { accept = "|cffffd100", ["do"] = "|cffffffff", turnin = "|cff66ff66" }
+---------------------------------------------------------------------- wording
+-- Names are coloured by what they are, as the game's own name plates and quest text have it.
+local PAINT = { quest = "|cffffd100", friend = "|cff7fd97f", foe = "|cffff9070", item = "|cff8cc8ff", object = "|cffe6c48c" }
+local function painted(kind, name) return PAINT[kind] .. name .. "|r" end
+local function plain(_, name) return name end
 
--- What to do for a step: text, where, and the spot.
 -- What to do for an objective at the place the step picked: the mobs that are really there, nearest
 -- first. "Kill" for mobs and "from" for friendly NPCs, so a drop doesn't read as a hand-out.
+-- Returns the text and the icon that goes with its verb.
 local SOURCES_HERE = 250 -- yards
-local function doText(x, most)
+local function doText(x, most, paint)
+    paint = paint or plain
     local t = x.target
-    if not (t.item and t.ents and #t.ents > 0) then return t.label end
+    if t.verb == "kill" then return "Kill " .. paint("foe", t.name), "kill" end
+    if t.verb == "use" then return "Use " .. paint("object", t.name), "use" end
+    if not t.item then return t.label, "explore" end
+    if not (t.ents and #t.ents > 0) then return "Get " .. paint("item", t.name), "loot" end
     local here = {}
     for n, e in ipairs(t.ents) do
         local best
@@ -842,6 +855,7 @@ local function doText(x, most)
         return react and react:find(side, 1, true) and "Get" or "Kill"
     end
     local how, names, more, listed = verb(here[1]), {}, 0, {}
+    local kind = how == "Kill" and "foe" or how == "Get" and "friend" or "object"
     for k, e in ipairs(here) do
         local name = e.kind == "n" and QCG:NpcName(e.id) or QCG:ObjectName(e.id)
         if (k == 1 or e.d <= SOURCES_HERE) and verb(e) == how and not listed[name] then
@@ -849,26 +863,39 @@ local function doText(x, most)
             if #names < (most or 3) then names[#names + 1] = name else more = more + 1 end
         end
     end
+    local same = #names == 1 and names[1] == t.name
+    for i, name in ipairs(names) do names[i] = paint(kind, name) end
     local last = #names > 1 and more == 0 and table.remove(names)
     local who = table.concat(names, ", ") .. (last and " or " .. last or "") .. (more > 0 and " and others" or "")
-    if how == "Kill" then return "Kill " .. who .. " for " .. t.name end
-    return who == t.name and how .. " " .. t.name or how .. " " .. t.name .. " from " .. who
+    local item = paint("item", t.name)
+    if how == "Kill" then return "Kill " .. who .. " for " .. item, "kill" end
+    return how .. " " .. item .. (same and "" or " from " .. who), how == "Get" and "talk" or "loot"
 end
 
+-- Where a step is: zone, coordinates.
+local function whereText(s)
+    if not (s and s.map) then return "", "" end
+    local info = C_Map.GetMapInfo(s.map)
+    return info and info.name or "", string.format("%.0f, %.0f", s.x, s.y)
+end
+
+-- A step in a few words, for the arrow: who or what to go to.
 local function nextAction(x)
-    local s = x.spot
-    local where = ""
-    if s and s.map then local info = C_Map.GetMapInfo(s.map); where = (info and info.name or "") .. string.format(" %.0f, %.0f", s.x, s.y) end
-    local verb = x.kind == "accept" and (x.starter and "" or "Pick up from ") or x.kind == "turnin" and "Turn in to " or ""
-    if x.kind == "do" and x.target then return doText(x, 1), where, s end
-    return verb .. (s and s.label or "?"), where, s
+    if x.kind == "do" and x.target then return (doText(x, 1)) end
+    local verb = x.kind == "accept" and (x.starter and "" or "Accept from ") or x.kind == "turnin" and "Turn in to " or ""
+    return verb .. (x.spot and x.spot.label or "?")
 end
 
+local function stepText(x)
+    local quest = painted("quest", QCG:Name(x.qid))
+    if x.kind == "do" then return (x.target and doText(x, 1, painted) or "Do") .. ": " .. quest end
+    return (x.kind == "accept" and "Accept: " or "Turn in: ") .. quest
+end
 
 ---------------------------------------------------------------------- window
-local frame, zoneRows, stepRows, zoneSlider, stepSlider, header, sub, progress
-local zoneView, stepView = {}, {}
-local zoneOffset, stepOffset = 0, 0
+local frame, pane, slider, header, sub, bar
+local stepView = {} -- what is left, in order: prep items, rides, stops, quests closed by others
+local offset = 0 -- rows scrolled past
 QCG.guideSteps = stepView -- for tools/test/run.lua
 
 local function remaining(group)
@@ -883,51 +910,6 @@ local function remaining(group)
     return left, total
 end
 
-local function buildZoneView()
-    wipe(zoneView)
-    local bySection = {}
-    for _, g in pairs(QCG:GetGroups()) do
-        local left, total = remaining(g)
-        if total > 0 and g.section ~= "Classes" and g.section ~= "Professions" and g.section ~= "Seasonal and other" then
-            bySection[g.section] = bySection[g.section] or {}
-            table.insert(bySection[g.section], { key = g.key, name = g.name, left = left, total = total })
-        end
-    end
-    for _, section in ipairs(QCG.SECTIONS) do
-        local list = bySection[section]
-        if list then
-            table.sort(list, function(a, b) return a.name < b.name end)
-            zoneView[#zoneView + 1] = { header = section }
-            for _, z in ipairs(list) do zoneView[#zoneView + 1] = z end
-        end
-    end
-end
-
-local function drawList(rows, view, offset, slider, fill)
-    local maxOffset = math.max(0, #view - #rows)
-    if offset > maxOffset then offset = maxOffset end
-    slider:SetMinMaxValues(0, maxOffset)
-    slider:SetValue(offset)
-    if maxOffset == 0 then slider:Hide() else slider:Show() end
-    for i, row in ipairs(rows) do
-        local entry = view[offset + i]
-        if entry then fill(row, entry, offset + i); row:Show() else row:Hide() end
-    end
-    return offset
-end
-
-local function fillZone(row, e)
-    row.entry = e
-    if e.header then
-        row.left:SetText("|cffffd100" .. e.header .. "|r")
-        row.right:SetText("")
-    else
-        local sel = QCG.db.guideZone == e.key
-        row.left:SetText((sel and "|cff66bbff> " or "  |cffffffff") .. e.name .. "|r")
-        row.right:SetText(e.left == 0 and "|cff40c040done|r" or ("|cffaaaaaa" .. e.left .. "|r"))
-    end
-end
-
 -- Whether a step can be done right now, from the character's state.
 local function doableNow(x)
     if x.kind == "accept" then return QCG:Status(x.qid) == "available" end
@@ -935,8 +917,6 @@ local function doableNow(x)
     return QCG:IsLogComplete(x.qid)
 end
 
--- Builds the first stop from everything that can be done near the first step now: later steps of
--- this guide, quests from other zones whose giver is there, and quests in your log handed in there.
 -- A breadcrumb into this quest is still open: pick that up first, or it is lost.
 local function breadcrumbPending(qid)
     for _, b in ipairs(QCG:Get(qid, "bcs") or {}) do
@@ -999,8 +979,8 @@ local function gatherFirstStop(steps)
                     and not QCG:NameInLog(qid) and not breadcrumbPending(qid) then
                     inPlan[qid] = true
                     sp.label = giver.kind == "npc" and QCG:NpcName(giver.id) or QCG:ObjectName(giver.id)
-                    out[#out + 1] = { kind = "accept", qid = qid, spot = sp, extra = true,
-                        why = "Also here, from " .. QCG:ZoneName(QCG:Get(qid, "zone")) }
+                    out[#out + 1] = { kind = "accept", qid = qid, spot = sp, extra = true, giver = giver.kind,
+                        why = "Also given out here" }
                 end
             end
         end
@@ -1042,96 +1022,6 @@ local function groupSteps(steps, forceFrom, forceTo)
         end
     end
     return groups
-end
-
-local function stepText(x)
-    local text = KIND_TEXT[x.kind]
-    if x.kind == "do" and x.target then text = doText(x, 1) end
-    return KIND_COLOR[x.kind] .. text .. ":|r " .. QCG:Name(x.qid)
-end
-
-local function fillStep(row, e, index)
-    row.entry = e
-    if e.prep then
-        local have = QCG:ItemCount(e.prep)
-        row.left:SetText(string.format("  |cffaaaaaa0.|r |cffffd100Buy|r %d x %s |cff888888(have %d) for %s|r", e.count, QCG:ItemName(e.prep),
-            have, table.concat(e.quests, ", ")))
-        row.right:SetText("|cffaaaaaa" .. (e.vendor and QCG:NpcName(e.vendor) or "Auction House") .. "|r")
-        return
-    end
-    if e.header then
-        row.left:SetText("|cffffd100" .. e.header .. "|r")
-        row.right:SetText("")
-        return
-    end
-    if e.travel then
-        local leg = e.travel
-        row.left:SetText(string.format("%s |cffaaaaaa%d.|r |cff66ccff%s|r", e.shownNo == 1 and "|cff66ff66>|r" or " ", e.shownNo or index,
-            QCG:RideText(leg)))
-        row.right:SetText("|cffaaaaaafrom " .. leg.from.name .. "|r")
-        return
-    end
-    local qid = e.qid
-    if e.skipped then
-        row.left:SetText("|cff888888- " .. QCG:Name(qid) .. "|r")
-        row.right:SetText("|cff888888other branch of " .. QCG:Name(e.by) .. "|r")
-        return
-    end
-    index = e.shownNo or e.stopNo or index
-    local mark = index == 1 and "|cff66ff66>|r" or " "
-    local parts = {}
-    local n = 0
-    local steps = e.left or e.steps
-    for _, x in ipairs(steps) do
-        if not x.optional then parts[#parts + 1] = stepText(x); n = n + 1 end
-    end
-    local count = n > 1 and string.format("|cff66bbff(%d here)|r ", n) or ""
-    row.left:SetText(string.format("%s |cffaaaaaa%d.|r %s%s", mark, index, count, table.concat(parts, "|cff888888, |r")))
-    local _, where = nextAction(steps[1])
-    local away = steps[1].finishElsewhere and "|cffff9933(ends elsewhere) |r" or ""
-    row.right:SetText(away .. (e.outside and "|cffff9933" or "|cffaaaaaa") .. where .. "|r")
-end
-
-local function drawZones() zoneOffset = drawList(zoneRows, zoneView, zoneOffset, zoneSlider, fillZone) end
--- What the list shows: finished steps and stops drop off as soon as the game says they're done.
-local shownSteps = {}
-local function drawSteps()
-    wipe(shownSteps)
-    local stopNo = 0
-    -- Step 0 and its headers go once your bags hold every prep item.
-    local prepLeft = false
-    for _, e in ipairs(stepView) do
-        if e.prep and QCG:ItemCount(e.prep) < e.count then prepLeft = true end
-    end
-    local rides = {} -- shown only once the stop they lead to is
-    for _, e in ipairs(stepView) do
-        if e.prepHeader and not prepLeft then
-            -- hidden
-        elseif e.travel then
-            rides[#rides + 1] = e
-        elseif e.steps then
-            local left = {}
-            for _, x in ipairs(e.steps) do
-                if not QCG:StepDone(x) then left[#left + 1] = x end
-            end
-            if #left > 0 then
-                for _, r in ipairs(rides) do
-                    stopNo = stopNo + 1
-                    r.shownNo = stopNo
-                    shownSteps[#shownSteps + 1] = r
-                end
-                stopNo = stopNo + 1
-                e.left, e.shownNo = left, stopNo
-                shownSteps[#shownSteps + 1] = e
-            end
-            rides = {}
-        elseif e.prep then
-            if QCG:ItemCount(e.prep) < e.count then shownSteps[#shownSteps + 1] = e end
-        else
-            shownSteps[#shownSteps + 1] = e
-        end
-    end
-    stepOffset = drawList(stepRows, shownSteps, stepOffset, stepSlider, fillStep)
 end
 
 -- The order is worked out once per zone and kept while you play it: it is worked out again when you
@@ -1176,55 +1066,66 @@ function QCG:GuideSteps()
     return out
 end
 
+local function stepKey(x) return x.kind .. x.qid .. ":" .. (x.target and x.target.label or "") end
+
 local function rebuildSteps()
     wipe(stepView)
     local key = QCG.db.guideZone
     local group = key and QCG:GetGroups()[key]
+    bar:Hide()
     if not group then
-        header:SetText("Pick a zone or dungeon")
-        sub:SetText("")
+        header:SetText("Quest guide")
+        sub:SetText("Pick a zone or dungeon in the quest list (/qcg), then press Guide.")
         return
     end
     local _, skipped = QCG:GuidePlan(key)
     local steps = QCG:GuideSteps()
-    local outside = 0
-    for _, x in ipairs(steps) do
-        if x.outside and x.kind == "accept" then outside = outside + 1 end
-    end
     -- Step 0: items quests want handed in that can be bought (auction house or a vendor).
-    local prep = QCG:PrepItems(steps)
-    if #prep > 0 then
-        stepView[#stepView + 1] = { header = "Step 0: prep - buy these before you start", prepHeader = true }
-        for _, p in ipairs(prep) do stepView[#stepView + 1] = p end
-        stepView[#stepView + 1] = { header = "Route", prepHeader = true }
+    for _, p in ipairs(QCG:PrepItems(steps)) do stepView[#stepView + 1] = p end
+    -- The stop you're on, kept whole so its finished actions stay ticked, then the rest in order.
+    local stop = QCG:CurrentStop()
+    local onIt, rest = {}, {}
+    for _, x in ipairs(stop and stop.steps or {}) do onIt[stepKey(x)] = true end
+    for _, x in ipairs(steps) do
+        if not onIt[stepKey(x)] then x.optional = nil; rest[#rest + 1] = x end
     end
-    local stops = groupSteps(gatherFirstStop(steps))
+    local stops = groupSteps(rest)
+    if stop then table.insert(stops, 1, stop) end
+    local leftovers = QCG:LeftoverItems()
     -- Between stops, the flights and boats worth taking; before the first, from where you are now.
     local at
+    local trips = 0
     for k, g in ipairs(stops) do
-        g.stopNo = k
         local legs = k == 1 and QCG:TravelNow() or at and QCG.Route and QCG:Route(at, g.spot) or {}
+        if #legs > 0 then trips = trips + 1 end
         for _, leg in ipairs(legs) do stepView[#stepView + 1] = { travel = leg } end
         stepView[#stepView + 1] = g
         if g.spot and g.spot.cont then at = g.spot end
+        if k == 1 then
+            for _, e in ipairs(leftovers) do stepView[#stepView + 1] = e end
+        end
     end
-    if skipped and #skipped > 0 then
-        stepView[#stepView + 1] = { header = "Can't do both: closed by a quest above" }
-        for _, x in ipairs(skipped) do stepView[#stepView + 1] = { qid = x.qid, by = x.by, skipped = true } end
+    if #stops == 0 then
+        for _, e in ipairs(leftovers) do stepView[#stepView + 1] = e end
     end
+    for _, x in ipairs(skipped or {}) do stepView[#stepView + 1] = { qid = x.qid, by = x.by, skipped = true } end
+
     local left, total = remaining(group)
     header:SetText(group.name)
     if #steps == 0 then
         sub:SetText(string.format("All %d quests done here (with your filters)", total))
     else
-        sub:SetText(string.format("%d stops (%d steps): %d of %d quests here left, %d from other zones first. Planned route about %d yards. Orange = outside this zone.",
-            #stops, #steps, left, total, outside, QCG.lastTravel or 0))
+        sub:SetText(string.format("%d of %d quests done, %d step%s to go", total - left, total, #stops + trips, #stops + trips == 1 and "" or "s"))
+    end
+    if total > 0 then
+        bar:SetWidth(math.max(1, (WIDTH - 2 * EDGE) * (total - left) / total))
+        bar:Show()
     end
 end
 
 -- Points the arrow at the guide's next step, unless you picked somewhere else or hid it for this step.
 -- The stop the guide is on: kept until its own steps are done, so it doesn't jump while you work.
--- The progress panel and the arrow both use it.
+-- The window's first section and the arrow both use it.
 function QCG:CurrentStop()
     local key = self.db.guideZone
     local stop = currentStop
@@ -1325,211 +1226,480 @@ function QCG:PrepItems(steps)
     return out
 end
 
----------------------------------------------------------------------- current stop
-local DONE_ICON = "|TInterface\\RAIDFRAME\\ReadyCheck-Ready:12|t "
-local TODO_ICON = "|TInterface\\RAIDFRAME\\ReadyCheck-Waiting:12|t "
-
-local function objectives(qid) return QCG:LiveObjectives(qid) end
-
--- Lines for the current stop: each step, and the objective counts of every quest being done there.
-function QCG:StopProgress(stop)
-    local lines = {}
-    local function add(done, text) lines[#lines + 1] = (done and DONE_ICON or TODO_ICON) .. text end
-    for _, x in ipairs(stop.steps) do
-        local name = "|cffffffff" .. self:Name(x.qid) .. "|r"
-        local label = x.spot and x.spot.label or "?"
-        if x.kind == "accept" and x.starter then
-            add(self:StepDone(x), "|cffaaaaaa" .. label .. "|r to start " .. name ..
-                (x.optional and "  |cff66bbff(drops here: farm while you're here)|r" or ""))
-        elseif x.kind == "accept" then
-            add(self:StepDone(x), "Pick up " .. name .. " |cffaaaaaafrom " .. label .. "|r" ..
-                (x.extra and "  |cff66bbff(other zone)|r" or ""))
-        elseif x.kind == "turnin" then
-            local ready = self:IsLogComplete(x.qid)
-            add(self:StepDone(x), "Turn in " .. name .. " |cffaaaaaato " .. label .. "|r" ..
-                (ready and "  |cff40c040ready|r" or (self:IsInLog(x.qid) and "  |cffff9933objectives not done|r" or "")))
-        else
-            local objs = objectives(x.qid)
-            add(self:StepDone(x), name .. ": |cffaaaaaa" .. (x.target and doText(x) or label) .. "|r" ..
-                (x.optional and "  |cff66bbff(mobs around here too: can finish later)|r" or ""))
-            if #objs == 0 then
-                -- Not in the log yet: the objectives from the data, one per line.
-                local q = self.Quests[x.qid]
-                local kill, item, obj = q[F.obj_kill], q[F.obj_item], q[F.obj_obj]
-                for i = 1, #(kill or {}), 2 do objs[#objs + 1] = { self:NpcName(kill[i]) .. ": 0/" .. (kill[i + 1] or 1), false } end
-                for i = 1, #(item or {}), 2 do objs[#objs + 1] = { self:ItemName(item[i]) .. ": 0/" .. (item[i + 1] or 1), false } end
-                for i = 1, #(obj or {}), 2 do objs[#objs + 1] = { self:ObjectName(obj[i]) .. ": 0/" .. (obj[i + 1] or 1), false } end
-                if #objs == 0 then
-                    local text = self:Get(x.qid, "obj_text")
-                    if text and text[1] then objs[1] = { text[1], false } end
+---------------------------------------------------------------------- clean-up
+-- Quest items in your bags that nothing needs any more: every quest that uses them is done, closed or
+-- not for this character, and none of them can be done again. Only true quest items, never gear or goods.
+local usersOf -- quest item -> the quests that use it, built once
+local SPENT = { done = true, missed = true, other = true, unavailable = true }
+function QCG:LeftoverItems()
+    if not usersOf then
+        usersOf = {}
+        for qid, q in pairs(self.Quests) do
+            for _, id in ipairs(q[F.qitems] or {}) do
+                if self:IsQuestItem(id) then
+                    usersOf[id] = usersOf[id] or {}
+                    table.insert(usersOf[id], qid)
                 end
-            end
-            -- Only this step's objective, where it can be told apart.
-            local mine = objs
-            if x.target and x.target.name then
-                local stem = x.target.name:sub(1, math.max(4, #x.target.name - 2)):lower()
-                local only = {}
-                for _, o in ipairs(objs) do
-                    if o[1]:lower():find(stem, 1, true) then only[#only + 1] = o end
-                end
-                if #only > 0 then mine = only end
-            end
-            for _, o in ipairs(mine) do
-                lines[#lines + 1] = "      " .. (o[2] and "|cff40c040" or "|cffffffff") .. o[1] .. "|r"
             end
         end
-        local items = x.kind == "turnin" and self:Get(x.qid, "qitems")
-        if items and #items > 0 then
-            local names = {}
-            for _, id in ipairs(items) do names[#names + 1] = self:ItemName(id) end
-            lines[#lines + 1] = "      |cff888888After: destroy " .. table.concat(names, ", ") .. " if still in your bags|r"
+    end
+    local out = {}
+    for id, quests in pairs(usersOf) do
+        local count = self:ItemCount(id)
+        if count > 0 then
+            local finished, keep
+            for _, qid in ipairs(quests) do
+                local s = self:Status(qid)
+                if s == "done" then finished = finished or qid end
+                if not SPENT[s] or self:IsInLog(qid) or self:IsRepeatable(qid) then keep = true; break end
+            end
+            if finished and not keep then out[#out + 1] = { destroy = id, count = count, qid = finished } end
+        end
+    end
+    table.sort(out, function(a, b) return a.destroy < b.destroy end)
+    return out
+end
+
+---------------------------------------------------------------------- the actions of a stop
+local LINE_ICON = { monster = "kill", item = "loot", object = "use" } -- the game's objective types
+
+-- "4/10" for an objective that needs more than one, or nil.
+local function countText(have, need)
+    have, need = tonumber(have), tonumber(need)
+    return need and need > 1 and math.min(have or 0, need) .. "/" .. need or nil
+end
+
+local function itemCount(target) return countText(QCG:ItemCount(target.item), target.count or 1) end
+
+-- The lines for an objective step: one, or one for each of the quest's objectives when the data
+-- can't say which of them it is. Counts are the game's own.
+local function objectiveLines(x, add)
+    local t = x.target
+    local live = QCG:IsInLog(x.qid) and QCG:LiveObjectives(x.qid) or {}
+    if t and t.name then
+        -- Worked out once for each place: it looks at every spawn of every source.
+        local said = x.said
+        if not said or said.spot ~= x.spot then
+            said = { spot = x.spot }
+            said.text, said.icon = doText(x, 3, painted)
+            x.said = said
+        end
+        local own, count = lineFor(live, t.name), nil
+        if own then
+            count = countText(own[1]:match("(%d+)%s*/%s*(%d+)"))
+        else
+            count = t.item and itemCount(t) or countText(0, t.count)
+        end
+        add({ icon = said.icon, text = said.text, count = count, done = QCG:StepDone(x) })
+        return
+    end
+    for _, o in ipairs(live) do
+        local text = o[1]:gsub("^%d+%s*/%s*%d+%s*", ""):gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", "")
+        add({ icon = LINE_ICON[o[3] or ""] or "explore", text = text, count = countText(o[1]:match("(%d+)%s*/%s*(%d+)")),
+            done = o[2] and true or QCG:StepDone(x) })
+    end
+    if #live == 0 then
+        local text = QCG:Get(x.qid, "obj_text")
+        add({ icon = "explore", text = text and text[1] or t and t.label or "Do the quest's objectives", done = QCG:StepDone(x) })
+    end
+end
+
+-- One line for each action at a stop, in order: { icon, text, count, done, note, x }. What several
+-- quests at one giver need comes under one "Talk to" line, ticked once all of it is done.
+-- `current`: the stop you're on, which also says which quest a line is for.
+function QCG:StopLines(stop, current)
+    local lines, giver = {}, nil
+    -- Returns what to say when the data doesn't know who it is.
+    local function giverLine(x, kind, unknown)
+        local name = x.spot and x.spot.label
+        if not (kind and name and name ~= "?") then giver = nil; return unknown end
+        if not (giver and giver.giver == kind .. name) then
+            giver = { icon = kind == "obj" and "use" or "talk", giver = kind .. name, done = true, x = x,
+                text = kind == "obj" and "Use " .. painted("object", name) or "Talk to " .. painted("friend", name) }
+            lines[#lines + 1] = giver
+        end
+        giver.done = giver.done and self:StepDone(x)
+    end
+    local aside = false
+    for _, x in ipairs(stop.steps) do
+        local done, quest = self:StepDone(x), painted("quest", self:Name(x.qid))
+        if x.optional and not aside then
+            aside, giver = true, nil
+            lines[#lines + 1] = { heading = "While you're here (can be finished later)" }
+        end
+        local function add(line)
+            line.x, line.under = x, giver ~= nil
+            lines[#lines + 1] = line
+            return line
+        end
+        local why = current and (x.outside or x.extra) and x.why or nil
+        if x.kind == "accept" then
+            if x.starter then
+                giver = nil
+                local farm = { target = x.starter, spot = x.spot }
+                local text, icon = doText(farm, 3, painted)
+                add({ icon = icon, text = text, done = done or self:ItemCount(x.starter.item) > 0,
+                    note = current and "Starts a quest" or nil })
+            else
+                why = giverLine(x, x.giver or (self:StarterOf(x.qid)), "Not known who gives it") or why
+            end
+            add({ icon = "accept", text = "Accept " .. quest, done = done, note = why })
+        elseif x.kind == "turnin" then
+            why = giverLine(x, (select(6, self:EnderOf(x.qid))), "Not known who takes it") or why
+            local early = current and not done and self:IsInLog(x.qid) and not self:IsLogComplete(x.qid)
+            add({ icon = "turnin", text = "Turn in " .. quest, done = done,
+                note = early and "Its objectives aren't done yet" or why, warn = early })
+        else
+            giver = nil
+            objectiveLines(x, function(line)
+                line.note = current and ("For " .. self:Name(x.qid)) or nil
+                add(line)
+            end)
         end
     end
     return lines
 end
 
--- The stop stays on show, ticked step by step, until every step of it is done.
-local function drawProgress()
-    if not progress then return end
-    local stop = QCG:CurrentStop()
-    for _, fs in ipairs(progress.lines) do fs:SetText("") end
-    if not stop then
-        progress.title:SetText("Current stop: nothing left")
-        return
+-- The rides of one trip as lines. `flying`: already in the air on the first.
+local function rideLines(legs, flying)
+    local lines = {}
+    for i, leg in ipairs(legs) do
+        lines[#lines + 1] = { icon = "goto", text = "Go to " .. QCG:BoardText(leg), note = leg.how == "Fly" and leg.from.name or nil,
+            done = flying and i == 1, leg = leg }
+        lines[#lines + 1] = { icon = leg.how:lower(), text = QCG:RideText(leg), leg = leg }
     end
-    local _, where = nextAction(stop.steps[1])
-    local lines = QCG:StopProgress(stop)
-    local legs, flying = QCG:TravelNow()
-    if #legs > 0 then
-        progress.title:SetText("Current step: |cff66ccff" .. QCG:RideText(legs[1]) .. "|r")
-        table.insert(lines, 1, "|cffffd100Then" .. (where ~= "" and (": |cffffffff" .. where .. "|r") or "|r"))
-        for i = #legs, 1, -1 do
-            table.insert(lines, 1, TODO_ICON .. QCG:RideText(legs[i]) .. (flying and i == 1 and "  |cff66bbff(on the way)|r" or ""))
-            if not (flying and i == 1) then
-                table.insert(lines, 1, TODO_ICON .. "Go to " .. QCG:BoardText(legs[i]) .. " |cffaaaaaa(" .. legs[i].from.name .. ")|r")
-            end
-        end
-    else
-        progress.title:SetText("Current stop" .. (where ~= "" and (": |cffffffff" .. where .. "|r") or ""))
-    end
-    for i, fs in ipairs(progress.lines) do
-        if i == PROGRESS_LINES and #lines > PROGRESS_LINES then
-            fs:SetText("|cff888888... " .. (#lines - PROGRESS_LINES + 1) .. " more lines (hover the step)|r")
-        else
-            fs:SetText(lines[i] or "")
-        end
-    end
+    return lines
 end
 
+-- Marks the one action to do now: the one the arrow points at, or else the first not done.
+local function markNext(section)
+    local step, first = QCG:CurrentStep(), nil
+    for _, line in ipairs(section.lines) do
+        if not line.done and not line.heading and not line.giver then
+            first = first or line
+            if section.stop and line.x == step then first = line; break end
+        end
+    end
+    if first then first.next = true end
+end
+
+-- A long shopping list is cut short until you open it, so it doesn't push the current step away.
+local PREP_LINES = 4
+local prepOpen = false
+
+-- The guide as sections, one for each step, from what rebuildSteps left in stepView.
+local function sections()
+    local out, legs = {}, nil
+    local no, stopNo = 0, 0
+    local _, flying = QCG:TravelNow()
+    local function section(s) out[#out + 1] = s; return s end
+    for _, e in ipairs(stepView) do
+        if not e.travel then legs = nil end
+        if e.prep then
+            local s = out[#out]
+            if not (s and s.prep) then s = section({ no = 0, title = "Prep: buy before you start", prep = true, lines = {} }) end
+            s.lines[#s.lines + 1] = { icon = "buy", text = "Buy " .. painted("item", QCG:ItemName(e.prep)), prep = e,
+                count = countText(QCG:ItemCount(e.prep), e.count),
+                note = e.vendor and "Sold by " .. QCG:NpcName(e.vendor) or nil }
+        elseif e.travel then
+            if not legs then
+                no, legs = no + 1, {}
+                section({ no = no, legs = legs, current = no == 1 })
+            end
+            legs[#legs + 1] = e.travel
+        elseif e.steps then
+            no, stopNo = no + 1, stopNo + 1
+            local place, coords = whereText(e.spot)
+            local away = e.spot and e.spot.map and "m" .. e.spot.map ~= QCG.db.guideZone and place ~= ""
+            section({ no = no, title = away and place or nil, coords = coords, outside = away,
+                tag = e.steps[1].finishElsewhere and "ends elsewhere" or nil, current = no == 1, stop = e, detail = stopNo == 1 })
+        elseif e.destroy then
+            local s = out[#out]
+            if not (s and s.clean) then s = section({ title = "Clean up: quest items you're finished with", clean = true, lines = {} }) end
+            s.lines[#s.lines + 1] = { icon = "destroy", text = "Destroy " .. painted("item", QCG:ItemName(e.destroy)),
+                count = e.count > 1 and "x" .. e.count or nil, note = "From " .. QCG:Name(e.qid), x = { qid = e.qid } }
+        elseif e.skipped then
+            local s = out[#out]
+            if not (s and s.closed) then s = section({ title = "Can't do these too: closed by a quest above", closed = true, lines = {} }) end
+            s.lines[#s.lines + 1] = { icon = "cross", text = painted("quest", QCG:Name(e.qid)), note = "Closed by " .. QCG:Name(e.by),
+                x = { qid = e.qid }, off = true }
+        end
+    end
+    for _, s in ipairs(out) do
+        if s.prep and not prepOpen and #s.lines > PREP_LINES then
+            local more = #s.lines - PREP_LINES + 1
+            for i = #s.lines, PREP_LINES, -1 do s.lines[i] = nil end
+            s.lines[PREP_LINES] = { text = "Show " .. more .. " more to buy", open = true }
+        end
+        if s.legs then
+            s.title = "Travel to " .. s.legs[#s.legs].to.name
+            s.lines = rideLines(s.legs, flying and s.current)
+        elseif s.stop then
+            s.lines = QCG:StopLines(s.stop, s.detail)
+        end
+        if s.current then markNext(s) end
+    end
+    return out
+end
+
+---------------------------------------------------------------------- drawing
+-- Cells of Media/GuideIcons.tga (tools/media/make_guide_icons.py draws it), and each icon's colour.
+local ICONS = {}
+for i, name in ipairs({ "talk", "accept", "turnin", "kill", "loot", "use", "explore", "fly",
+    "boat", "zeppelin", "tram", "goto", "buy", "destroy", "tick", "cross", "replan" }) do
+    local col, row = (i - 1) % 8, math.floor((i - 1) / 8)
+    ICONS[name] = { col / 8, (col + 1) / 8, row / 4, (row + 1) / 4 }
+end
+ICONS.skycutter = ICONS.zeppelin
+local GOLD, GREEN, BONE = { 1, 0.82, 0 }, { 0.35, 0.85, 0.4 }, { 0.89, 0.85, 0.77 }
+local MUTED, AMBER, LIGHT = "|cffb0a28c", "|cffffa040", "|cfff3ebdc"
+local TINT = { accept = GOLD, turnin = GOLD, tick = GREEN }
+
+local function setIcon(tex, name)
+    tex:SetTexture("Interface\\AddOns\\QuestCompletionGuide\\Media\\GuideIcons")
+    tex:SetTexCoord(unpack(ICONS[name] or ICONS["goto"]))
+    tex:SetVertexColor(unpack(TINT[name] or BONE))
+end
+
+local HEAD_HEIGHT, END_HEIGHT, CARD_GAP, LINE_MIN = 22, 10, 6, 20
+local TEXT_X, RIGHT = 32, 46 -- where a line's text starts, and the room kept for its count or tick
+local INDENT = 14 -- for what is done at the giver on the "Talk to" line above
+local rows, cards, drawn = {}, {}, {} -- frames in use, and the flat list they show
+local heights = {} -- by text: measuring is the slow part
+local measure
+
+local function lineHeight(line)
+    if line.heading then return LINE_MIN end
+    local key = line.text .. "\n" .. (line.note or "") .. (line.under and "\n" or "")
+    if not heights[key] then
+        local width = PANE - TEXT_X - RIGHT - (line.under and INDENT or 0)
+        measure.text:SetWidth(width)
+        measure.note:SetWidth(width)
+        measure.text:SetText(line.text)
+        measure.note:SetText(line.note or "")
+        heights[key] = math.max(LINE_MIN, math.ceil(measure.text:GetStringHeight())
+            + (line.note and math.ceil(measure.note:GetStringHeight()) + 1 or 0) + 6)
+    end
+    return heights[key]
+end
+
+local function rowHeight(r)
+    return r.line and lineHeight(r.line) or r.head and HEAD_HEIGHT or END_HEIGHT
+end
+
+local function makeRow()
+    local row = CreateFrame("Button", nil, pane)
+    row:SetWidth(PANE)
+    row.hover = row:CreateTexture(nil, "HIGHLIGHT")
+    row.hover:SetAllPoints()
+    row.hover:SetColorTexture(1, 1, 1, 0.05)
+    row.next = row:CreateTexture(nil, "BORDER") -- behind the one action to do next
+    row.next:SetPoint("TOPLEFT", 2, 0)
+    row.next:SetPoint("BOTTOMRIGHT")
+    row.next:SetColorTexture(1, 0.62, 0.2, 0.22)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(16, 16)
+    row.icon:SetPoint("TOPLEFT", 10, -2)
+    row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    row.text:SetPoint("TOPLEFT", TEXT_X, -3)
+    row.text:SetWidth(PANE - TEXT_X - RIGHT)
+    row.note = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.note:SetPoint("TOPLEFT", row.text, "BOTTOMLEFT", 0, -1)
+    row.note:SetWidth(PANE - TEXT_X - RIGHT)
+    row.small = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") -- section titles
+    row.small:SetPoint("LEFT", 10, 0)
+    row.tag = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.tag:SetPoint("RIGHT", -10, 0)
+    row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    row.right:SetPoint("TOPRIGHT", -10, -3)
+    row.right:SetJustifyH("RIGHT")
+    for _, fs in ipairs({ row.text, row.note, row.small }) do fs:SetJustifyH("LEFT") end
+    row.tick = row:CreateTexture(nil, "ARTWORK")
+    row.tick:SetSize(14, 14)
+    row.tick:SetPoint("TOPRIGHT", -10, -3)
+    setIcon(row.tick, "tick")
+    return row
+end
+
+local function fillHead(row, s)
+    local title = s.no and "Step " .. s.no .. (s.title and "  " or "") or ""
+    row.small:SetText((s.current and LIGHT or MUTED) .. title .. "|r"
+        .. (s.title and (s.outside and AMBER or s.current and LIGHT or MUTED) .. s.title .. "|r" or ""))
+    row.tag:SetText((s.tag and AMBER .. s.tag .. "|r   " or "") .. MUTED .. (s.coords or "") .. "|r")
+end
+
+local function fillLine(row, line, s)
+    if line.heading then
+        row.small:SetText("|cffffd100" .. line.heading .. "|r")
+        return
+    end
+    if line.icon then setIcon(row.icon, line.icon) end
+    row.text:SetText(LIGHT .. line.text:gsub("|r", LIGHT))
+    row.note:SetText(line.note and (line.warn and AMBER or MUTED) .. line.note .. "|r" or "")
+    row.right:SetText(not line.done and line.count or "")
+    local dim = (line.done or line.off) and 0.5 or 1
+    row.icon:SetAlpha(dim)
+    row.text:SetAlpha(dim)
+    row.note:SetAlpha(dim)
+end
+
+local drawing = false
+local function draw()
+    if drawing then return end
+    drawing = true
+    local view = pane:GetHeight()
+    -- The furthest it scrolls: the last rows that fill the window.
+    local last, room = #drawn, view
+    while last > 0 do
+        room = room - rowHeight(drawn[last])
+        if room < 0 then break end
+        last = last - 1
+    end
+    offset = math.max(0, math.min(offset, last))
+    slider:SetMinMaxValues(0, last)
+    slider:SetValue(offset)
+    slider:SetShown(last > 0)
+
+    local y, used, card, usedCards = 0, 0, nil, 0
+    for i = offset + 1, #drawn do
+        if y >= view then break end
+        local r, height = drawn[i], rowHeight(drawn[i])
+        if not card or card.section ~= r.section then
+            usedCards = usedCards + 1
+            card = cards[usedCards]
+            if not card then
+                card = { back = pane:CreateTexture(nil, "BACKGROUND"), edge = pane:CreateTexture(nil, "BORDER") }
+                card.edge:SetColorTexture(1, 0.82, 0, 0.9)
+                card.edge:SetWidth(2)
+                card.edge:SetPoint("TOPLEFT", card.back)
+                card.edge:SetPoint("BOTTOMLEFT", card.back)
+                cards[usedCards] = card
+            end
+            card.section, card.top = r.section, y
+            card.back:ClearAllPoints()
+            card.back:SetPoint("TOPLEFT", 0, -y)
+            card.back:SetWidth(PANE)
+            if r.section.current then card.back:SetColorTexture(1, 0.78, 0.42, 0.13) else card.back:SetColorTexture(1, 0.9, 0.75, 0.045) end
+            card.back:Show()
+            card.edge:SetShown(r.section.current or false)
+        end
+        if r.line or r.head then
+            used = used + 1
+            local row = rows[used] or makeRow()
+            rows[used] = row
+            row.entry = r
+            row:SetHeight(height)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -y)
+            for _, fs in ipairs({ row.text, row.note, row.small, row.tag, row.right }) do fs:SetText("") end
+            local action = r.line and not r.line.heading
+            local inset = action and r.line.under and INDENT or 0
+            row.icon:SetPoint("TOPLEFT", 10 + inset, -2)
+            row.text:SetPoint("TOPLEFT", TEXT_X + inset, -3)
+            row.text:SetWidth(PANE - TEXT_X - RIGHT - inset)
+            row.note:SetWidth(PANE - TEXT_X - RIGHT - inset)
+            row.next:SetShown(action and r.line.next or false)
+            row.icon:SetShown(action and r.line.icon and true or false)
+            row.tick:SetShown(action and r.line.done or false)
+            row:EnableMouse(action or false)
+            if r.head then fillHead(row, r.section) else fillLine(row, r.line, r.section) end
+            row:Show()
+        end
+        y = y + height
+        card.back:SetHeight(math.max(1, math.min(y - (r.last and CARD_GAP or 0), view) - card.top))
+    end
+    for i = used + 1, #rows do rows[i]:Hide() end
+    for i = usedCards + 1, #cards do cards[i].back:Hide(); cards[i].edge:Hide() end
+    drawing = false
+end
+
+-- The whole window: works out what is left, and scrolls back to the top when the step changes.
+local lastNow
 function QCG:RefreshGuide()
     if not (frame and frame:IsShown()) then return end
     rebuildSteps()
-    drawSteps()
-    drawProgress()
-end
-
-local function makeSlider(parent, top, bottom, x, onChange)
-    local s = CreateFrame("Slider", nil, parent)
-    s:SetPoint("TOPLEFT", x, top)
-    s:SetPoint("BOTTOMLEFT", x, bottom)
-    s:SetWidth(16)
-    s:SetOrientation("VERTICAL")
-    s:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
-    s:SetValueStep(1)
-    s:SetObeyStepOnDrag(true)
-    s:SetScript("OnValueChanged", function(_, v) onChange(math.floor(v + 0.5)) end)
-    return s
-end
-
-local function makeRows(parent, n, x, y, width)
-    local rows = {}
-    for i = 1, n do
-        local row = CreateFrame("Button", nil, parent)
-        row:SetSize(width, ROW_HEIGHT)
-        row:SetPoint("TOPLEFT", x, y - (i - 1) * ROW_HEIGHT)
-        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-        row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        row.left:SetPoint("LEFT", 2, 0)
-        row.left:SetJustifyH("LEFT")
-        row.left:SetWordWrap(false)
-        row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        row.right:SetPoint("RIGHT", -2, 0)
-        row.right:SetJustifyH("RIGHT")
-        row.right:SetWordWrap(false)
-        rows[i] = row
+    wipe(drawn)
+    local list = sections()
+    for _, s in ipairs(list) do
+        drawn[#drawn + 1] = { head = true, section = s }
+        for _, line in ipairs(s.lines) do drawn[#drawn + 1] = { line = line, section = s } end
+        drawn[#drawn + 1] = { last = true, section = s }
     end
-    return rows
+    local now = self:CurrentStop()
+    if now ~= lastNow then lastNow, offset = now, 0 end
+    draw()
 end
+QCG.guideRows = drawn -- for tools/test
 
-local function stepEnter(row)
-    local e = row.entry
-    if e and e.prep then
-        GameTooltip:SetOwner(row, "ANCHOR_NONE")
-        GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
-        GameTooltip:AddLine("Buy " .. e.count .. " x " .. QCG:ItemName(e.prep), 1, 0.82, 0)
-        GameTooltip:AddLine("Handed in for: " .. table.concat(e.quests, ", "), 1, 1, 1, true)
-        GameTooltip:AddLine(e.vendor and ("Sold by " .. QCG:NpcName(e.vendor) .. ", or the Auction House") or "Auction House", 0.7, 0.7, 0.7, true)
-        if e.vendor then GameTooltip:AddLine("Click: point the arrow at the vendor", 0.5, 0.5, 0.5) end
-        GameTooltip:Show()
-        return
-    end
-    if e and e.travel then
-        local leg = e.travel
-        GameTooltip:SetOwner(row, "ANCHOR_NONE")
-        GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
-        GameTooltip:AddLine(QCG:RideText(leg), 0.4, 0.8, 1)
-        GameTooltip:AddLine("From " .. QCG:BoardText(leg) .. " (" .. leg.from.name .. ")", 1, 1, 1, true)
-        if leg.how == "Fly" and not QCG.flightsKnown then
-            GameTooltip:AddLine("The game didn't say which flight paths you know, so this may be one you don't.", 1, 0.6, 0.2, true)
+local function rowEnter(row)
+    local line = row.entry and row.entry.line
+    if not line or line.heading or line.open then return end
+    local tt = GameTooltip
+    tt:SetOwner(row, "ANCHOR_NONE")
+    tt:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
+    local hint = "Click: point the arrow here"
+    if line.prep then
+        local e = line.prep
+        tt:AddLine("Buy " .. e.count .. " x " .. QCG:ItemName(e.prep), 1, 0.82, 0)
+        tt:AddLine("Handed in for: " .. table.concat(e.quests, ", "), 1, 1, 1, true)
+        tt:AddLine(e.vendor and ("Sold by " .. QCG:NpcName(e.vendor) .. ", or the Auction House") or "Auction House", 0.7, 0.7, 0.7, true)
+        hint = e.vendor and "Click: point the arrow at the vendor"
+    elseif line.leg then
+        tt:AddLine(QCG:RideText(line.leg), 0.4, 0.8, 1)
+        tt:AddLine("From " .. QCG:BoardText(line.leg) .. " (" .. line.leg.from.name .. ")", 1, 1, 1, true)
+        if line.leg.how == "Fly" and not QCG.flightsKnown then
+            tt:AddLine("The game didn't say which flight paths you know, so this may be one you don't.", 1, 0.6, 0.2, true)
         end
-        GameTooltip:AddLine("Click: point the arrow there", 0.5, 0.5, 0.5)
-        GameTooltip:Show()
-        return
-    end
-    if not (e and e.qid) then return end
-    GameTooltip:SetOwner(row, "ANCHOR_NONE")
-    GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
-    if e.skipped then
-        QCG:QuestTooltip(GameTooltip, e.qid)
-        GameTooltip:Show()
-        return
-    end
-    local _, where = nextAction(e.steps[1])
-    if #e.steps > 1 then GameTooltip:AddLine(#e.steps .. " steps here, within " .. NEARBY .. " yards", 0.4, 0.73, 1) end
-    if where ~= "" then GameTooltip:AddLine(where, 1, 1, 1) end
-    for _, x in ipairs(e.steps) do
-        local text = nextAction(x)
-        GameTooltip:AddLine(stepText(x) .. "  |cffaaaaaa" .. text .. "|r", 1, 1, 1, true)
-        if x.why then GameTooltip:AddLine("   " .. x.why, 1, 0.6, 0.2) end
-    end
-    if #e.steps == 1 then
-        GameTooltip:AddLine(" ")
-        QCG:QuestTooltip(GameTooltip, e.qid)
     else
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Click: point the arrow here", 0.5, 0.5, 0.5)
+        QCG:QuestTooltip(tt, line.x.qid)
+        if line.x.why then tt:AddLine(line.x.why, 1, 0.6, 0.2, true) end
+        if not (line.x.spot and line.x.spot.map) then hint = nil end
     end
-    GameTooltip:Show()
+    if hint then tt:AddLine(hint, 0.5, 0.5, 0.5) end
+    tt:Show()
 end
 
-local function stepClick(row)
-    local e = row.entry
-    if e and e.prep and e.vendor then
-        local map, x, y = QCG:SpawnOf("npc", e.vendor)
-        if map then QCG:SetTarget(map, x, y, QCG:NpcName(e.vendor), "Buy " .. QCG:ItemName(e.prep), "manual") end
-        return
+local function rowClick(row)
+    local line = row.entry and row.entry.line
+    if not line then return end
+    if line.open then
+        prepOpen = true
+        QCG:RefreshGuide()
+    elseif line.prep then
+        local vendor = line.prep.vendor
+        local map, x, y
+        if vendor then map, x, y = QCG:SpawnOf("npc", vendor) end
+        if map then QCG:SetTarget(map, x, y, QCG:NpcName(vendor), "Buy " .. QCG:ItemName(line.prep.prep), "manual") end
+    elseif line.leg then
+        local from = line.leg.from
+        QCG:SetTarget(from.map, from.x, from.y, QCG:BoardText(line.leg), QCG:RideText(line.leg), "manual")
+    elseif line.x and line.x.kind then
+        local sp = line.x.spot
+        if not (sp and sp.map and QCG:SetTarget(sp.map, sp.x, sp.y, nextAction(line.x), stepText(line.x), "manual")) then
+            print("|cffffd100QuestCompletionGuide|r no map location for this step of " .. QCG:Name(line.x.qid))
+        end
     end
-    if e and e.travel then
-        local from = e.travel.from
-        QCG:SetTarget(from.map, from.x, from.y, QCG:BoardText(e.travel), QCG:RideText(e.travel), "manual")
-        return
-    end
-    if not (e and e.steps) then return end
-    local first = e.steps[1]
-    local text, _, sp = nextAction(first)
-    if not (sp and sp.map and QCG:SetTarget(sp.map, sp.x, sp.y, text, KIND_TEXT[first.kind] .. ": " .. QCG:Name(first.qid), "manual")) then
-        print("|cffffd100QuestCompletionGuide|r no map location for this step of " .. QCG:Name(first.qid))
-    end
+end
+
+-- A small button with one of our icons.
+local function iconButton(name, size, tip, onClick)
+    local b = CreateFrame("Button", nil, frame)
+    b:SetSize(size, size)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints()
+    setIcon(b.icon, name)
+    b:SetScript("OnEnter", function(self)
+        self.icon:SetVertexColor(unpack(GOLD))
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        tip(GameTooltip)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function(self)
+        setIcon(self.icon, name)
+        GameTooltip_Hide()
+    end)
+    b:SetScript("OnClick", onClick)
+    return b
 end
 
 local function createFrame()
@@ -1538,12 +1708,9 @@ local function createFrame()
     local pos = QCG.db.guidePos
     if pos then frame:SetPoint(pos[1], UIParent, pos[1], pos[2], pos[3]) else frame:SetPoint("CENTER", 0, 20) end
     frame:SetFrameStrata("HIGH")
-    frame:SetBackdrop({
-        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-        tile = true, tileSize = 32, edgeSize = 24,
-        insets = { left = 6, right = 6, top = 6, bottom = 6 },
-    })
+    frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    frame:SetBackdropColor(0.075, 0.060, 0.043, 0.95)
+    frame:SetBackdropBorderColor(0.42, 0.32, 0.19, 1)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
@@ -1556,64 +1723,65 @@ local function createFrame()
     frame:SetClampedToScreen(true)
     -- Not closed by Esc: only the close button (or /qcg guide) closes it.
 
-    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOP", 0, -12)
-    title:SetText("Quest Completion Guide: guide")
-    local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", -2, -2)
-    close:SetScript("OnClick", function() QCG.db.guideOpen = false; frame:Hide() end)
-
-    -- The steps. The zone is picked in the quest list; its Guide button opens it here.
-    local stepsPane = CreateFrame("Frame", nil, frame)
-    stepsPane:SetPoint("TOPLEFT", 12, -34)
-    stepsPane:SetPoint("BOTTOMRIGHT", -12, 12)
-    header = stepsPane:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    header:SetPoint("TOPLEFT", 4, -4)
-    local replan = CreateFrame("Button", nil, stepsPane, "UIPanelButtonTemplate")
-    replan:SetSize(80, 20)
-    replan:SetPoint("TOPRIGHT", -24, -2)
-    replan:SetText("Re-plan")
-    replan:SetScript("OnClick", function()
+    -- Top: the zone, how much of it is done, and the buttons. The zone is picked in the quest list.
+    header = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    header:SetTextColor(0.95, 0.92, 0.86) -- gold is kept for quests and what to do next
+    header:SetPoint("TOPLEFT", EDGE + 2, -10)
+    header:SetWidth(WIDTH - 90)
+    header:SetJustifyH("LEFT")
+    header:SetWordWrap(false)
+    sub = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sub:SetPoint("TOPLEFT", EDGE + 2, -30)
+    sub:SetWidth(WIDTH - 2 * EDGE)
+    sub:SetJustifyH("LEFT")
+    sub:SetTextColor(0.69, 0.64, 0.55)
+    local track = frame:CreateTexture(nil, "ARTWORK")
+    track:SetColorTexture(1, 1, 1, 0.10)
+    track:SetPoint("TOPLEFT", EDGE, -46)
+    track:SetSize(WIDTH - 2 * EDGE, 3)
+    bar = frame:CreateTexture(nil, "OVERLAY")
+    bar:SetColorTexture(1, 0.82, 0, 0.9)
+    bar:SetPoint("TOPLEFT", track)
+    bar:SetHeight(3)
+    iconButton("cross", 14, function(tt) tt:AddLine("Close") end, function()
+        QCG.db.guideOpen = false
+        frame:Hide()
+    end):SetPoint("TOPRIGHT", -EDGE - 2, -11)
+    iconButton("replan", 16, function(tt)
+        tt:AddLine("Re-plan")
+        tt:AddLine("Works the route out again from where you are.", 1, 1, 1, true)
+        tt:AddLine(string.format("Planned route: about %d yards. A step in orange is outside this zone.", QCG.lastTravel or 0), 0.7, 0.7, 0.7, true)
+    end, function()
         QCG:GuidePlan(QCG.db.guideZone, true)
         QCG:RefreshGuide()
         QCG:UpdateGuideTarget()
-    end)
-    sub = stepsPane:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    sub:SetPoint("TOPLEFT", 4, -26)
-    sub:SetWidth(PANE + 10)
-    sub:SetJustifyH("LEFT")
-    local rowsTop = -46 - PROGRESS_HEIGHT - 6
-    stepRows = makeRows(stepsPane, math.floor((HEIGHT - 46 + rowsTop - 8) / ROW_HEIGHT), 0, rowsTop, PANE)
-    for _, row in ipairs(stepRows) do
-        row.left:SetPoint("RIGHT", -170, 0)
-        row.right:SetWidth(166)
-        row:SetScript("OnEnter", stepEnter)
-        row:SetScript("OnLeave", GameTooltip_Hide)
-        row:SetScript("OnClick", stepClick)
-    end
-    stepSlider = makeSlider(stepsPane, rowsTop, 4, PANE + 4, function(v) if v ~= stepOffset then stepOffset = v; drawSteps() end end)
+    end):SetPoint("TOPRIGHT", -EDGE - 26, -10)
 
-    -- Top: the current stop's progress, above the steps.
-    progress = CreateFrame("Frame", nil, stepsPane, "BackdropTemplate")
-    progress:SetPoint("TOPLEFT", 0, -44)
-    progress:SetPoint("TOPRIGHT", 0, -44)
-    progress:SetHeight(PROGRESS_HEIGHT)
-    progress:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileSize = 16, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    progress:SetBackdropColor(0, 0, 0, 0.6)
-    progress.title = progress:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    progress.title:SetPoint("TOPLEFT", 8, -7)
-    progress.lines = {}
-    for i = 1, PROGRESS_LINES do
-        local fs = progress:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        fs:SetPoint("TOPLEFT", 10, -10 - i * 14)
-        fs:SetPoint("RIGHT", -8, 0)
-        fs:SetJustifyH("LEFT")
-        fs:SetWordWrap(false)
-        progress.lines[i] = fs
-    end
-    stepsPane:EnableMouseWheel(true)
-    stepsPane:SetScript("OnMouseWheel", function(_, d) stepOffset = math.max(0, stepOffset - d * 3); drawSteps() end)
+    -- The steps, a section each.
+    pane = CreateFrame("Frame", nil, frame)
+    pane:SetPoint("TOPLEFT", EDGE, -TOP)
+    pane:SetSize(PANE, HEIGHT - TOP - EDGE)
+    pane:SetClipsChildren(true)
+    pane:EnableMouseWheel(true)
+    pane:SetScript("OnMouseWheel", function(_, d) offset = offset - d * 2; draw() end)
+    measure = makeRow()
+    measure:Hide()
+
+    slider = CreateFrame("Slider", nil, frame)
+    slider:SetPoint("TOPRIGHT", -3, -TOP)
+    slider:SetSize(6, HEIGHT - TOP - EDGE)
+    slider:SetOrientation("VERTICAL")
+    local thumb = slider:CreateTexture(nil, "ARTWORK")
+    thumb:SetColorTexture(1, 1, 1, 0.28)
+    thumb:SetSize(4, 48)
+    slider:SetThumbTexture(thumb)
+    slider:SetValueStep(1)
+    slider:SetObeyStepOnDrag(true)
+    slider:SetScript("OnValueChanged", function(_, v)
+        if drawing then return end
+        offset = math.floor(v + 0.5)
+        draw()
+    end)
 
     frame:SetScript("OnShow", function()
         if not QCG.db.guideZone then QCG.db.guideZone = QCG:CurrentZoneKey() end
@@ -1634,9 +1802,10 @@ function QCG:OpenGuide(key)
     if not frame then createFrame() end
     key = key or self:CurrentZoneKey()
     if key and key ~= self.db.guideZone then
+        prepOpen = false
         self.db.guideZone = key
         self:GuidePlan(key, true)
-        stepOffset = 0
+        offset = 0
     end
     self.db.guideOpen = true
     if frame:IsShown() then self:RefreshGuide() else frame:Show() end
@@ -1677,13 +1846,6 @@ C_Timer.NewTicker(2, function()
         QCG:RefreshGuide()
         QCG:UpdateGuideTarget()
     end
-end)
-
--- Bags change: redraw so prep rows drop off as soon as you have the items.
-local bags = CreateFrame("Frame")
-bags:RegisterEvent("BAG_UPDATE_DELAYED")
-bags:SetScript("OnEvent", function()
-    if frame and frame:IsShown() then drawSteps() end
 end)
 
 QCG:OnRefresh(function()

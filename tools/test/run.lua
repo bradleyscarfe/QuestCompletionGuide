@@ -7,7 +7,7 @@ local function noop() end
 -- A frame or texture: any method not defined is a no-op returning nil.
 local Obj = {}
 Obj.__index = function(t, k)
-    if k == "lines" or k == "atlas" then return nil end
+    if type(k) ~= "string" or not k:find("^%u") then return nil end -- a field, not a method
     local v = rawget(Obj, k)
     if v ~= nil then return v end
     return noop
@@ -19,6 +19,13 @@ function Obj:RegisterEvent(e) self.events[e] = true; frames_by_event[e] = frames
 function Obj:Show() self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
 function Obj:Hide() self.shown = false end
 function Obj:IsShown() return self.shown end
+function Obj:SetShown(on) if on then self:Show() else self.shown = false end end
+function Obj:SetSize(w, h) self.w, self.h = w, h end
+function Obj:SetWidth(w) self.w = w end
+function Obj:SetHeight(h) self.h = h end
+function Obj:GetWidth() return self.w or 0 end
+function Obj:GetHeight() return self.h or 0 end
+function Obj:GetStringHeight() return self:GetText() == "" and 0 or 12 end
 function Obj:SetText(t) rawset(self, "_text", t) end
 function Obj:GetText() return rawget(self, "_text") or "" end
 function Obj:CreateFontString() return newObj("FontString") end
@@ -151,6 +158,22 @@ end
 collectgarbage("collect")
 local dataKB = collectgarbage("count") - before
 
+-- A stop's lines as the guide window shows them, checked: each has an icon we drew and its text.
+local GUIDE_ICONS = {}
+for name in ("talk accept turnin kill loot use explore destroy"):gmatch("%a+") do GUIDE_ICONS[name] = true end
+function stopText(stop, current)
+    local out = {}
+    for _, l in ipairs(ns.StopLines(ns, stop, current)) do
+        if l.heading then
+            out[#out + 1] = "  " .. l.heading
+        else
+            assert(GUIDE_ICONS[l.icon] and l.text and l.text ~= "" and l.x, "a line without an icon, text or step")
+            out[#out + 1] = (l.done and "[x] " or "[ ] ") .. l.icon .. ": " .. l.text .. (l.count and "  " .. l.count or "") .. (l.note and "  -- " .. l.note or "")
+        end
+    end
+    return table.concat(out, "\n")
+end
+
 local function fire(event, ...)
     for _, f in ipairs(frames_by_event[event] or {}) do f.scripts.OnEvent(f, event, ...) end
 end
@@ -229,7 +252,7 @@ QCG.db.guideZone = "m1429"
 QCG:ToggleGuide()
 local stop
 for _, e in ipairs(QCG.guideSteps) do if e.steps then stop = e; break end end
-io.write("--- current stop ---\n", table.concat(QCG:StopProgress(stop), "\n"), "\n")
+io.write("--- current stop ---\n", stopText(stop, true), "\n")
 QCG:ToggleGuide()
 QCG:UpdateGuideTarget()
 local t = QCG:GetTarget()
@@ -274,7 +297,7 @@ table.insert(LOG, 7)
 DONE[4] = 0
 OBJECTIVES[7] = { { text = "2/10 Kobold Vermin slain", numFulfilled = 2, numRequired = 10, finished = false } }
 fire("QUEST_LOG_UPDATE"); runTimers()
-local shown = table.concat(QCG:StopProgress({ steps = { { kind = "do", qid = 7, spot = { label = "Kill Kobold Vermin" } } } }), "\n")
+local shown = stopText({ steps = { { kind = "do", qid = 7, target = QCG:ObjectiveTargets(7)[1], spot = {} } } }, true)
 io.write(shown, "\n")
 assert(shown:find("2/10"), "objective count not shown")
 
@@ -470,6 +493,48 @@ for qid in pairs(QCG.Quests) do
         line.finished = false; expect(false, "lost again")
     end
 end
+-- Every quest's lines can be drawn: taken, done and handed in, on the stop you're on and later ones.
+local lineCount = 0
+for qid in pairs(QCG.Quests) do
+    local steps = { { kind = "accept", qid = qid, spot = {} } }
+    for _, t in ipairs(QCG:ObjectiveTargets(qid)) do steps[#steps + 1] = { kind = "do", qid = qid, target = t, spot = t.spots[1] or {} } end
+    steps[#steps + 1] = { kind = "do", qid = qid, spot = {} }
+    steps[#steps + 1] = { kind = "turnin", qid = qid, spot = { label = (select(5, QCG:EnderOf(qid))) } }
+    LOG = qid % 2 == 0 and { qid } or {}
+    QCG:Resync()
+    for _, current in ipairs({ true, false }) do
+        local _, n = stopText({ steps = steps }, current):gsub("\n", "")
+        lineCount = lineCount + n + 1
+    end
+end
+io.write("lines drawn for every quest: ", lineCount, "\n")
+
+-- Clean-up: a quest item shows once its quests are done and it's still in the bags, and never while
+-- another quest needs it. Items that aren't true quest items never do.
+LOG, READY, FLAGGED, DONE, BAGS = {}, {}, {}, {}, {}
+local users = {}
+for qid, q in pairs(QCG.Quests) do
+    for _, id in ipairs(q[QCG.QuestFields.qitems] or {}) do users[id] = users[id] or {}; table.insert(users[id], qid); BAGS[id] = 1 end
+end
+QCG:Resync(); runTimers()
+assert(#QCG:LeftoverItems() == 0, "an item was called finished with before any quest was done")
+for qid in pairs(QCG.Quests) do DONE[#DONE + 1] = qid end
+QCG:Resync(); runTimers()
+local left = QCG:LeftoverItems()
+for _, e in ipairs(left) do
+    assert(QCG:IsQuestItem(e.destroy))
+    for _, qid in ipairs(users[e.destroy]) do assert(not QCG:IsRepeatable(qid)) end
+end
+assert(#left > 2000)
+DONE = { users[left[1].destroy][1] }
+QCG:Resync(); runTimers()
+local shared = 0
+for _, list in pairs(users) do if #list > 1 then shared = shared + 1 end end
+for _, e in ipairs(QCG:LeftoverItems()) do
+    for _, qid in ipairs(users[e.destroy]) do local s = QCG:Status(qid); assert(s == "done" or s == "other" or s == "missed" or s == "unavailable") end
+end
+io.write("clean-up: ", #left, " items once everything is done, ", shared, " shared by several quests\n")
+BAGS, DONE = {}, {}
 C_QuestLog.GetQuestObjectives = realObjectives
 io.write(("items taken as collected wrongly: %d of %d quests %s\n"):format(#wrong, tried, wrong[1] or ""))
 assert(#wrong == 0)
