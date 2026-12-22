@@ -38,7 +38,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   stop, using only flight paths you have discovered. The arrow points at the flight
   master, and the step goes when you land.
 - The world map shows a pin on every quest giver with a quest you can take now.
-- `/qcg map` turns the pins on or off; `/qcg sync` reads your completed quests again.
+- `/qcg map` turns the pins on or off; `/qcg status` (what the addon sees), `/qcg sync` reads your completed quests again.
 
 Quests you can't take are hidden everywhere unless you ask for them in Filters:
 other classes and races, professions you haven't learned (or not at the skill

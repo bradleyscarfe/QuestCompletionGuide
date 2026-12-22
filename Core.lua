@@ -171,13 +171,24 @@ local function readLog()
             end
         end
     end
-    for i = 1, GetNumQuestLogEntries() do
-        local title, _, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
-        if not isHeader and title then
-            logNames[title] = true
-            if questID and questID > 0 then
-                inLog[questID] = true
-                if isComplete == 1 or isComplete == true then logComplete[questID] = true end
+    -- WoW Forever has only the newer quest log functions; the older ones are for Classic Era.
+    if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
+        for i = 1, C_QuestLog.GetNumQuestLogEntries() or 0 do
+            local info = C_QuestLog.GetInfo(i)
+            if info and not info.isHeader and info.questID and info.questID > 0 then
+                inLog[info.questID] = true
+                if info.title then logNames[info.title] = true end
+            end
+        end
+    elseif GetNumQuestLogEntries and GetQuestLogTitle then
+        for i = 1, GetNumQuestLogEntries() do
+            local title, _, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
+            if not isHeader and title then
+                logNames[title] = true
+                if questID and questID > 0 then
+                    inLog[questID] = true
+                    if isComplete == 1 or isComplete == true then logComplete[questID] = true end
+                end
             end
         end
     end
@@ -188,6 +199,18 @@ local function readLog()
             if not inLog[qid] and flagged(qid) then completed[qid] = true end
         end
     end
+end
+
+-- Whether the game's answer for a quest differs from what we last read: something was missed.
+function QCG:QuestChanged(qid)
+    local L = C_QuestLog
+    if not L then return false end
+    if L.IsOnQuest and (L.IsOnQuest(qid) and true or false) ~= (inLog[qid] == true) and not completed[qid] then return true end
+    if L.IsQuestFlaggedCompleted and not completed[qid] and L.IsQuestFlaggedCompleted(qid) then
+        completed[qid] = true
+        return true
+    end
+    return false
 end
 
 function QCG:IsCompleted(qid) return completed[qid] == true end
@@ -225,8 +248,13 @@ function QCG:Flags(qid) return (Quests[qid] and Quests[qid][F.flags]) or 0 end
 function QCG:HasFlag(qid, flag) return band(self:Flags(qid), flag) ~= 0 end
 
 function QCG:ItemName(id)
-    local name = GetItemInfo and GetItemInfo(id)
+    local get = C_Item and C_Item.GetItemInfo or GetItemInfo
+    local name = get and get(id)
     return name or (Items[id] and Items[id][1]) or ("Item " .. id)
+end
+function QCG:ItemCount(id)
+    local get = C_Item and C_Item.GetItemCount or GetItemCount
+    return get and get(id) or 0
 end
 function QCG:NpcName(id) return (Npcs[id] and Npcs[id][1]) or ("NPC " .. id) end
 function QCG:ObjectName(id) return (Objects[id] and Objects[id][1]) or ("Object " .. id) end
@@ -476,7 +504,17 @@ end
 local listeners = {}
 function QCG:OnRefresh(fn) listeners[#listeners + 1] = fn end
 
-local pending = false
+-- Runs one part on its own: an error in it is reported, and the rest still runs. /qcg status lists
+-- them.
+local errors = {}
+local function try(what, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if ok then return end
+    if not errors[what] then geterrorhandler()("QuestCompletionGuide, " .. what .. ": " .. tostring(err)) end
+    errors[what] = tostring(err)
+end
+
+local pending, logChanged = false, false
 function QCG:Invalidate()
     wipe(statusCache)
     wipe(reasonCache)
@@ -484,61 +522,20 @@ function QCG:Invalidate()
     pending = true
     C_Timer.After(0.3, function()
         pending = false
-        for _, fn in ipairs(listeners) do fn() end
+        if logChanged then
+            logChanged = false
+            try("reading the quest log", readLog)
+        end
+        wipe(statusCache)
+        wipe(reasonCache)
+        for i, fn in ipairs(listeners) do try("redrawing " .. i, fn) end
     end)
 end
 
----------------------------------------------------------------------- kill counts
--- Our own count of kills for quests in the log, for objectives the game reports only as 0/1.
-local function killStore()
-    local who = (UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "?")
-    QCG.db.kills = QCG.db.kills or {}
-    QCG.db.kills[who] = QCG.db.kills[who] or {}
-    return QCG.db.kills[who]
-end
-
-function QCG:KillCount(qid, npc)
-    local k = killStore()[qid]
-    return k and k[npc] or 0
-end
-
-local function onKill(destGUID)
-    local kind, _, _, _, _, npc = strsplit("-", destGUID or "")
-    if kind ~= "Creature" then return end
-    npc = tonumber(npc)
-    if not npc then return end
-    local store
-    for qid in pairs(inLog) do
-        local q = Quests[qid]
-        local kill = q and q[F.obj_kill]
-        if kill and not logComplete[qid] then
-            for i = 1, #kill, 2 do
-                if kill[i] == npc then
-                    store = store or killStore()
-                    store[qid] = store[qid] or {}
-                    store[qid][npc] = math.min((store[qid][npc] or 0) + 1, kill[i + 1] or 1)
-                    QCG:Invalidate()
-                end
-            end
-        end
-    end
-end
-
-local function isOurs(guid)
-    if guid == UnitGUID("player") or guid == UnitGUID("pet") then return true end
-    for i = 1, 4 do
-        if guid == UnitGUID("party" .. i) or guid == UnitGUID("partypet" .. i) then return true end
-    end
-    return false
-end
-
--- Kills for quests that left the log are forgotten.
-local function pruneKills()
-    if not QCG.db then return end
-    local store = killStore()
-    for qid in pairs(store) do
-        if not inLog[qid] then store[qid] = nil end
-    end
+-- The quest log changed: read it again, once for a burst of events.
+function QCG:LogChanged()
+    logChanged = true
+    self:Invalidate()
 end
 
 ---------------------------------------------------------------------- events
@@ -547,7 +544,9 @@ local function safeRegister(event) pcall(ev.RegisterEvent, ev, event) end
 safeRegister("ADDON_LOADED")
 safeRegister("PLAYER_LOGIN")
 
+local seen = {} -- event -> times, for /qcg status
 ev:SetScript("OnEvent", function(_, event, arg1)
+    seen[event] = (seen[event] or 0) + 1
     if event == "ADDON_LOADED" and arg1 == ADDON then
         QuestCompletionGuideDB = QuestCompletionGuideDB or {}
         local db = QuestCompletionGuideDB
@@ -566,28 +565,27 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if (db.version or 0) < 2 then db.listLocked = false; db.version = 2 end
         QCG.db = db
     elseif event == "PLAYER_LOGIN" then
-        readPlayer(); readCompleted(); readLog()
-        if C_Calendar and C_Calendar.OpenCalendar then pcall(C_Calendar.OpenCalendar) end
-        readHolidays()
+        -- Events first, so nothing that goes wrong below can leave us deaf to them.
         for _, e in ipairs({ "QUEST_TURNED_IN", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "PLAYER_LEVEL_UP",
             "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_UPDATE", "QUEST_REMOVED",
-            "SKILL_LINES_CHANGED", "CALENDAR_UPDATE_EVENT_LIST", "COMBAT_LOG_EVENT_UNFILTERED" }) do
+            "SKILL_LINES_CHANGED", "CALENDAR_UPDATE_EVENT_LIST" }) do
             safeRegister(e)
         end
-        if QCG.OnLogin then QCG:OnLogin() end
+        QCG.db.kills = nil -- our own kill counts, no longer kept: the game gives them
+        try("reading the character", readPlayer)
+        try("reading completed quests", readCompleted)
+        try("reading the quest log", readLog)
+        if C_Calendar and C_Calendar.OpenCalendar then pcall(C_Calendar.OpenCalendar) end
+        try("reading holidays", readHolidays)
+        if QCG.OnLogin then try("map pins", QCG.OnLogin, QCG) end
         QCG:Invalidate()
     elseif event == "QUEST_TURNED_IN" then
         completed[arg1] = true
         inLog[arg1] = nil
-        QCG:Invalidate()
-    elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
-        local _, sub, _, source, _, _, _, dest = CombatLogGetCurrentEventInfo()
-        if sub == "PARTY_KILL" and isOurs(source) then onKill(dest) end
+        QCG:LogChanged()
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" or event == "UNIT_QUEST_LOG_CHANGED"
         or event == "QUEST_WATCH_UPDATE" or event == "QUEST_REMOVED" then
-        readLog()
-        pruneKills()
-        QCG:Invalidate()
+        QCG:LogChanged()
     elseif event == "SKILL_LINES_CHANGED" then
         wipe(skillRanks)
         QCG:Invalidate()
@@ -620,6 +618,15 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
         QCG:ToggleArrow()
     elseif msg == "pins" then
         QCG:PinReport()
+    elseif msg == "status" then
+        local n = 0
+        for _ in pairs(completed) do n = n + 1 end
+        print(string.format("|cffffd100QuestCompletionGuide|r level %s, %d quests in the log, %d completed", tostring(player.level), QCG:LogCount(), n))
+        print(string.format("   events: accepted %d, handed in %d, removed %d, log updates %d", seen.QUEST_ACCEPTED or 0,
+            seen.QUEST_TURNED_IN or 0, seen.QUEST_REMOVED or 0, seen.QUEST_LOG_UPDATE or 0))
+        local step = QCG.CurrentStep and QCG:CurrentStep()
+        if step then print("   current step: " .. step.kind .. " " .. QCG:Name(step.qid) .. " (" .. step.qid .. "), " .. QCG:Status(step.qid)) end
+        for what, err in pairs(errors) do print("   |cffff5555error " .. what .. ":|r " .. err) end
     elseif msg == "sync" then
         QCG:Resync()
         print("|cffffd100QuestCompletionGuide|r completed quests read again")

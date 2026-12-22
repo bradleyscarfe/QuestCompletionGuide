@@ -64,12 +64,28 @@ function UnitClass() return "Warrior", "WARRIOR", 1 end
 LEVEL = 20
 function UnitLevel() return LEVEL end
 DONE = { 783, 7, 15, 21, 18, 33, 3903, 6 }
-C_QuestLog = { GetAllCompletedQuestIDs = function() return DONE end }
-LOG_CHECK = true
+-- The quest log as WoW Forever has it: only C_QuestLog. GetQuestLogTitle, GetNumQuestLogEntries,
+-- GetQuestLogLeaderBoard, GetItemInfo and GetItemCount are not there, and calling one is an error.
+-- Quests under a collapsed header are not listed (COLLAPSED), but IsOnQuest still knows them.
 LOG = { 5545 }
-function GetNumQuestLogEntries() return #LOG end
-function GetQuestLogTitle(i) return "q", 1, nil, false, false, false, 1, LOG[i] end
-function GetItemInfo() return nil end
+READY, FLAGGED, OBJECTIVES, COLLAPSED = {}, {}, {}, false
+local function on(q) for _, id in ipairs(LOG) do if id == q then return true end end return false end
+C_QuestLog = {
+    GetAllCompletedQuestIDs = function() return DONE end,
+    GetNumQuestLogEntries = function() return COLLAPSED and 1 or #LOG + 1 end,
+    GetInfo = function(i)
+        if i == 1 then return { isHeader = true, title = "Zone" } end
+        return { isHeader = false, title = "q", questID = LOG[i - 1] }
+    end,
+    GetLogIndexForQuestID = function(q) if COLLAPSED then return nil end for i, id in ipairs(LOG) do if id == q then return i + 1 end end end,
+    IsOnQuest = on,
+    IsComplete = function(q) return READY[q] or false end,
+    IsQuestFlaggedCompleted = function(q) return FLAGGED[q] or false end,
+    GetQuestObjectives = function(q) return OBJECTIVES[q] or { { text = "Something: 0/1", numFulfilled = 0, numRequired = 1, finished = false } } end,
+    GetMaxNumQuestsCanAccept = function() return 40 end,
+}
+C_Item = { GetItemInfo = function() return nil end, GetItemCount = function(id) return BAGS[id] or 0 end }
+BAGS = {}
 function UnitName() return "Test" end
 function GetRealmName() return "R" end
 function UnitGUID(u) return u == "player" and "Player-1" or nil end
@@ -207,9 +223,8 @@ for _, key in ipairs({ "m1436", "m1429", "m1433", "z717" }) do
     QCG:ToggleGuide()
 end
 
-function GetQuestLogIndexByID(q) return q == 5545 and 1 or 0 end
-function GetNumQuestLeaderBoards() return 2 end
-function GetQuestLogLeaderBoard(j) return j == 1 and "Bundle of Wood: 4/8" or "Thing: 1/1", "item", j == 2 end
+OBJECTIVES[5545] = { { text = "4/8 Bundle of Wood", numFulfilled = 4, numRequired = 8, finished = false },
+    { text = "1/1 Thing", numFulfilled = 1, numRequired = 1, finished = true } }
 QCG.db.guideZone = "m1429"
 QCG:ToggleGuide()
 local stop
@@ -222,7 +237,6 @@ io.write("arrow target: ", t and (t.title .. " / " .. t.sub .. string.format(" a
 QCG:UpdateArrow()
 
 -- Prep list for Westfall and the Barrens-type hand-ins.
-function GetItemCount() return 0 end
 for _, key in ipairs({ "m1436", "m1433", "m1437" }) do
     QCG.db.guideZone = key
     local prep = QCG:PrepItems(QCG:GuideSteps())
@@ -255,18 +269,14 @@ local t = { ents = { { "n", 6 } } }
 io.write("overlap near: ", tostring(QCG:ObjectiveOverlaps(t, { map = 1429, x = 48.9, y = 36.4 })),
     ", far: ", tostring(QCG:ObjectiveOverlaps(t, { map = 1429, x = 80, y = 80 })), "\n")
 
--- A kill for quest 7 (Kobold Vermin, 10 needed) while it is in the log, when the game says 0/1.
+-- Counts come from the game.
 table.insert(LOG, 7)
 DONE[4] = 0
-local cl
-function CombatLogGetCurrentEventInfo() return 0, "PARTY_KILL", false, "Player-1", "", 0, 0, "Creature-0-1-2-3-6-0000" end
+OBJECTIVES[7] = { { text = "2/10 Kobold Vermin slain", numFulfilled = 2, numRequired = 10, finished = false } }
 fire("QUEST_LOG_UPDATE"); runTimers()
-fire("COMBAT_LOG_EVENT_UNFILTERED"); fire("COMBAT_LOG_EVENT_UNFILTERED"); runTimers()
-function GetQuestLogIndexByID(q) return q == 7 and 2 or 0 end
-function GetNumQuestLeaderBoards() return 1 end
-function GetQuestLogLeaderBoard() return "Kobold Vermin slain: 0/1", "monster", false end
-io.write("kills counted: ", QCG:KillCount(7, 6), "\n")
-io.write(table.concat(QCG:StopProgress({ steps = { { kind = "do", qid = 7, spot = { label = "Kill Kobold Vermin" } } } }), "\n"), "\n")
+local shown = table.concat(QCG:StopProgress({ steps = { { kind = "do", qid = 7, spot = { label = "Kill Kobold Vermin" } } } }), "\n")
+io.write(shown, "\n")
+assert(shown:find("2/10"), "objective count not shown")
 
 -- Turning in a quest updates statuses.
 local before6 = QCG:Status(5545)
@@ -307,11 +317,9 @@ assert(#bungle >= 3, "Bungle in the Jungle is not in the Un'Goro guide")
 -- Play the whole guide: do each step the current stop shows, through game events only, with every
 -- quest under a collapsed header (so the log's own lines are empty). The stop must move on and the
 -- arrow must always have a target.
-local ON, READY, FLAGGED = { [3914] = true }, {}, {}
-LOG = {}
-C_QuestLog.IsOnQuest = function(q) return ON[q] or false end
-C_QuestLog.IsComplete = function(q) return READY[q] or false end
-C_QuestLog.IsQuestFlaggedCompleted = function(q) return FLAGGED[q] or false end
+LOG, READY, FLAGGED, COLLAPSED = { 3914 }, {}, {}, true
+local function take(q) table.insert(LOG, q) end
+local function drop(q) for i, id in ipairs(LOG) do if id == q then table.remove(LOG, i) break end end end
 if not QuestCompletionGuideGuide:IsShown() then QCG:ToggleGuide() end
 fire("QUEST_LOG_UPDATE"); runTimers()
 QCG:GuidePlan("m1449", true); QCG:RefreshGuide(); QCG:UpdateGuideTarget()
@@ -323,9 +331,9 @@ while played < 600 do
     for _, y in ipairs(stop.steps) do if not y.optional and not QCG:StepDone(y) then x = y; break end end
     if not x then stuck = "stop with nothing to do"; break end
     if not QCG:GetTarget() and x.spot and x.spot.map then noArrow = noArrow + 1 end
-    if x.kind == "accept" then ON[x.qid] = true; fire("QUEST_ACCEPTED", x.qid)
+    if x.kind == "accept" then take(x.qid); fire("QUEST_ACCEPTED", x.qid)
     elseif x.kind == "do" then READY[x.qid] = true; fire("QUEST_LOG_UPDATE")
-    else ON[x.qid] = nil; FLAGGED[x.qid] = true; fire("QUEST_TURNED_IN", x.qid); fire("QUEST_LOG_UPDATE") end
+    else drop(x.qid); FLAGGED[x.qid] = true; fire("QUEST_TURNED_IN", x.qid); fire("QUEST_LOG_UPDATE") end
     runTimers()
     played = played + 1
     if not QCG:StepDone(x) then stuck = x.kind .. " " .. QCG:Name(x.qid) .. " " .. QCG:Status(x.qid); break end
@@ -367,7 +375,7 @@ io.write("travel in Un'Goro: [", trips[1], "] to Darkshore: [", trips[2], "] to 
 assert(trips[1] == "" and trips[2]:find("^Fly to FP1439 from FP1449") and trips[3]:find("^Fly to FP1439.*Boat to"))
 
 local t0, steps, rides, rows = os.clock(), 0, 0, {}
-ON, READY, FLAGGED = { [3914] = true }, {}, {}
+LOG, READY, FLAGGED = { 3914 }, {}, {}
 QCG:Resync()
 fire("QUEST_LOG_UPDATE"); runTimers()
 QCG:GuidePlan("m1449", true); QCG:RefreshGuide(); QCG:UpdateGuideTarget()
@@ -403,11 +411,35 @@ while steps < 600 do
     else
         for _, y in ipairs(stop.steps) do if not y.optional and not QCG:StepDone(y) then x = y; break end end
     end
-    if x.kind == "accept" then ON[x.qid] = true; fire("QUEST_ACCEPTED", x.qid)
+    if x.kind == "accept" then take(x.qid); fire("QUEST_ACCEPTED", x.qid)
     elseif x.kind == "do" then READY[x.qid] = true; fire("QUEST_LOG_UPDATE")
-    else ON[x.qid] = nil; FLAGGED[x.qid] = true; fire("QUEST_TURNED_IN", x.qid); fire("QUEST_LOG_UPDATE") end
+    else drop(x.qid); FLAGGED[x.qid] = true; fire("QUEST_TURNED_IN", x.qid); fire("QUEST_LOG_UPDATE") end
     runTimers()
     steps = steps + 1
 end
 io.write(("travelled: %d steps, %d rides, left %d, %.2fs\n"):format(steps, rides, #QCG:GuideSteps(), os.clock() - t0))
 assert(rides > 0 and #QCG:GuideSteps() == 0)
+
+-- With every quest event missed, the two-second check still notices.
+LOG, READY, FLAGGED = { 3914 }, {}, {}
+QCG:Resync(); runTimers()
+QCG:GuidePlan("m1449", true); QCG:RefreshGuide()
+local x
+for _, y in ipairs(QCG:CurrentStop().steps) do if y.kind == "accept" then x = y; break end end
+if x then
+    take(x.qid)
+    for _, fn in ipairs(tickers) do fn() end
+    runTimers()
+    assert(QCG:StepDone(x), "a quest taken without an event was not noticed")
+end
+io.write("missed event caught: ", tostring(x ~= nil), "\n")
+
+-- Prep items in the bags.
+local bought = QCG:PrepItems(QCG:GuideSteps())[1]
+if bought then
+    BAGS[bought.prep] = 100
+    for _, p in ipairs(QCG:PrepItems(QCG:GuideSteps())) do assert(p.prep ~= bought.prep, "a prep item in the bags is still listed") end
+    io.write("prep item in bags hidden\n")
+end
+SlashCmdList.QUESTCOMPLETIONGUIDE("status")
+io.write(table.concat(log, "\n", math.max(1, #log - 4)), "\n")

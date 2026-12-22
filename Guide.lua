@@ -995,7 +995,7 @@ end
 local function fillStep(row, e, index)
     row.entry = e
     if e.prep then
-        local have = GetItemCount and GetItemCount(e.prep) or 0
+        local have = QCG:ItemCount(e.prep)
         row.left:SetText(string.format("  |cffaaaaaa0.|r |cffffd100Buy|r %d x %s |cff888888(have %d) for %s|r", e.count, QCG:ItemName(e.prep),
             have, table.concat(e.quests, ", ")))
         row.right:SetText("|cffaaaaaa" .. (e.vendor and QCG:NpcName(e.vendor) or "Auction House") .. "|r")
@@ -1043,7 +1043,7 @@ local function drawSteps()
     -- Step 0 and its headers go once your bags hold every prep item.
     local prepLeft = false
     for _, e in ipairs(stepView) do
-        if e.prep and not (GetItemCount and GetItemCount(e.prep) >= e.count) then prepLeft = true end
+        if e.prep and QCG:ItemCount(e.prep) < e.count then prepLeft = true end
     end
     local rides = {} -- shown only once the stop they lead to is
     for _, e in ipairs(stepView) do
@@ -1068,7 +1068,7 @@ local function drawSteps()
             end
             rides = {}
         elseif e.prep then
-            if not (GetItemCount and GetItemCount(e.prep) >= e.count) then shownSteps[#shownSteps + 1] = e end
+            if QCG:ItemCount(e.prep) < e.count then shownSteps[#shownSteps + 1] = e end
         else
             shownSteps[#shownSteps + 1] = e
         end
@@ -1252,7 +1252,7 @@ function QCG:PrepItems(steps)
     end
     local out = {}
     for _, e in ipairs(order) do
-        local have = GetItemCount and GetItemCount(e.prep) or 0
+        local have = QCG:ItemCount(e.prep)
         if have < e.count then out[#out + 1] = e end
     end
     return out
@@ -1295,30 +1295,6 @@ function QCG:StopProgress(stop)
                 if #objs == 0 then
                     local text = self:Get(x.qid, "obj_text")
                     if text and text[1] then objs[1] = { text[1], false } end
-                end
-            end
-            -- Where the game counts a kill objective only as 0/1, show our own count of it.
-            local kill = self.Quests[x.qid][F.obj_kill]
-            if kill and self:IsInLog(x.qid) then
-                for i = 1, #kill, 2 do
-                    local need = kill[i + 1] or 1
-                    if need > 1 then
-                        local name = self:NpcName(kill[i])
-                        local stem = name:sub(1, math.max(4, #name - 2)):lower()
-                        local found
-                        for _, o in ipairs(objs) do
-                            if o[1]:lower():find(stem, 1, true) then
-                                found = true
-                                local have, req = o[1]:match("(%d+)%s*/%s*(%d+)")
-                                if req == "1" and not o[2] then
-                                    o[1] = name .. ": " .. self:KillCount(x.qid, kill[i]) .. "/" .. need
-                                end
-                            end
-                        end
-                        if not found and #objs == 1 and objs[1][1]:match("/%s*1$") and not objs[1][2] then
-                            objs[#objs + 1] = { name .. ": " .. self:KillCount(x.qid, kill[i]) .. "/" .. need, false }
-                        end
-                    end
                 end
             end
             -- Only this step's objective, where it can be told apart.
@@ -1621,6 +1597,11 @@ end)
 local lastRide
 C_Timer.NewTicker(2, function()
     if not (frame and frame:IsShown() and QCG.db.guideZone) then return end
+    -- A quest taken, handed in or dropped without us hearing of it is caught here too.
+    local stop = QCG:CurrentStop()
+    for _, x in ipairs(stop and stop.steps or {}) do
+        if QCG:QuestChanged(x.qid) then QCG:LogChanged(); break end
+    end
     local legs, flying = QCG:TravelNow()
     local ride = flying and "flying" or ""
     for _, leg in ipairs(legs) do ride = ride .. ":" .. leg.how .. leg.from.name .. leg.to.name end
