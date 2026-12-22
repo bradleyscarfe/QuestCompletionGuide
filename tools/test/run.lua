@@ -25,6 +25,8 @@ function Obj:SetWidth(w) self.w = w end
 function Obj:SetHeight(h) self.h = h end
 function Obj:GetWidth() return self.w or 0 end
 function Obj:GetHeight() return self.h or 0 end
+function Obj:GetLeft() return 100 end
+function Obj:GetTop() return 600 end
 function Obj:GetStringHeight() return self:GetText() == "" and 0 or 12 end
 function Obj:SetText(t) rawset(self, "_text", t) end
 function Obj:GetText() return rawget(self, "_text") or "" end
@@ -163,9 +165,9 @@ local dataKB = collectgarbage("count") - before
 -- A stop's lines as the guide window shows them, checked: each has an icon we drew and its text.
 local GUIDE_ICONS = {}
 for name in ("talk accept turnin kill loot use explore destroy"):gmatch("%a+") do GUIDE_ICONS[name] = true end
-function stopText(stop, current)
+function stopText(stop)
     local out = {}
-    for _, l in ipairs(ns.StopLines(ns, stop, current)) do
+    for _, l in ipairs(ns.StopLines(ns, stop)) do
         if l.heading then
             out[#out + 1] = "  " .. l.heading
         elseif l.summary then
@@ -235,19 +237,17 @@ if pins[1] then
     pins[1]:OnMouseClickAction("LeftButton")
 end
 
--- The guide for Westfall (map 1436) and for Elwynn.
+-- The guide for a few zones: the window shows one step, whatever the plan holds.
 for _, key in ipairs({ "m1436", "m1429", "m1433", "z717" }) do
     QCG.db.guideZone = key
     QCG:ToggleGuide()
-    io.write("--- guide ", key, ": ", #QCG.guideSteps, " entries ---\n")
-    for i = 1, #QCG.guideSteps do if (QCG.guideSteps[i].outside or QCG.guideSteps[i].skipped or QCG.guideSteps[i].header) and not QCG.guideSteps[i].prep then local e = QCG.guideSteps[i]; io.write("  * ", e.header or (i .. ". " .. QCG:Name(e.qid) .. " " .. tostring(e.why or e.by)), "\n") end end
-    for i = 1, math.min(12, #QCG.guideSteps) do
-        local e = QCG.guideSteps[i]
-        local names = {}
-        for _, x in ipairs(e.steps or {}) do names[#names + 1] = x.kind .. " " .. QCG:Name(x.qid) end
-        if e.travel then io.write("  ", i, ". ", QCG:RideText(e.travel), " from ", e.travel.from.name, "\n") elseif e.prep then io.write("  prep: ", e.count, "x ", QCG:ItemName(e.prep), "\n") else
-        io.write("  ", e.header or (i .. ". [" .. table.concat(names, " + ") .. "] " .. QCG:Name(e.qid) .. " [" .. (QCG:Get(e.qid, "level") or "?") .. "] " .. ((e.spot and e.spot.label) or "") .. (e.outside and " OUTSIDE" or "") .. (e.why and (" (" .. e.why .. ")") or "")), "\n") end
+    io.write("--- guide ", key, ": ", #QCG:GuideSteps(), " actions planned ---\n")
+    local now = 0
+    for _, r in ipairs(QCG.guideRows) do
+        if r.last and r.section.current then now = now + 1 end
+        if r.line then io.write("  ", r.line.heading or r.line.text, "\n") end
     end
+    assert(now == (QCG:CurrentStop() and 1 or 0), "the window shows more than the step you're on")
     QCG:ToggleGuide()
 end
 
@@ -255,9 +255,7 @@ OBJECTIVES[5545] = { { text = "4/8 Bundle of Wood", numFulfilled = 4, numRequire
     { text = "1/1 Thing", numFulfilled = 1, numRequired = 1, finished = true } }
 QCG.db.guideZone = "m1429"
 QCG:ToggleGuide()
-local stop
-for _, e in ipairs(QCG.guideSteps) do if e.steps then stop = e; break end end
-io.write("--- current stop ---\n", stopText(stop, true), "\n")
+io.write("--- current stop ---\n", stopText(QCG:CurrentStop()), "\n")
 QCG:ToggleGuide()
 QCG:UpdateGuideTarget()
 local t = QCG:GetTarget()
@@ -302,7 +300,7 @@ table.insert(LOG, 7)
 DONE[4] = 0
 OBJECTIVES[7] = { { text = "2/10 Kobold Vermin slain", numFulfilled = 2, numRequired = 10, finished = false } }
 fire("QUEST_LOG_UPDATE"); runTimers()
-local shown = stopText({ steps = { { kind = "do", qid = 7, target = QCG:ObjectiveTargets(7)[1], spot = {} } } }, true)
+local shown = stopText({ steps = { { kind = "do", qid = 7, target = QCG:ObjectiveTargets(7)[1], spot = {} } } })
 io.write(shown, "\n")
 assert(shown:find("2/10 Kobold Vermin slain", 1, true), "objective count not shown as the game's")
 
@@ -402,13 +400,11 @@ local trips = { show(QCG:Route(ungoro, at(1449, 60, 60))), show(QCG:Route(ungoro
 io.write("travel in Un'Goro: [", trips[1], "] to Darkshore: [", trips[2], "] to Ironforge: [", trips[3], "]\n")
 assert(trips[1] == "" and trips[2]:find("^Fly to FP1439 from FP1449") and trips[3]:find("^Fly to FP1439.*Boat to"))
 
-local t0, steps, rides, rows = os.clock(), 0, 0, {}
+local t0, steps, rides = os.clock(), 0, 0
 LOG, READY, FLAGGED = { 3914 }, {}, {}
 QCG:Resync()
 fire("QUEST_LOG_UPDATE"); runTimers()
 QCG:GuidePlan("m1449", true); QCG:RefreshGuide(); QCG:UpdateGuideTarget()
-for _, e in ipairs(QCG.guideSteps) do if e.travel then rows[#rows + 1] = QCG:RideText(e.travel) end end
-io.write("rides in the list: ", table.concat(rows, ", "), "\n")
 while steps < 600 do
     local x, stop = QCG:CurrentStep()
     if not stop then break end
@@ -498,7 +494,7 @@ for qid in pairs(QCG.Quests) do
         line.finished = false; expect(false, "lost again")
     end
 end
--- Every quest's lines can be drawn: taken, done and handed in, on the stop you're on and later ones.
+-- Every quest's lines can be drawn: taken, done and handed in.
 local lineCount = 0
 for qid in pairs(QCG.Quests) do
     local steps = { { kind = "accept", qid = qid, spot = {} } }
@@ -507,10 +503,8 @@ for qid in pairs(QCG.Quests) do
     steps[#steps + 1] = { kind = "turnin", qid = qid, spot = { label = (select(5, QCG:EnderOf(qid))) } }
     LOG = qid % 2 == 0 and { qid } or {}
     QCG:Resync()
-    for _, current in ipairs({ true, false }) do
-        local _, n = stopText({ steps = steps }, current):gsub("\n", "")
-        lineCount = lineCount + n + 1
-    end
+    local _, n = stopText({ steps = steps }):gsub("\n", "")
+    lineCount = lineCount + n + 1
 end
 io.write("lines drawn for every quest: ", lineCount, "\n")
 
@@ -576,19 +570,24 @@ assert(clicked, "no clean-up line in the window")
 assert(not slots[4] and slots[2] and slots[5] and slots[7], "one click must destroy exactly one stack")
 assert(QCG:DestroyLeftover(usedUp) and not slots[7])
 QuestCompletionGuideGuide:Hide()
--- Every other line on show answers to the pointer too.
-QuestCompletionGuideGuide:Show(); QCG:RefreshGuide()
+-- Every other line on show answers to the pointer too, in a few zones.
 local hovered, pointed = 0, 0
-for _, f in ipairs(FRAMES) do
-    local line = f.shown and f.entry and f.entry.line
-    if line and not line.heading and not line.summary and not line.destroy and not line.open then
-        hovered = hovered + 1
-        GameTooltip.lines = {}
-        f.scripts.OnEnter(f)
-        assert(#GameTooltip.lines > 0, "a line has no tooltip")
-        f.scripts.OnClick(f)
-        local sp = line.x and line.x.spot
-        if sp and sp.map then local at = QCG:GetTarget(); assert(at.map == sp.map and at.x == sp.x, "a click didn't move the arrow"); pointed = pointed + 1 end
+for _, key in ipairs({ "m1429", "m1436", "m1433", "m1440", "m1449" }) do
+    QCG.db.guideZone = key
+    local step = QCG:CurrentStep()
+    here = { step.spot.map, step.spot.x, step.spot.y } -- there already: no trip to show
+    QuestCompletionGuideGuide:Show(); QCG:RefreshGuide()
+    for _, f in ipairs(FRAMES) do
+        local line = f.shown and f.entry and f.entry.line
+        if line and not line.heading and not line.summary and not line.destroy and not line.open then
+            hovered = hovered + 1
+            GameTooltip.lines = {}
+            f.scripts.OnEnter(f)
+            assert(#GameTooltip.lines > 0, "a line has no tooltip")
+            f.scripts.OnClick(f)
+            local sp = line.x and line.x.spot
+            if sp and sp.map then local at = QCG:GetTarget(); assert(at.map == sp.map and at.x == sp.x, "a click didn't move the arrow"); pointed = pointed + 1 end
+        end
     end
 end
 assert(hovered > 5 and pointed > 0)

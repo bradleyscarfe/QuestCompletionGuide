@@ -311,6 +311,17 @@ for qid, r in quests.items():
             quests[b]["bc_for"] = qid
             quests[b]["flags"] |= FL_BREADCRUMB
 
+# A breadcrumb is never needed for the quest it leads to: AllTheThings lists them among a quest's sources.
+# Nor can all of several quests be needed when they close each other: then any one of them will do.
+for qid, r in quests.items():
+    crumbs = [p for p in r["pre_all"] if p in r["bcs"]]
+    if crumbs:
+        r["pre_all"] = [p for p in r["pre_all"] if p not in crumbs]
+        report["breadcrumb taken out of the prerequisites"].append(f"{qid} {r['name']}: {crumbs}")
+    if any(o in quests[p]["excl"] for p in r["pre_all"] if p in quests for o in r["pre_all"]) and not r["pre_any"]:
+        report["prerequisites close each other (any one will do)"].append(f"{qid} {r['name']}: {r['pre_all']}")
+        r["pre_all"], r["pre_any"] = [], r["pre_all"]
+
 # chain heads: follow prerequisites back to a quest with none
 def chain_head(qid, seen=None):
     seen = seen or set()
@@ -318,7 +329,7 @@ def chain_head(qid, seen=None):
     if not r or qid in seen:
         return qid
     seen.add(qid)
-    pre = r["pre_all"] or r["pre_any"]
+    pre = r["pre_all"] or r["pre_any"] or r["bcs"]
     if not pre:
         return qid
     return chain_head(pre[0], seen)

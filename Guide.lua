@@ -33,8 +33,6 @@ function QCG:EnderOf(qid)
     if npc then return nil, nil, nil, nil, self:NpcName(npc), "npc" end
 end
 
--- Returns the ordered steps for a zone group: { qid, why, outside } each, and the quests left out
--- because another quest closes them (other branches of a choice).
 -- Quests whose objectives are in a map, whatever zone they're listed under (given in one zone,
 -- done in another). Only objectives tied to a few maps count. Built once.
 local objectivesOnMap
@@ -86,9 +84,10 @@ local function canVisit(qid)
     return true
 end
 
+-- The ordered steps for a zone group. Of two quests that close each other, only the first is in it.
 function QCG:BuildGuide(key)
     local group = self:GetGroups()[key]
-    if not group then return {}, {} end
+    if not group then return {} end
     local inGroup = {}
     for _, qid in ipairs(group.quests) do inGroup[qid] = true end
 
@@ -161,6 +160,33 @@ function QCG:BuildGuide(key)
         end
     end
 
+    -- What needs a closed quest goes too, unless another of its "any one of these" is still in.
+    local again = true
+    while again do
+        again = false
+        for qid, on in pairs(chosen) do
+            local q = self.Quests[qid]
+            if on and not closed[qid] then
+                local by
+                for _, p in ipairs(q[F.pre_all] or {}) do by = by or closed[p] end
+                local d = deps[qid]
+                for i = #d, 1, -1 do
+                    if closed[d[i]] then
+                        local other
+                        for _, p in ipairs(q[F.pre_any] or {}) do
+                            if p == d[i] then other = other or false end
+                            if chosen[p] and not closed[p] then other = p end
+                        end
+                        if other then d[i] = other
+                        elseif other == false then by = by or closed[d[i]]
+                        else table.remove(d, i) end -- a breadcrumb: not needed
+                    end
+                end
+                if by then closed[qid] = by; again = true end
+            end
+        end
+    end
+
     local plan = {}
     for qid, on in pairs(chosen) do
         if on and not closed[qid] then plan[#plan + 1] = qid end
@@ -170,10 +196,7 @@ function QCG:BuildGuide(key)
     if zoneMap then steps = self:PlaceOutsideSteps(steps, deps, zoneMap) end
     steps = self:KeepStepOrder(steps, deps)
 
-    local skipped = {}
-    for qid, by in pairs(closed) do skipped[#skipped + 1] = { qid = qid, by = by } end
-    table.sort(skipped, function(a, b) return a.qid < b.qid end)
-    return steps, skipped
+    return steps
 end
 
 ---------------------------------------------------------------------- places
@@ -908,9 +931,7 @@ end
 
 ---------------------------------------------------------------------- window
 local frame, pane, slider, header, sub, bar
-local stepView = {} -- what is left, in order: prep items, rides, stops, quests closed by others
 local offset = 0 -- rows scrolled past
-QCG.guideSteps = stepView -- for tools/test/run.lua
 
 local function remaining(group)
     local left, total = 0, 0
@@ -1038,10 +1059,10 @@ local function groupSteps(steps, forceFrom, forceTo)
     return groups
 end
 
--- The order is worked out once per zone and kept while you play it: it is worked out again when you
--- pick the zone, press Re-plan, level up, or change the filters. Steps you have done drop off.
+-- The order is kept while you're on a step. It is worked out again from where you stand each time you
+-- finish one (CurrentStop), and when you pick the zone, press Re-plan, level up or change the filters.
 local currentStop
-local planCache = { key = nil, sig = nil, steps = nil, skipped = nil }
+local planCache = { key = nil, sig = nil, steps = nil }
 
 -- The plan leaves out what was done when it was made. If any of that turns out not done (details
 -- that loaded late, an item destroyed, a quest abandoned), the plan is made again.
@@ -1062,12 +1083,11 @@ function QCG:GuidePlan(key, force)
     if not key or not self:GetGroups()[key] then return nil end
     local sig = planSignature()
     if force or planCache.key ~= key or planCache.sig ~= sig or planStale() then
-        planCache.travel = nil
         planCache.key, planCache.sig = key, sig
-        planCache.steps, planCache.skipped = self:BuildGuide(key)
+        planCache.steps = self:BuildGuide(key)
         currentStop = nil
     end
-    return planCache.steps, planCache.skipped
+    return planCache.steps
 end
 
 -- The guide's steps still to do, in order.
@@ -1080,10 +1100,8 @@ function QCG:GuideSteps()
     return out
 end
 
-local function stepKey(x) return x.kind .. x.qid .. ":" .. (x.target and x.target.label or "") end
-
-local function rebuildSteps()
-    wipe(stepView)
+-- The top of the window: the zone, and how much of it is done.
+local function drawHeader(left)
     local key = QCG.db.guideZone
     local group = key and QCG:GetGroups()[key]
     bar:Hide()
@@ -1092,54 +1110,22 @@ local function rebuildSteps()
         sub:SetText("Pick a zone or dungeon in the quest list (/qcg), then press Guide.")
         return
     end
-    local _, skipped = QCG:GuidePlan(key)
-    local steps = QCG:GuideSteps()
-    -- Step 0: items quests want handed in that can be bought (auction house or a vendor).
-    for _, p in ipairs(QCG:PrepItems(steps)) do stepView[#stepView + 1] = p end
-    -- The stop you're on, kept whole so its finished actions stay ticked, then the rest in order.
-    local stop = QCG:CurrentStop()
-    local onIt, rest = {}, {}
-    for _, x in ipairs(stop and stop.steps or {}) do onIt[stepKey(x)] = true end
-    for _, x in ipairs(steps) do
-        if not onIt[stepKey(x)] then x.optional = nil; rest[#rest + 1] = x end
-    end
-    local stops = groupSteps(rest)
-    if stop then table.insert(stops, 1, stop) end
-    local leftovers = QCG:LeftoverItems()
-    -- Between stops, the flights and boats worth taking; before the first, from where you are now.
-    local at
-    local trips = 0
-    for k, g in ipairs(stops) do
-        local legs = k == 1 and QCG:TravelNow() or at and QCG.Route and QCG:Route(at, g.spot) or {}
-        if #legs > 0 then trips = trips + 1 end
-        for _, leg in ipairs(legs) do stepView[#stepView + 1] = { travel = leg } end
-        stepView[#stepView + 1] = g
-        if g.spot and g.spot.cont then at = g.spot end
-        if k == 1 then
-            for _, e in ipairs(leftovers) do stepView[#stepView + 1] = e end
-        end
-    end
-    if #stops == 0 then
-        for _, e in ipairs(leftovers) do stepView[#stepView + 1] = e end
-    end
-    for _, x in ipairs(skipped or {}) do stepView[#stepView + 1] = { qid = x.qid, by = x.by, skipped = true } end
-
-    local left, total = remaining(group)
+    local undone, total = remaining(group)
     header:SetText(group.name)
-    if #steps == 0 then
+    if left == 0 then
         sub:SetText(string.format("All %d quests done here (with your filters)", total))
     else
-        sub:SetText(string.format("%d of %d quests done, %d step%s to go", total - left, total, #stops + trips, #stops + trips == 1 and "" or "s"))
+        sub:SetText(string.format("%d of %d quests done", total - undone, total))
     end
     if total > 0 then
-        bar:SetWidth(math.max(1, (WIDTH - 2 * EDGE) * (total - left) / total))
+        bar:SetWidth(math.max(1, (WIDTH - 2 * EDGE) * (total - undone) / total))
         bar:Show()
     end
 end
 
--- Points the arrow at the guide's next step, unless you picked somewhere else or hid it for this step.
 -- The stop the guide is on: kept until its own steps are done, so it doesn't jump while you work.
--- The window's first section and the arrow both use it.
+-- Then the rest is planned again from where you are, and its first stop is the next one.
+-- The window and the arrow both use it.
 function QCG:CurrentStop()
     local key = self.db.guideZone
     local stop = currentStop
@@ -1147,11 +1133,13 @@ function QCG:CurrentStop()
         for _, x in ipairs(stop.steps) do
             if not x.optional and not self:StepDone(x) then return stop end
         end
+        -- Where the game gives no position (in some instances), the order planned before still holds.
+        if self:PlayerWorldPos() then self:GuidePlan(key, true) end
     end
     stop = key and groupSteps(gatherFirstStop(self:GuideSteps()))[1] or nil
     if stop then
         stop.zone = key
-        -- Its own copies: redrawing the list works out places and "optional" again on the plan's steps.
+        -- Its own copies: what is worked out for the next stop doesn't change this one.
         for i, x in ipairs(stop.steps) do
             local copy = {}
             for k, v in pairs(x) do copy[k] = v end
@@ -1375,8 +1363,7 @@ end
 -- One line for each action at a stop, in order: { icon, text, count, done, note, x }. What several
 -- quests at one giver need comes under one "Talk to" line, ticked once all of it is done. Objectives
 -- in a row get a summary of who to kill and what to use, and under it a line each with its count.
--- `current`: the stop you're on, which also says why a quest from elsewhere is there.
-function QCG:StopLines(stop, current)
+function QCG:StopLines(stop)
     local lines, giver = {}, nil
     local run -- the objectives in a row: their summary's line, and how each one left is done
     local function endRun()
@@ -1414,13 +1401,13 @@ function QCG:StopLines(stop, current)
             lines[#lines + 1] = line
             return line
         end
-        local why = current and (x.outside or x.extra) and x.why or nil
+        local why = (x.outside or x.extra) and x.why or nil
         if x.kind == "accept" then
             if x.starter then
                 local have = done or self:ItemCount(x.starter.item) > 0
                 objective(x, x.starter, have)
                 add({ icon = howFor(x, x.starter).icon, text = (have and "1/1 " or "0/1 ") .. x.starter.name, done = have,
-                    note = current and "Starts a quest" or nil })
+                    note = "Starts a quest" })
                 endRun()
             else
                 why = giverLine(x, x.giver or (self:StarterOf(x.qid)), "Not known who gives it") or why
@@ -1428,7 +1415,7 @@ function QCG:StopLines(stop, current)
             add({ icon = "accept", text = "Accept " .. quest, done = done, note = why })
         elseif x.kind == "turnin" then
             why = giverLine(x, (select(6, self:EnderOf(x.qid))), "Not known who takes it") or why
-            local early = current and not done and self:IsInLog(x.qid) and not self:IsLogComplete(x.qid)
+            local early = not done and self:IsInLog(x.qid) and not self:IsLogComplete(x.qid)
             add({ icon = "turnin", text = "Turn in " .. quest, done = done,
                 note = early and "Its objectives aren't done yet" or why, warn = early })
         else
@@ -1455,56 +1442,38 @@ end
 local PREP_LINES = 4
 local prepOpen = false
 
--- The guide as sections, one for each step, from what rebuildSteps left in stepView.
-local function sections()
-    local out, legs = {}, nil
-    local no, stopNo = 0, 0
-    local _, flying = QCG:TravelNow()
-    local function section(s) out[#out + 1] = s; return s end
-    for _, e in ipairs(stepView) do
-        if not e.travel then legs = nil end
-        if e.prep then
-            local s = out[#out]
-            if not (s and s.prep) then s = section({ title = "Prep: buy before you start", prep = true, lines = {} }) end
-            s.lines[#s.lines + 1] = { icon = "buy", text = "Buy " .. painted("item", QCG:ItemName(e.prep)), prep = e,
+-- What the window shows, as sections: what to buy first, the step you're on (the trip there, then what
+-- to do there), and quest items to destroy. Later steps aren't shown: they're planned again anyway.
+local function sections(steps, stop)
+    local out = {}
+    local prep = QCG:PrepItems(steps)
+    if #prep > 0 then
+        local lines = {}
+        for i, e in ipairs(prep) do
+            if not prepOpen and i == PREP_LINES and #prep > PREP_LINES then
+                lines[i] = { text = "Show " .. #prep - i + 1 .. " more to buy", open = true }
+                break
+            end
+            lines[i] = { icon = "buy", text = "Buy " .. painted("item", QCG:ItemName(e.prep)), prep = e,
                 count = countText(QCG:ItemCount(e.prep), e.count),
                 note = e.vendor and "Sold by " .. QCG:NpcName(e.vendor) or nil }
-        elseif e.travel then
-            if not legs then
-                no, legs = no + 1, {}
-                section({ legs = legs, current = no == 1 })
-            end
-            legs[#legs + 1] = e.travel
-        elseif e.steps then
-            no, stopNo = no + 1, stopNo + 1
-            local away = awayZone(e.spot)
-            section({ title = away, outside = away ~= nil, tag = e.steps[1].finishElsewhere and "ends elsewhere" or nil,
-                current = no == 1, stop = e, detail = stopNo == 1 })
-        elseif e.destroy then
-            local s = out[#out]
-            if not (s and s.clean) then s = section({ title = "Clean up: click an item to destroy it", clean = true, lines = {} }) end
-            s.lines[#s.lines + 1] = { icon = "destroy", text = "Destroy " .. painted("item", QCG:ItemName(e.destroy)),
-                count = e.count > 1 and "x" .. e.count or nil, note = "From " .. QCG:Name(e.qid), destroy = e.destroy, x = { qid = e.qid } }
-        elseif e.skipped then
-            local s = out[#out]
-            if not (s and s.closed) then s = section({ title = "Can't do these too: closed by a quest above", closed = true, lines = {} }) end
-            s.lines[#s.lines + 1] = { icon = "cross", text = painted("quest", QCG:Name(e.qid)), note = "Closed by " .. QCG:Name(e.by),
-                x = { qid = e.qid }, off = true }
         end
+        out[#out + 1] = { title = "Prep: buy before you start", lines = lines }
     end
-    for _, s in ipairs(out) do
-        if s.prep and not prepOpen and #s.lines > PREP_LINES then
-            local more = #s.lines - PREP_LINES + 1
-            for i = #s.lines, PREP_LINES, -1 do s.lines[i] = nil end
-            s.lines[PREP_LINES] = { text = "Show " .. more .. " more to buy", open = true }
-        end
-        if s.legs then
-            s.title = "Travel to " .. s.legs[#s.legs].to.name
-            s.lines = rideLines(s.legs, flying and s.current)
-        elseif s.stop then
-            s.lines = QCG:StopLines(s.stop, s.detail)
-        end
+    local legs, flying = QCG:TravelNow()
+    if stop and #legs > 0 then
+        out[#out + 1] = { title = "Travel to " .. legs[#legs].to.name, current = true, lines = rideLines(legs, flying) }
+    elseif stop then
+        local away = awayZone(stop.spot)
+        out[#out + 1] = { title = away, outside = away ~= nil, tag = stop.steps[1].finishElsewhere and "ends elsewhere" or nil,
+            current = true, lines = QCG:StopLines(stop) }
     end
+    local lines = {}
+    for i, e in ipairs(QCG:LeftoverItems()) do
+        lines[i] = { icon = "destroy", text = "Destroy " .. painted("item", QCG:ItemName(e.destroy)),
+            count = e.count > 1 and "x" .. e.count or nil, note = "From " .. QCG:Name(e.qid), destroy = e.destroy, x = { qid = e.qid } }
+    end
+    if #lines > 0 then out[#out + 1] = { title = "Clean up: click an item to destroy it", lines = lines } end
     return out
 end
 
@@ -1608,7 +1577,7 @@ local function fillLine(row, line, s)
     row.text:SetText(LIGHT .. line.text:gsub("|r", LIGHT))
     row.note:SetText(line.note and (line.warn and AMBER or MUTED) .. line.note .. "|r" or "")
     row.right:SetText(not line.done and line.count or "")
-    local dim = (line.done or line.off) and 0.5 or 1
+    local dim = line.done and 0.5 or 1
     row.icon:SetAlpha(dim)
     row.text:SetAlpha(dim)
     row.note:SetAlpha(dim)
@@ -1618,9 +1587,15 @@ local drawing = false
 local function draw()
     if drawing then return end
     drawing = true
-    local view = pane:GetHeight()
+    -- The window is as tall as what it shows, up to HEIGHT; past that it scrolls.
+    local view = 0
+    for _, r in ipairs(drawn) do view = view + rowHeight(r) end
+    view = math.min(math.max(view - CARD_GAP, 1), HEIGHT - TOP - EDGE)
+    pane:SetHeight(view)
+    slider:SetHeight(view)
+    frame:SetHeight(TOP + (#drawn > 0 and view + EDGE or 0))
     -- The furthest it scrolls: the last rows that fill the window.
-    local last, room = #drawn, view
+    local last, room = #drawn, view + CARD_GAP
     while last > 0 do
         room = room - rowHeight(drawn[last])
         if room < 0 then break end
@@ -1689,18 +1664,18 @@ end
 local lastNow
 function QCG:RefreshGuide()
     if not (frame and frame:IsShown()) then return end
-    rebuildSteps()
+    local stop = self:CurrentStop() -- first: finishing one plans the rest again
+    local steps = self:GuideSteps()
+    drawHeader(#steps)
     wipe(drawn)
-    local list = sections()
-    for _, s in ipairs(list) do
+    for _, s in ipairs(sections(steps, stop)) do
         -- A heading only where it says something: another zone, a trip, prep or clean-up.
         local titled = s.title or s.tag
         drawn[#drawn + 1] = { head = titled and true, pad = not titled, section = s }
         for _, line in ipairs(s.lines) do drawn[#drawn + 1] = { line = line, section = s } end
         drawn[#drawn + 1] = { last = true, section = s }
     end
-    local now = self:CurrentStop()
-    if now ~= lastNow then lastNow, offset = now, 0 end
+    if stop ~= lastNow then lastNow, offset = stop, 0 end
     draw()
 end
 QCG.guideRows = drawn -- for tools/test
@@ -1791,8 +1766,21 @@ end
 local function createFrame()
     frame = CreateFrame("Frame", "QuestCompletionGuideGuide", UIParent, "BackdropTemplate")
     frame:SetSize(WIDTH, HEIGHT)
-    local pos = QCG.db.guidePos
-    if pos then frame:SetPoint(pos[1], UIParent, pos[1], pos[2], pos[3]) else frame:SetPoint("CENTER", 0, 20) end
+    -- Held by its top left corner, so it grows and shrinks downwards.
+    local function hold()
+        local left, top = frame:GetLeft(), frame:GetTop()
+        if not (left and top) then return end
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+        QCG.db.guideCorner = { left, top }
+    end
+    local corner, pos = QCG.db.guideCorner, QCG.db.guidePos -- guidePos: from before it changed height
+    if corner then
+        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", corner[1], corner[2])
+    else
+        if pos then frame:SetPoint(pos[1], UIParent, pos[1], pos[2], pos[3]) else frame:SetPoint("CENTER", 0, 20) end
+        hold()
+    end
     frame:SetFrameStrata("HIGH")
     frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
     frame:SetBackdropColor(0.075, 0.060, 0.043, 0.95)
@@ -1803,8 +1791,7 @@ local function createFrame()
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
-        local point, _, _, x, y = self:GetPoint()
-        QCG.db.guidePos = { point, x, y }
+        hold()
     end)
     frame:SetClampedToScreen(true)
     -- Not closed by Esc: only the close button (or /qcg guide) closes it.

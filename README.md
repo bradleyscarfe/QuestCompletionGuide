@@ -16,19 +16,19 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - The Filters button turns quest types (dungeon, raid, class, profession,
   seasonal, PvP, repeatable) on or off, and chooses whether completed, not yet
   available and missed quests are listed.
-- Pick a zone or dungeon in the quest list, then press Guide: the guide window
-  lists every quest you have left there in order, after
-  the prerequisites and breadcrumbs that start elsewhere (shown in orange).
-  Each step is its own section, with a line and an icon for every action: talk,
+- Pick a zone or dungeon in the quest list, then press Guide: the guide plans every
+  quest you have left there, after the prerequisites and breadcrumbs that start
+  elsewhere, and shows the step you're on. Finish it and the rest is planned again
+  from where you stand.
+  A step has a line and an icon for every action: talk,
   accept, turn in, travel, buy, destroy. Objectives start with a summary of who to
   kill and what to loot, then a line each with the game's own count, like the
-  quest tracker. The step you're on is highlighted, and finished actions get a
-  tick. Hover a line for the quest; click it for a waypoint.
+  quest tracker. Finished actions get a tick. Hover a line for the quest; click it for a waypoint.
 - The guide's steps are pick up, each objective, and turn in. The route is planned
   for the least travel: whole chains first, then every other quest fitted in where
   the route already passes, each objective at whichever mob camp costs least, then
-  single steps moved to cheaper places, keeping the quest log under 20. Re-plan
-  works it out again from where you stand.
+  single steps moved to cheaper places, keeping within the size of the quest log.
+  Re-plan works it out again at any time.
 - Steps within 100 yards of each other are one stop: pick up, hand in and do
   everything there at once. A step goes once
   everything in it is done.
