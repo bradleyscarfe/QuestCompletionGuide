@@ -5,7 +5,7 @@ local _, QCG = ...
 local ROW_HEIGHT, ROWS = 16, 26
 local WIDTH, HEIGHT = 460, 96 + ROW_HEIGHT * ROWS + 12
 
-local STATUS_ORDER = { active = 1, available = 2, locked = 3, lowlevel = 4, noskill = 5, offseason = 6, missed = 7, done = 8 }
+local STATUS_ORDER = { active = 1, available = 2, locked = 3, lowlevel = 4, noskill = 5, needs = 6, offseason = 7, missed = 8, done = 9 }
 local CLASS_SORTS = { [-61] = 1, [-81] = 1, [-82] = 1, [-141] = 1, [-161] = 1, [-162] = 1, [-261] = 1, [-262] = 1, [-263] = 1 }
 local PROF_SORTS = { [-24] = 1, [-101] = 1, [-121] = 1, [-181] = 1, [-182] = 1, [-201] = 1, [-264] = 1, [-304] = 1, [-324] = 1 }
 local KALIMDOR, EASTERN_KINGDOMS = 1414, 1415

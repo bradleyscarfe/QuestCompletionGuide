@@ -57,8 +57,15 @@ local function act(x)
     for id, was in pairs(could) do if was and QCG:Status(id) == "missed" then lost[id] = x.kind .. " " .. x.qid .. ", was " .. was end end
 end
 local steps = 0
-for level = 10, 60, 10 do
+for round = 1, 7 do
+    local level = math.min(60, round * 10)
     LEVEL = level
+    -- Last, with everyone's reputation and all Legacy Points.
+    if round == 7 then
+        POINTS = 100
+        C_Reputation.GetFactionDataByID = function(id) return { name = "Faction" .. id, currentStanding = 42999 } end
+        fire("UPDATE_FACTION")
+    end
     fire("PLAYER_LEVEL_UP", level); QCG:Resync(); runTimers()
     for n = #keys, 2, -1 do local m = math.random(n); keys[n], keys[m] = keys[m], keys[n] end
     for _ = 1, 2 do

@@ -120,7 +120,16 @@ C_Item = { GetItemInfo = function() return nil end, GetItemCount = function(id) 
 BAGS = {}
 function UnitName() return "Test" end
 function GetRealmName() return "R" end
-function UnitGUID(u) return u == "player" and "Player-1" or nil end
+NOW, TALKING, OFFERED, REP, POINTS, SPELLS = 100, nil, {}, {}, 0, {}
+function GetTime() return NOW end
+function UnitGUID(u) return u == "player" and "Player-1" or u == "npc" and TALKING and "Creature-0-1-2-3-" .. TALKING .. "-0000ABCD" or nil end
+C_GossipInfo = { GetAvailableQuests = function() local t = {} for _, q in ipairs(OFFERED) do t[#t + 1] = { questID = q } end return t end }
+function GetNumAvailableQuests() return #OFFERED end
+function GetAvailableQuestInfo(i) return false, 1, false, false, OFFERED[i] end
+function GetQuestID() return OFFERED[1] end
+C_Reputation = { GetFactionDataByID = function(id) return { name = "Faction" .. id, currentStanding = REP[id] or 0 } end }
+C_MajorFactions = { GetCurrentRenownLevel = function() return POINTS end }
+C_SpellBook = { IsSpellKnown = function(id) return SPELLS[id] or false end }
 strsplit = function(sep, s) local t = {} for p in (s .. sep):gmatch("(.-)%" .. sep) do t[#t + 1] = p end return unpack(t) end
 local MAPS = { [1429] = { name = "Elwynn Forest", parentMapID = 1415 }, [1415] = { name = "Eastern Kingdoms", parentMapID = 947 } }
 C_Map = {
@@ -794,3 +803,59 @@ QCG:Resync(); runTimers()
 C_QuestLog.GetQuestObjectives = realObjectives
 io.write(("items taken as collected wrongly: %d of %d quests %s\n"):format(#wrong, tried, wrong[1] or ""))
 assert(#wrong == 0)
+
+-- What a quest asks for beyond level, class and profession: reputation, Legacy Points, a spell.
+do
+    local F, FLAG = QCG.QuestFields, QCG.FLAG
+    LEVEL = 60; fire("PLAYER_LEVEL_UP", 60); runTimers()
+    local n = { rep = 0, points = 0, spell = 0 }
+    for qid, q in pairs(QCG.Quests) do
+        local least, points, spell = q[F.minrep], q[F.legacy], q[F.spell]
+        if QCG:Status(qid) == "available" then
+            assert(not least or (REP[least[1]] or 0) >= least[2], "open without the reputation: " .. qid)
+            assert(not points and not (spell and spell > 0), "open without what it asks for: " .. qid)
+        elseif QCG:Status(qid) == "needs" then
+            local kind = least and least[2] > 0 and "rep" or points and "points" or spell and "spell"
+            if kind and n[kind] < 5 then
+                n[kind] = n[kind] + 1
+                if least then REP[least[1]] = least[2] end
+                POINTS, SPELLS = points or 0, spell and { [spell] = true } or {}
+                fire("UPDATE_FACTION"); fire("MAJOR_FACTION_RENOWN_LEVEL_CHANGED"); runTimers(); runTimers()
+                assert(QCG:Status(qid) ~= "needs", "still closed with what it asks for: " .. qid .. " " .. tostring(select(2, QCG:Status(qid))))
+                REP, POINTS, SPELLS = {}, 0, {}
+                fire("UPDATE_FACTION"); fire("MAJOR_FACTION_RENOWN_LEVEL_CHANGED"); runTimers()
+            end
+        end
+    end
+    io.write("asked for: ", n.rep, " reputation, ", n.points, " Legacy Points, ", n.spell, " spell\n")
+    assert(n.rep == 5 and n.points > 0 and n.spell > 0)
+
+    -- A quest the giver doesn't offer leaves, and comes back when it does, at the next level or with /qcg sync.
+    local tried = 0
+    for qid, q in pairs(QCG.Quests) do
+        local npc = q[F.st_npc] and q[F.st_npc][1]
+        if npc and QCG:Status(qid) == "available" and tried < 40 then
+            tried = tried + 1
+            TALKING, OFFERED, NOW = npc, {}, NOW + 100
+            local function talk(event) fire(event); runTimers() end
+            local function is(want, what) assert(QCG:Status(qid) == want, what .. ": " .. qid .. " " .. QCG:Status(qid)) end
+            talk("GOSSIP_SHOW"); is("needs", "not offered, but open")
+            OFFERED = { qid }; talk("GOSSIP_SHOW"); is("available", "offered, but closed")
+            OFFERED = {}; talk("QUEST_GREETING"); is("needs", "not in the greeting, but open")
+            LEVEL = 59; fire("PLAYER_LEVEL_UP", 59); runTimers()
+            assert(QCG:Status(qid) ~= "needs", "not asked again at the next level")
+            LEVEL = 60; fire("PLAYER_LEVEL_UP", 60); runTimers()
+            SlashCmdList.QUESTCOMPLETIONGUIDE("sync"); runTimers(); is("available", "not asked again after a sync")
+            OFFERED = { 1 }; talk("QUEST_DETAIL"); is("available", "a page that follows another closed it")
+            NOW = NOW + 10; talk("QUEST_DETAIL"); is("needs", "the only quest offered is another one, but it is open")
+            local before = (q[F.pre_all] or q[F.pre_any] or {})[1]
+            SlashCmdList.QUESTCOMPLETIONGUIDE("sync"); runTimers()
+            if before then
+                fire("QUEST_TURNED_IN", before); OFFERED = {}; talk("GOSSIP_SHOW"); is("available", "closed while the giver was still busy")
+            end
+            SlashCmdList.QUESTCOMPLETIONGUIDE("sync"); runTimers()
+        end
+    end
+    assert(tried == 40)
+    TALKING, OFFERED = nil, {}
+end

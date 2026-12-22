@@ -21,9 +21,9 @@ Usage: python3 -I tools/build_db.py <sources-dir> <repo-dir>
 """
 import collections
 import functools
-import re
 import json
 import os
+import re
 import sys
 
 SRC, REPO = sys.argv[1], sys.argv[2]
@@ -65,6 +65,8 @@ CLASS_SORTS = {-263, -262, -261, -162, -161, -141, -82, -81, -61, -372}
 PROFESSION_SORTS = {-324, -304, -264, -201, -182, -181, -121, -101, -24}
 SEASONAL_SORTS = {-22, -364, -366, -369, -370, -374, -375, -376, -1001, -1002, -1003, -1004, -1005, -1006, -1007, -1008}
 # Raid areas (zoneOrSort): Molten Core, BWL, AQ20, AQ40, Zul'Gurub, Onyxia, Naxxramas
+SKILL_LINES = {"alchemy": 171, "blacksmithing": 164, "cooking": 185, "enchanting": 333, "engineering": 202, "first aid": 129,
+               "fishing": 356, "herbalism": 182, "leatherworking": 165, "mining": 186, "skinning": 393, "tailoring": 197}
 RAID_AREAS = {2717, 2677, 3428, 3429, 1977, 2159, 3456}
 QC_INSTANCE_RAID, QC_INSTANCE_DUNGEON = 62, 81
 
@@ -153,7 +155,7 @@ for qid in sorted(all_ids):
         flags |= FL_PVP
     if a.get("repeatable") or a.get("isDaily") or a.get("isWeekly") or ((q.get("specialFlags") or 0) & 1):
         flags |= FL_REPEATABLE
-    if k in qcunavail or a.get("u") in (1, 2, 11) or name.startswith("<NYI>") or name.startswith("[UNUSED]"):
+    if k in qcunavail or a.get("u") in (1, 2, 11) or "cat:NeverImplemented" in (a.get("path") or []) or name.startswith("<NYI>") or name.startswith("[UNUSED]"):
         flags |= FL_UNAVAILABLE
     if (w.get("envChange") or {}).get("status") == "new" or qid >= 90000:
         flags |= FL_FOREVER_NEW
@@ -284,8 +286,23 @@ for qid in sorted(all_ids):
     skill = q.get("requiredSkill") or []
     if not skill and a.get("requireSkill"):
         skill = [a["requireSkill"], a.get("learnedAt") or 0]
-    minrep = q.get("requiredMinRep") or []
-    maxrep = q.get("requiredMaxRep") or []
+    minrep = q.get("requiredMinRep") or a.get("minReputation") or []
+    maxrep = q.get("requiredMaxRep") or a.get("maxReputation") or []
+    # What only AllTheThings' notes say. Several professions: any one of them will do.
+    note = a.get("description") or ""
+    asked = re.search(r"[Rr]equires you to earn a total of (\d+) Legacy Points", note)
+    legacy = int(asked[1]) if asked else 0
+    asked = re.search(r"Requires (\d+) skill in ([^.]+)", note)
+    named = re.search(r"Requires (\w+(?: Aid)?) skill level:? (\d+)", note, re.I)
+    ranks = [(p, int(asked[1])) for p in re.split(r", | or ", asked[2])] if asked else [(named[1], int(named[2]))] if named else []
+    if ranks and all(p.lower() in SKILL_LINES for p, _ in ranks) and not (skill and len(skill) > 1 and skill[1]):
+        skill = [x for p, rank in ranks for x in (SKILL_LINES[p.lower()], rank)]
+        report["profession rank from AllTheThings' note"].append(f"{qid} {name}: {skill}")
+    # A specialisation is a spell; numbers this small are the profession itself. Negative: not for who knows it.
+    known_spell = q.get("requiredSpell") or 0
+    special = q.get("requiredSpecialization") or 0
+    if special > 1000 and not known_spell:
+        known_spell = special
 
     quests[qid] = dict(
         name=name, level=level, req=req, maxlvl=q.get("requiredMaxLevel") or 0, side=side, races=races,
@@ -296,7 +313,7 @@ for qid in sorted(all_ids):
         qitems=sorted(qitems), rew_fixed=rew_fixed, rew_choice=rew_choice, money=money, xp=xp, rep=rep,
         skill=skill, minrep=minrep, maxrep=maxrep, src=src, swap=0,
         parent=q.get("parentQuest") or 0, after=q.get("availableStartingWith") or 0, off_by=q.get("disabledByQuest") or 0,
-        spell=max(0, q.get("requiredSpell") or 0),
+        spell=known_spell, legacy=legacy,
     )
     if known == set() and (pre_all or pre_any) and q:
         weak_pre.add(qid)
@@ -310,6 +327,15 @@ if os.path.exists(_ov_path):
         if int(_k) in quests:
             quests[int(_k)].update(_fix)
             report["hand fixes applied"].append(f"{_k}: {sorted(_fix)}")
+
+# "You must be on the quest 'X' to accept this quest", in AllTheThings' notes.
+for qid, r in quests.items():
+    asked = re.search(r"must be on the quest '([^']+)' to accept", att_rec(qid).get("description") or "")
+    if asked and not r["parent"]:
+        found = [p for p, x in quests.items() if x["name"] == asked[1] and x["side"] & r["side"] and not x["flags"] & FL_UNAVAILABLE]
+        if len(found) == 1:
+            r["parent"] = found[0]
+        report["given only while another is in the log, from AllTheThings' note"].append(f"{qid} {r['name']}: {found}")
 
 # breadcrumbs: make both directions consistent
 for qid, r in quests.items():
@@ -593,7 +619,7 @@ QFIELDS = ["name", "level", "req", "maxlvl", "side", "races", "classes", "zone",
            "st_npc", "st_obj", "st_item", "en_npc", "en_obj", "pre_all", "pre_any", "bc_for", "bcs", "excl",
            "lock_by", "nxt", "unlocks", "head", "obj_kill", "obj_obj", "obj_item", "obj_text", "qitems",
            "rew_fixed", "rew_choice", "money", "xp", "rep", "skill", "minrep", "maxrep", "src",
-           "parent", "after", "off_by", "spell", "swap"]
+           "parent", "after", "off_by", "spell", "swap", "legacy"]
 EMPTY = (0, "", None)
 
 os.makedirs(os.path.join(REPO, "Data"), exist_ok=True)
@@ -650,7 +676,6 @@ for fname, var, data, fields in (
 # Spawn points and quest zones are keyed by AreaID; the world map works in UiMapIDs. Only areas
 # whose own map shows them are kept: QuestieDB's "dungeon pre-entrance" aliases are left out, so
 # an instance's NPCs get no pin on the outdoor map (their coordinates are inside the instance).
-import re
 
 area_map = {}
 zone_src = os.path.join(SRC, "areaIdToUiMapId.lua")

@@ -42,11 +42,12 @@ local DEFAULTS = {
 -- race or class); "unavailable" is a quest that is not in the game.
 QCG.STATUS_COLOR = {
     available = "ffffd100", active = "ff66bbff", locked = "ff9d9d9d", done = "ff40c040",
-    missed = "ffff5050", lowlevel = "ff9d9d9d", noskill = "ff9d9d9d", offseason = "ff9d9d9d", other = "ff606060", unavailable = "ff606060", unknown = "ff606060",
+    missed = "ffff5050", lowlevel = "ff9d9d9d", noskill = "ff9d9d9d", needs = "ff9d9d9d", offseason = "ff9d9d9d", other = "ff606060", unavailable = "ff606060", unknown = "ff606060",
 }
 QCG.STATUS_TEXT = {
     available = "Available", active = "In your quest log", locked = "Not yet", done = "Completed",
     missed = "Can no longer be done", lowlevel = "Your level is too low", noskill = "Needs a profession you don't have",
+    needs = "Asks for something you don't have yet",
     offseason = "Holiday not running", other = "Not for this character", unavailable = "Not in the game",
     unknown = "Unknown quest",
 }
@@ -63,7 +64,7 @@ local SORT_NAMES = {
 }
 
 -- Statuses for quests the character cannot take right now: hidden unless asked for.
-QCG.CANT_TAKE = { lowlevel = true, noskill = true, offseason = true }
+QCG.CANT_TAKE = { lowlevel = true, noskill = true, needs = true, offseason = true }
 
 -- Profession QuestSort categories and their skill lines.
 local SORT_SKILL = { [-24] = 182, [-101] = 356, [-121] = 164, [-181] = 171, [-182] = 165, [-201] = 202,
@@ -424,7 +425,7 @@ function QCG:RivalsOf(qid) return related("rivals", qid) end
 
 ---------------------------------------------------------------------- availability
 
-local metBy
+local metBy, refusedBy
 local function has(list, id)
     for _, v in ipairs(list or {}) do if v == id then return true end end
     return false
@@ -446,15 +447,110 @@ end
 
 function QCG:Meets(qid, id) return metBy(Quests[qid], id) end
 
--- Some quests are only given to those who know a spell (riding). True when the game can't tell.
+-- Whether the character knows a spell. Nil when the game can't tell.
 local function knows(spell)
     local known = C_SpellBook and C_SpellBook.IsSpellKnown or IsPlayerSpell or IsSpellKnown
-    if not known then return true end
+    if not known then return nil end
     local ok, yes = pcall(known, spell)
-    return not ok or yes and true or false
+    if ok then return yes and true or false end
 end
 
-local function compute(qid)
+-- The character's standing with a faction as one number, 0 being the start of Neutral. Nil when the
+-- game can't tell.
+local function standing(faction)
+    local ask = C_Reputation and C_Reputation.GetFactionDataByID
+    if not ask then return nil end
+    local ok, data = pcall(ask, faction)
+    if not ok then return nil end
+    return type(data) == "table" and data.currentStanding or 0, type(data) == "table" and data.name or nil
+end
+
+local STANDINGS = { { 42000, "Exalted" }, { 21000, "Revered" }, { 9000, "Honored" }, { 3000, "Friendly" }, { 0, "Neutral" },
+    { -3000, "Unfriendly" }, { -6000, "Hostile" } }
+local function standingName(value)
+    for _, s in ipairs(STANDINGS) do
+        if value >= s[1] then
+            local over = value - s[1]
+            return s[2] .. (over > 0 and value < 42000 and " (" .. over .. ")" or "")
+        end
+    end
+    return "Hated"
+end
+
+-- What keeps the character from a quest that asks for reputation, or for Legacy Points, or nil.
+-- Second value: whether it can come with time.
+local function unearned(q)
+    local least, most = q[F.minrep], q[F.maxrep]
+    if least then
+        local have, name = standing(least[1])
+        if have and have < least[2] then
+            return "Needs " .. standingName(least[2]) .. " with " .. (name or "a faction you haven't met"), true
+        end
+    end
+    if most then
+        local have, name = standing(most[1])
+        if have and have >= most[2] then
+            return "Only below " .. standingName(most[2]) .. " with " .. (name or "a faction you haven't met"), false
+        end
+    end
+    local points = q[F.legacy]
+    if points and C_MajorFactions and C_MajorFactions.GetCurrentRenownLevel then
+        local track = Constants and Constants.LegacyConsts and Constants.LegacyConsts.LEGACY_REWARD_TRACK_FACTION_ID or 2802
+        local ok, have = pcall(C_MajorFactions.GetCurrentRenownLevel, track)
+        if ok and (have or 0) < points then return "Needs " .. points .. " Legacy Points", true end
+    end
+end
+
+---------------------------------------------------------------------- what quest givers really offer
+-- The data can't know everything a giver asks for. When you talk to one and a quest that should be there
+-- isn't on offer, it is left out until it is, or until your next level. Kept for each character.
+local handedIn, handedAt = nil, 0 -- the last quest handed in: what it opens can take the giver a moment
+local function refusals()
+    if not QCG.db then return {} end
+    local who = UnitGUID and UnitGUID("player") or "?"
+    QCG.db.refused = QCG.db.refused or {}
+    QCG.db.refused[who] = QCG.db.refused[who] or {}
+    return QCG.db.refused[who]
+end
+function refusedBy(qid)
+    local r = refusals()[qid]
+    return r and r.level == player.level and QCG:NpcName(r.npc) or nil
+end
+
+local given -- [npc] = the quests it starts
+function QCG:GivenBy(npc)
+    if not given then
+        given = {}
+        for qid, q in pairs(Quests) do
+            for _, id in ipairs(q[F.st_npc] or {}) do
+                given[id] = given[id] or {}
+                table.insert(given[id], qid)
+            end
+        end
+    end
+    return given[npc] or {}
+end
+
+local compute
+-- offered: { [quest] = true } for everything this npc offers now.
+function QCG:Offers(npc, offered)
+    local list, changed = refusals(), false
+    for qid in pairs(offered) do
+        if list[qid] then list[qid] = nil; changed = true end
+    end
+    for _, qid in ipairs(self:GivenBy(npc)) do
+        if not offered[qid] and compute(qid) == "available" and not failed[qid] then
+            local fresh = false
+            if handedIn and GetTime() - handedAt < 60 then
+                for _, field in ipairs({ "pre_all", "pre_any" }) do fresh = fresh or has(Quests[qid][F[field]], handedIn) end
+            end
+            if not fresh then list[qid] = { npc = npc, level = player.level }; changed = true end
+        end
+    end
+    if changed then self:Invalidate() end
+end
+
+function compute(qid)
     local q = Quests[qid]
     if not q then return "unknown" end
     if completed[qid] then return "done" end
@@ -482,20 +578,25 @@ local function compute(qid)
         if h == 0 or band(activeHolidays, h) == 0 then return "offseason" end
     end
     -- Professions: the character must have learned it, at the rank asked for.
-    local skill = q[F.skill]
-    local line, rank = skill and skill[1], skill and skill[2] or 0
-    if not line then line = SORT_SKILL[q[F.zone] or 0] end
-    if line then
-        local have = skillRank(line)
-        if have == 0 or have < rank then
-            return "noskill", (SKILL_NAMES[line] or "Profession") .. (rank > 0 and (" " .. rank) or "")
+    -- Where several are listed, any one of them will do.
+    local skill = q[F.skill] or {}
+    if #skill == 0 then skill = { SORT_SKILL[q[F.zone] or 0] } end
+    if #skill > 0 then
+        local able, names = false, {}
+        for i = 1, #skill, 2 do
+            local have, rank = skillRank(skill[i]), skill[i + 1] or 0
+            able = able or have > 0 and have >= rank
+            names[#names + 1] = (SKILL_NAMES[skill[i]] or "Profession") .. (rank > 0 and (" " .. rank) or "")
         end
+        if not able then return "noskill", table.concat(names, " or ") end
     end
 
+    -- A spell it asks for (riding, a specialisation), or one it is not for once you know it (negative).
     local spell = q[F.spell]
-    if spell and not knows(spell) then
-        local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spell)
-        return "noskill", name and "Needs " .. name or "Needs a skill you haven't learned"
+    if spell and knows(math.abs(spell)) == (spell < 0) then
+        local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(math.abs(spell))
+        if spell < 0 then return "other", "Not once you know " .. (name or "what it teaches") end
+        return "needs", name and "Needs " .. name or "Needs a skill you haven't learned"
     end
 
     -- Another quest that closes this one has been taken or done.
@@ -524,6 +625,11 @@ local function compute(qid)
     if maxlvl and maxlvl > 0 and player.level and player.level > maxlvl then
         return "other", "Only up to level " .. maxlvl
     end
+
+    local asks = unearned(q)
+    if asks then return "needs", asks end
+    local refused = refusedBy(qid)
+    if refused then return "needs", "Not offered when you last talked to " .. refused end
 
     local all = q[F.pre_all]
     if all then
@@ -569,7 +675,8 @@ function QCG:CanStillDo(qid)
     local s = compute(qid)
     if s == "active" then
         canDo[qid] = true
-    elseif (s == "available" or s == "lowlevel" or s == "locked") and givenToYou(qid) then
+    elseif (s == "available" or s == "lowlevel" or s == "locked" or s == "needs" and select(2, unearned(Quests[qid])))
+        and givenToYou(qid) then
         local q, can = Quests[qid], true
         for _, p in ipairs(q[F.pre_all] or {}) do can = can and (metBy(q, p) or self:CanStillDo(p)) end
         local parent, after = q[F.parent], q[F.after]
@@ -621,9 +728,10 @@ function QCG:Status(qid)
         if s == "available" and not failed[qid] then
             local first = self:HeldBy(qid)
             if first then
-                local fs = compute(first)
+                local fs, asks = compute(first)
                 s, reason = "locked", "Do " .. QCG:Name(first) .. " first: this closes it"
-                    .. (fs == "lowlevel" and " (level " .. Quests[first][F.req] .. ")" or "")
+                    .. (fs == "lowlevel" and " (level " .. Quests[first][F.req] .. ")"
+                        or fs == "needs" and " (" .. asks:sub(1, 1):lower() .. asks:sub(2) .. ")" or "")
             end
         end
         statusCache[qid], reasonCache[qid] = s, reason or false
@@ -844,12 +952,57 @@ function QCG:LogChanged()
     self:Invalidate()
 end
 
+-- Reads what the quest giver you are talking to offers. One with a single quest and nothing else to say
+-- opens that quest straight away, without a list; a quest that follows on from the last page doesn't count.
+local lastPage = -10
+local function readGiver(event)
+    local now = GetTime()
+    local first = now - lastPage > 1.5
+    lastPage = now
+    if event == "QUEST_FINISHED" then return end
+    local npc = tonumber((UnitGUID("npc") or ""):match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)"))
+    if not npc then return end
+    local offered = {}
+    if event == "GOSSIP_SHOW" then
+        for _, quest in ipairs(C_GossipInfo.GetAvailableQuests() or {}) do offered[quest.questID] = true end
+    elseif event == "QUEST_GREETING" then
+        for i = 1, GetNumAvailableQuests() do
+            local id = select(5, GetAvailableQuestInfo(i))
+            if not id then return end
+            offered[id] = true
+        end
+    elseif not first then return
+    elseif event == "QUEST_DETAIL" then offered[GetQuestID()] = true end
+    QCG:Offers(npc, offered)
+end
+
+-- Which of the standings that quests ask for the character has: reputation changes with every kill, but
+-- only matters when it passes one of these.
+local asked, reached
+local function standingsChanged()
+    if not asked then
+        asked, reached = {}, {}
+        for _, q in pairs(Quests) do
+            for _, need in ipairs({ q[F.minrep] or false, q[F.maxrep] or false }) do
+                if need then asked[need[1] .. ":" .. need[2]] = need end
+            end
+        end
+    end
+    local changed = false
+    for key, need in pairs(asked) do
+        local has = (standing(need[1]) or 0) >= need[2]
+        if reached[key] ~= has then changed, reached[key] = true, has end
+    end
+    return changed
+end
+
 ---------------------------------------------------------------------- events
 local ev = CreateFrame("Frame")
 local function safeRegister(event) pcall(ev.RegisterEvent, ev, event) end
 safeRegister("ADDON_LOADED")
 safeRegister("PLAYER_LOGIN")
 
+local factionsDue = false
 local seen = {} -- event -> times, for /qcg status
 ev:SetScript("OnEvent", function(_, event, arg1)
     seen[event] = (seen[event] or 0) + 1
@@ -874,7 +1027,8 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         -- Events first, so nothing that goes wrong below can leave us deaf to them.
         for _, e in ipairs({ "QUEST_TURNED_IN", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "PLAYER_LEVEL_UP",
             "QUEST_DATA_LOAD_RESULT", "BAG_UPDATE_DELAYED", "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_UPDATE", "QUEST_REMOVED",
-            "SKILL_LINES_CHANGED", "CALENDAR_UPDATE_EVENT_LIST" }) do
+            "SKILL_LINES_CHANGED", "CALENDAR_UPDATE_EVENT_LIST", "UPDATE_FACTION", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED",
+            "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_FINISHED" }) do
             safeRegister(e)
         end
         QCG.db.kills = nil -- our own kill counts, no longer kept: the game gives them
@@ -887,13 +1041,25 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         QCG:Invalidate()
     elseif event == "QUEST_TURNED_IN" then
         completed[arg1] = true
+        handedIn, handedAt = arg1, GetTime()
         inLog[arg1], failed[arg1] = nil, nil
         QCG:LogChanged()
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" or event == "UNIT_QUEST_LOG_CHANGED"
         or event == "QUEST_WATCH_UPDATE" or event == "QUEST_REMOVED" or event == "QUEST_DATA_LOAD_RESULT" then
         QCG:LogChanged()
-    elseif event == "BAG_UPDATE_DELAYED" then
+    elseif event == "BAG_UPDATE_DELAYED" or event == "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" then
         QCG:Invalidate()
+    elseif event == "UPDATE_FACTION" then
+        if not factionsDue then
+            factionsDue = true
+            C_Timer.After(1, function()
+                factionsDue = false
+                if standingsChanged() then QCG:Invalidate() end
+            end)
+        end
+    elseif event == "GOSSIP_SHOW" or event == "QUEST_GREETING" or event == "QUEST_DETAIL" or event == "QUEST_PROGRESS"
+        or event == "QUEST_COMPLETE" or event == "QUEST_FINISHED" then
+        try("reading what a quest giver offers", readGiver, event)
     elseif event == "SKILL_LINES_CHANGED" then
         wipe(skillRanks)
         QCG:Invalidate()
@@ -937,6 +1103,7 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
         if QCG.planWhy then print("   route last changed: " .. QCG.planWhy) end
         for what, err in pairs(errors) do print("   |cffff5555error " .. what .. ":|r " .. err) end
     elseif msg == "sync" then
+        wipe(refusals())
         QCG:Resync()
         print("|cffffd100QuestCompletionGuide|r completed quests read again")
     elseif msg == "help" then

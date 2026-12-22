@@ -17,9 +17,9 @@ Quests in the database: **6186**. NPCs: 7326. Objects: 1313. Items: 7213.
 
 | | Quests |
 |---|---|
-| available quests | 5994 |
-| with a starter | 5878 |
-| with a turn-in | 5866 |
+| available quests | 5992 |
+| with a starter | 5877 |
+| with a turn-in | 5865 |
 | with item rewards | 2520 |
 | with reward data from Wowhead | 2127 |
 | with quest items | 4006 |
@@ -37,7 +37,7 @@ Quests in the database: **6186**. NPCs: 7326. Objects: 1313. Items: 7213.
 | breadcrumb | 261 |
 | profession | 258 |
 | PvP | 197 |
-| unavailable | 192 |
+| unavailable | 194 |
 | not in QuestieDB | 56 |
 
 ## Known gaps
@@ -424,6 +424,10 @@ Each list shows at most 200 entries; the counts are complete.
 - 99047 Not Dead Yet: [99046]
 - 99159 Finding Warmth: [99158]
 
+### given only while another is in the log, from AllTheThings' note (1)
+
+- 5421 Fish in a Bucket: [5386]
+
 ### item not in QuestieDB (46)
 
 - 5131
@@ -640,8 +644,9 @@ Each list shows at most 200 entries; the counts are complete.
 - 93567 Ends Meet: 92102 or [93551]
 - 98338 REUSE ME: 79360 or [96264]
 
-### prerequisite is not in the game (dropped) (1)
+### prerequisite is not in the game (dropped) (2)
 
+- 786 Thwarting Kolkar Aggression: [785]
 - 3505 Betrayed: [3504]
 
 ### prerequisite only in ATT (used) (236)
@@ -904,6 +909,10 @@ Each list shows at most 200 entries; the counts are complete.
 - 6126 Lessons Anew: [5926, 5927, 5928]
 - 8121 Take Four Bases: [8120, 8169, 8170, 8171]
 - 8904 Dangerous Love: [8900, 8901, 8902]
+
+### profession rank from AllTheThings' note (1)
+
+- 96344 Friendly Advice: [164, 300, 165, 300, 197, 300]
 
 ### rewards differ QuestieDB vs Wowhead (Wowhead used) (106)
 

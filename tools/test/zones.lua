@@ -52,7 +52,7 @@ do local check,mode=QCG.CheckPlan,os.getenv("MODE")
     return why
   end end
 for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.getenv("KEY")==key) then
-  LOG,READY,FLAGGED,FAILED={}, {}, {}, {} QCG.db.picks=nil
+  LOG,READY,FLAGGED,FAILED={}, {}, {}, {} QCG.db.picks=nil QCG.db.refused=nil
   QCG:Resync() fire("QUEST_LOG_UPDATE") runTimers()
   QCG.db.guideZone=key
   local t0=os.clock()
@@ -90,6 +90,7 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
           end
         else
           if y.extra and y.kind=="accept" then
+            if "m"..y.spot.map~=key then error("a quest of another zone, while passing through: "..y.qid) end
             for _,other in ipairs(shuts[y.qid] or {}) do
               for _,z in ipairs(QCG:GuideSteps()) do if z.qid==other then error("an extra quest that closes a planned one: "..y.qid) end end
             end
@@ -148,6 +149,16 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
           elseif other and offered%3==2 then took=other elsewhere=elsewhere+1 end -- take another one in the game, without telling the guide
         end
       end
+      -- Now and then the giver turns out not to offer it: the guide must go on without it.
+      local npc=x and x.kind=="accept" and not x.starter and (x.giver or QCG:StarterOf(x.qid))=="npc" and select(2,QCG:StarterOf(x.qid))
+      NOW=NOW+100
+      if npc and not goto_next and took==x.qid and not FAILED[x.qid] and played%13==7 and not os.getenv("MODE") then
+        TALKING,OFFERED=npc,{} fire("GOSSIP_SHOW") runTimers() TALKING=nil
+        if QCG:Status(x.qid)~="needs" then error("not offered, but "..QCG:Status(x.qid)..": "..x.qid) end
+        QCG:CurrentStop()
+        if planned(nil,x.qid) then error("not offered, but still in the guide: "..x.qid) end
+        refused=(refused or 0)+1 goto_next=true
+      end
       if goto_next then goto_next=nil played=played+1 else
       -- Now and then a quest fails: the guide must have it taken again, and say to abandon it first.
       local fails=x.kind=="do" and not lostOnce[x.qid] and played%5==0 and not os.getenv("MODE")
@@ -183,4 +194,4 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
   if not ok then io.write("FAIL ",key," ",tostring(err),"\n") end
 end end
 for why,n in pairs(whys) do io.write("WHY ",why," = ",n,"\n") end
-io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)
+io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("NOT OFFERED ",refused or 0,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)

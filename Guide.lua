@@ -11,7 +11,7 @@ local PANE = WIDTH - 2 * EDGE
 local FAR = 20000 -- yards: another continent, or no known place
 
 local SKIP = { done = true, other = true, unavailable = true, unknown = true, missed = true,
-    lowlevel = true, noskill = true, offseason = true }
+    lowlevel = true, noskill = true, needs = true, offseason = true }
 
 ---------------------------------------------------------------------- building a guide
 local function giverKey(qid)
@@ -1283,7 +1283,7 @@ local function nextStop(steps)
             end
         end
     end
-    -- Quests this guide doesn't cover, given out nearby.
+    -- Quests of another zone given out nearby, but only in the zone you're doing, not where you pass through.
     local inPlan = {}
     for _, x in ipairs(steps) do inPlan[x.qid] = true end
     -- One that isn't planned must not close one that is, or one you picked.
@@ -1293,7 +1293,8 @@ local function nextStop(steps)
         end
         return false
     end
-    for _, giver in pairs(QCG:GiversOnMap(anchor.map)) do
+    local inZone = "m" .. tostring(anchor.map) == QCG.db.guideZone
+    for _, giver in pairs(inZone and QCG:GiversOnMap(anchor.map) or {}) do
         local sp = spot(anchor.map, giver.x, giver.y)
         if near(sp, PICKUP_AREA) then
             for _, qid in ipairs(giver.quests) do
@@ -1560,6 +1561,7 @@ function QCG:CurrentStop()
             if x.kind == "accept" then
                 taking[x.qid] = true
                 lost = lost or self:TakenInstead(x.qid) ~= nil -- you took the other one: what follows is different
+                lost = lost or self.CANT_TAKE[self:Status(x.qid)] ~= nil -- its giver didn't offer it
             end
             if not x.optional and not self:StepDone(x) then
                 going = true

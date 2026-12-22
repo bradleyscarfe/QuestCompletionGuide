@@ -66,8 +66,10 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 
 Quests you can't take are hidden everywhere unless you ask for them in Filters:
 other classes and races, professions you haven't learned (or not at the skill
-needed), quests above your level, and holiday quests while their holiday isn't
-on the calendar. In the guide, a quest whose prerequisite you can't take yet is
+needed), quests above your level, quests that ask for reputation, Legacy Points
+or riding you don't have, and holiday quests while their holiday isn't
+on the calendar. When you talk to a quest giver and a quest isn't on offer, it is
+hidden too, until it is offered, your next level or `/qcg sync`. In the guide, a quest whose prerequisite you can't take yet is
 left out too; it shows up once you can.
 
 Quest status: available (yellow), in your log (blue), not yet (grey: a
