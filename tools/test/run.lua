@@ -35,11 +35,13 @@ function Obj:AddLine(t) table.insert(self.lines, t or "") end
 function Obj:AddDoubleLine(a, b) table.insert(self.lines, (a or "") .. " | " .. (b or "")) end
 function Obj:SetOwner() self.lines = {} end
 frames_by_event = {}
+FRAMES = {}
 
 function CreateFrame(kind, name, parent, template)
     local f = newObj(kind)
     f.shown = kind ~= "Frame" or name == nil
     if name then _G[name] = f end
+    FRAMES[#FRAMES + 1] = f
     return f
 end
 UIParent = newObj("Frame")
@@ -533,6 +535,63 @@ for _, list in pairs(users) do if #list > 1 then shared = shared + 1 end end
 for _, e in ipairs(QCG:LeftoverItems()) do
     for _, qid in ipairs(users[e.destroy]) do local s = QCG:Status(qid); assert(s == "done" or s == "other" or s == "missed" or s == "unavailable") end
 end
+-- Clicking a clean-up line destroys one stack of that item and nothing else, and only when it may.
+local slots, cursor, combat = {}, nil, false
+InCombatLockdown = function() return combat end
+GetCursorInfo = function() if cursor then return "item", slots[cursor].itemID end end
+ClearCursor = function() cursor = nil end
+DeleteCursorItem = function() if not REFUSE then slots[cursor] = nil; cursor = nil end end
+C_Container = {
+    GetContainerNumSlots = function(bag) return bag == 1 and 10 or 0 end,
+    GetContainerItemInfo = function(_, slot) return slots[slot] end,
+    PickupContainerItem = function(_, slot) cursor = (SWAP and slots[SWAP] and SWAP) or slot end,
+}
+local usedUp, needed = QCG:LeftoverItems()[1].destroy, nil
+for id in pairs(users) do if id ~= usedUp and QCG:IsQuestItem(id) then needed = id; break end end
+BAGS = {}
+local function fill()
+    slots = { [2] = { itemID = needed }, [4] = { itemID = usedUp }, [5] = { itemID = 6948 }, [7] = { itemID = usedUp } }
+    BAGS[usedUp], BAGS[needed] = 2, 1
+end
+fill()
+QCG:Resync(); runTimers()
+combat = true; assert(not QCG:DestroyLeftover(usedUp)); combat = false
+cursor = 5; assert(not QCG:DestroyLeftover(usedUp)); cursor = nil
+REFUSE = true; assert(not QCG:DestroyLeftover(usedUp) and not cursor); REFUSE = nil
+SWAP = 5; assert(not QCG:DestroyLeftover(usedUp) and not cursor and slots[5]); SWAP = nil
+assert(not QCG:DestroyLeftover(needed), "destroyed an item a quest needs")
+assert(slots[2] and slots[4] and slots[5] and slots[7])
+-- Through the window: click the line.
+QCG.db.guideZone = "m1429"
+QuestCompletionGuideGuide:Show(); QCG:RefreshGuide()
+local clicked
+for _, f in ipairs(FRAMES) do
+    local line = f.shown and f.entry and f.entry.line
+    if line and line.destroy == usedUp then f.scripts.OnEnter(f); f.scripts.OnClick(f); clicked = true; break end
+end
+assert(clicked, "no clean-up line in the window")
+assert(not slots[4] and slots[2] and slots[5] and slots[7], "one click must destroy exactly one stack")
+assert(QCG:DestroyLeftover(usedUp) and not slots[7])
+QuestCompletionGuideGuide:Hide()
+-- Every other line on show answers to the pointer too.
+QuestCompletionGuideGuide:Show(); QCG:RefreshGuide()
+local hovered, pointed = 0, 0
+for _, f in ipairs(FRAMES) do
+    local line = f.shown and f.entry and f.entry.line
+    if line and not line.heading and not line.destroy and not line.open then
+        hovered = hovered + 1
+        GameTooltip.lines = {}
+        f.scripts.OnEnter(f)
+        assert(#GameTooltip.lines > 0, "a line has no tooltip")
+        f.scripts.OnClick(f)
+        local sp = line.x and line.x.spot
+        if sp and sp.map then local at = QCG:GetTarget(); assert(at.map == sp.map and at.x == sp.x, "a click didn't move the arrow"); pointed = pointed + 1 end
+    end
+end
+assert(hovered > 5 and pointed > 0)
+io.write("lines hovered and clicked: ", hovered, ", arrow moved by ", pointed, "\n")
+QuestCompletionGuideGuide:Hide()
+io.write("clean-up click: ", log[#log], "\n")
 io.write("clean-up: ", #left, " items once everything is done, ", shared, " shared by several quests\n")
 BAGS, DONE = {}, {}
 C_QuestLog.GetQuestObjectives = realObjectives

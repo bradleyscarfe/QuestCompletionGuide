@@ -1260,6 +1260,31 @@ function QCG:LeftoverItems()
     return out
 end
 
+-- Destroys one stack of a leftover quest item. The game allows one for each click, and only from the
+-- click itself, so nothing here waits or asks. Checked again first: it must still be a leftover, and
+-- what is on the cursor must be that item. Returns whether it went, and what to say if not.
+function QCG:DestroyLeftover(id)
+    if InCombatLockdown() then return false, "not in combat" end
+    if GetCursorInfo() or (SpellIsTargeting and SpellIsTargeting()) then return false, "put down what's on your cursor first" end
+    local still
+    for _, e in ipairs(self:LeftoverItems()) do still = still or e.destroy == id end
+    if not still then return false, "a quest needs it, or it's gone" end
+    for bag = 0, 5 do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.itemID == id and not info.isLocked then
+                C_Container.PickupContainerItem(bag, slot)
+                local kind, held = GetCursorInfo()
+                if kind == "item" and held == id then DeleteCursorItem() end
+                if not GetCursorInfo() then return kind == "item" and held == id, "the game didn't let go of it" end
+                ClearCursor() -- refused: back in the bag
+                return false, "the game won't let it be destroyed"
+            end
+        end
+    end
+    return false, "it isn't in your bags"
+end
+
 ---------------------------------------------------------------------- the actions of a stop
 local LINE_ICON = { monster = "kill", item = "loot", object = "use" } -- the game's objective types
 
@@ -1415,9 +1440,9 @@ local function sections()
                 tag = e.steps[1].finishElsewhere and "ends elsewhere" or nil, current = no == 1, stop = e, detail = stopNo == 1 })
         elseif e.destroy then
             local s = out[#out]
-            if not (s and s.clean) then s = section({ title = "Clean up: quest items you're finished with", clean = true, lines = {} }) end
+            if not (s and s.clean) then s = section({ title = "Clean up: click an item to destroy it", clean = true, lines = {} }) end
             s.lines[#s.lines + 1] = { icon = "destroy", text = "Destroy " .. painted("item", QCG:ItemName(e.destroy)),
-                count = e.count > 1 and "x" .. e.count or nil, note = "From " .. QCG:Name(e.qid), x = { qid = e.qid } }
+                count = e.count > 1 and "x" .. e.count or nil, note = "From " .. QCG:Name(e.qid), destroy = e.destroy, x = { qid = e.qid } }
         elseif e.skipped then
             local s = out[#out]
             if not (s and s.closed) then s = section({ title = "Can't do these too: closed by a quest above", closed = true, lines = {} }) end
@@ -1487,8 +1512,12 @@ local function rowHeight(r)
     return r.line and lineHeight(r.line) or r.head and HEAD_HEIGHT or END_HEIGHT
 end
 
+local rowEnter, rowClick
 local function makeRow()
     local row = CreateFrame("Button", nil, pane)
+    row:SetScript("OnEnter", rowEnter)
+    row:SetScript("OnLeave", GameTooltip_Hide)
+    row:SetScript("OnClick", rowClick)
     row:SetWidth(PANE)
     row.hover = row:CreateTexture(nil, "HIGHLIGHT")
     row.hover:SetAllPoints()
@@ -1631,7 +1660,7 @@ function QCG:RefreshGuide()
 end
 QCG.guideRows = drawn -- for tools/test
 
-local function rowEnter(row)
+function rowEnter(row)
     local line = row.entry and row.entry.line
     if not line or line.heading or line.open then return end
     local tt = GameTooltip
@@ -1655,16 +1684,26 @@ local function rowEnter(row)
         if line.x.why then tt:AddLine(line.x.why, 1, 0.6, 0.2, true) end
         if not (line.x.spot and line.x.spot.map) then hint = nil end
     end
-    if hint then tt:AddLine(hint, 0.5, 0.5, 0.5) end
+    if line.destroy then
+        tt:AddLine("No quest needs " .. QCG:ItemName(line.destroy) .. " any more.", 1, 1, 1, true)
+        tt:AddLine("Click: destroy it for good, one stack at a time", 1, 0.6, 0.2, true)
+    elseif hint then
+        tt:AddLine(hint, 0.5, 0.5, 0.5)
+    end
     tt:Show()
 end
 
-local function rowClick(row)
+function rowClick(row)
     local line = row.entry and row.entry.line
     if not line then return end
     if line.open then
         prepOpen = true
         QCG:RefreshGuide()
+    elseif line.destroy then
+        local gone, why = QCG:DestroyLeftover(line.destroy)
+        local name = QCG:ItemName(line.destroy)
+        print("|cffffd100QuestCompletionGuide|r " .. (gone and "destroyed " .. name or "didn't destroy " .. name .. ": " .. why))
+        GameTooltip:Hide() -- the line under the pointer changes
     elseif line.prep then
         local vendor = line.prep.vendor
         local map, x, y

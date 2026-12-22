@@ -33,7 +33,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   everything there at once. A step goes once
   everything in it is done.
 - Clean up: quest items still in your bags that no quest needs any more are listed
-  to destroy. Only true quest items, never gear or trade goods.
+  to destroy. Click one to destroy it, a stack for each click. Only true quest items, never gear or trade goods.
 - An arrow (our own) points to the guide's next step, with its distance, and the
   world map marks the spot. Drag the arrow to move it; right-click drops your own waypoint and returns to
   the next step. `/qcg arrow` turns it on or off. Clicking a quest or a map pin
