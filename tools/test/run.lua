@@ -168,9 +168,11 @@ function stopText(stop, current)
     for _, l in ipairs(ns.StopLines(ns, stop, current)) do
         if l.heading then
             out[#out + 1] = "  " .. l.heading
+        elseif l.summary then
+            assert(l.text:find("%a"), "an empty summary")
+            out[#out + 1] = "  " .. l.text
         else
             assert(GUIDE_ICONS[l.icon] and l.text and l.text ~= "" and l.x, "a line without an icon, text or step")
-            assert(not (l.text:find("^Kill .- for |c") and l.icon ~= "loot"), "killing for loot without the loot icon")
             out[#out + 1] = (l.done and "[x] " or "[ ] ") .. l.icon .. ": " .. l.text .. (l.count and "  " .. l.count or "") .. (l.note and "  -- " .. l.note or "")
         end
     end
@@ -302,7 +304,7 @@ OBJECTIVES[7] = { { text = "2/10 Kobold Vermin slain", numFulfilled = 2, numRequ
 fire("QUEST_LOG_UPDATE"); runTimers()
 local shown = stopText({ steps = { { kind = "do", qid = 7, target = QCG:ObjectiveTargets(7)[1], spot = {} } } }, true)
 io.write(shown, "\n")
-assert(shown:find("2/10"), "objective count not shown")
+assert(shown:find("2/10 Kobold Vermin slain", 1, true), "objective count not shown as the game's")
 
 -- Turning in a quest updates statuses.
 local before6 = QCG:Status(5545)
@@ -579,7 +581,7 @@ QuestCompletionGuideGuide:Show(); QCG:RefreshGuide()
 local hovered, pointed = 0, 0
 for _, f in ipairs(FRAMES) do
     local line = f.shown and f.entry and f.entry.line
-    if line and not line.heading and not line.destroy and not line.open then
+    if line and not line.heading and not line.summary and not line.destroy and not line.open then
         hovered = hovered + 1
         GameTooltip.lines = {}
         f.scripts.OnEnter(f)

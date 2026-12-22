@@ -827,22 +827,20 @@ local PAINT = { quest = "|cffffd100", friend = "|cff7fd97f", foe = "|cffff9070",
 local function painted(kind, name) return PAINT[kind] .. name .. "|r" end
 local function plain(_, name) return name end
 
--- What to do for an objective at the place the step picked: the mobs that are really there, nearest
--- first. "Kill" for mobs and "from" for friendly NPCs, so a drop doesn't read as a hand-out.
--- Returns the text and its icon: swords for a plain kill, the bag for anything looted.
+-- How an objective is done at the place the step picked: { how, names, kind, more, icon }, naming the
+-- mobs that are really there, nearest first. "Kill" for mobs and "Get" from friendly NPCs, so a drop
+-- doesn't read as a hand-out. The icon is swords for a plain kill, the bag for anything looted.
 local SOURCES_HERE = 250 -- yards
-local function doText(x, most, paint)
-    paint = paint or plain
-    local t = x.target
-    if t.verb == "kill" then return "Kill " .. paint("foe", t.name), "kill" end
-    if t.verb == "use" then return "Use " .. paint("object", t.name), "use" end
-    if not t.item then return t.label, "explore" end
-    if not (t.ents and #t.ents > 0) then return "Get " .. paint("item", t.name), "loot" end
+local function howTo(t, at, most)
+    if t.verb == "kill" then return { how = "Kill", names = { t.name }, kind = "foe", icon = "kill" } end
+    if t.verb == "use" then return { how = "Use", names = { t.name }, kind = "object", icon = "use" } end
+    if not t.item then return { names = {}, icon = "explore" } end
+    if not (t.ents and #t.ents > 0) then return { how = "Get", names = {}, icon = "loot" } end
     local here = {}
     for n, e in ipairs(t.ents) do
         local best
         for _, sp in ipairs(allSpawns(e[1] == "n" and "npc" or "obj", e[2])) do
-            local d = x.spot and x.spot.cont and distance(x.spot, sp)
+            local d = at and at.cont and distance(at, sp)
             if d and (not best or d < best) then best = d end
         end
         here[#here + 1] = { kind = e[1], id = e[2], d = best or FAR, n = n }
@@ -854,22 +852,38 @@ local function doText(x, most, paint)
         local react = QCG.Npcs[e.id] and QCG.Npcs[e.id][4]
         return react and react:find(side, 1, true) and "Get" or "Kill"
     end
-    local how, names, more, listed = verb(here[1]), {}, 0, {}
-    local kind = how == "Kill" and "foe" or how == "Get" and "friend" or "object"
+    local how, names, more, listed = verb(here[1]), {}, false, {}
     for k, e in ipairs(here) do
         local name = e.kind == "n" and QCG:NpcName(e.id) or QCG:ObjectName(e.id)
         if (k == 1 or e.d <= SOURCES_HERE) and verb(e) == how and not listed[name] then
             listed[name] = true
-            if #names < (most or 3) then names[#names + 1] = name else more = more + 1 end
+            if #names < (most or 3) then names[#names + 1] = name else more = true end
         end
     end
-    local same = #names == 1 and names[1] == t.name
-    for i, name in ipairs(names) do names[i] = paint(kind, name) end
-    local last = #names > 1 and more == 0 and table.remove(names)
-    local who = table.concat(names, ", ") .. (last and " or " .. last or "") .. (more > 0 and " and others" or "")
+    return { how = how, names = names, more = more, kind = how == "Kill" and "foe" or how == "Get" and "friend" or "object",
+        icon = how == "Get" and "talk" or "loot" }
+end
+
+-- "A, B and C", or "A, B and others".
+local function listNames(names, kind, paint, word, more)
+    local out = {}
+    for i, name in ipairs(names) do out[i] = paint(kind, name) end
+    if more then return table.concat(out, ", ") .. " and others" end
+    local last = #out > 1 and table.remove(out)
+    return table.concat(out, ", ") .. (last and " " .. word .. " " .. last or "")
+end
+
+-- One objective in a sentence, for the arrow and the tooltips.
+local function doText(x, most, paint)
+    paint = paint or plain
+    local t = x.target
+    local h = howTo(t, x.spot, most)
+    if not h.how then return t.label end
+    local who = listNames(h.names, h.kind, paint, "or", h.more)
+    if not t.item then return h.how .. " " .. who end
     local item = paint("item", t.name)
-    if how == "Kill" then return "Kill " .. who .. " for " .. item, "loot" end
-    return how .. " " .. item .. (same and "" or " from " .. who), how == "Get" and "talk" or "loot"
+    if h.how == "Kill" then return "Kill " .. who .. " for " .. item end
+    return h.how .. " " .. item .. (who ~= "" and not (#h.names == 1 and h.names[1] == t.name) and " from " .. who or "")
 end
 
 -- The zone a step is in, when it isn't the guide's own.
@@ -1294,34 +1308,39 @@ local function countText(have, need)
     return need and need > 1 and math.min(have or 0, need) .. "/" .. need or nil
 end
 
-local function itemCount(target) return countText(QCG:ItemCount(target.item), target.count or 1) end
+-- An objective line as the game's own tracker has it: "4/10 Kobold Vermin slain", count first.
+local function trackerText(text)
+    local have, need = text:match("(%d+)%s*/%s*(%d+)")
+    if not have then return text end
+    local rest = text:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", "")
+    return have .. "/" .. need .. " " .. rest
+end
 
--- The lines for an objective step: one, or one for each of the quest's objectives when the data
--- can't say which of them it is. Counts are the game's own.
+-- How a step's objective is done, worked out once for each place: it looks at every spawn of every source.
+local function howFor(x, target)
+    if not (x.how and x.how.spot == x.spot) then
+        x.how = howTo(target, x.spot, 3)
+        x.how.spot = x.spot
+    end
+    return x.how
+end
+
+-- The tracker lines for an objective step: one, or one for each of the quest's objectives when the
+-- data can't say which of them it is. The game's own words and counts once the quest is in the log.
 local function objectiveLines(x, add)
     local t = x.target
     local live = QCG:IsInLog(x.qid) and QCG:LiveObjectives(x.qid) or {}
     if t and t.name then
-        -- Worked out once for each place: it looks at every spawn of every source.
-        local said = x.said
-        if not said or said.spot ~= x.spot then
-            said = { spot = x.spot }
-            said.text, said.icon = doText(x, 3, painted)
-            x.said = said
-        end
-        local own, count = lineFor(live, t.name), nil
-        if own then
-            count = countText(own[1]:match("(%d+)%s*/%s*(%d+)"))
-        else
-            count = t.item and itemCount(t) or countText(0, t.count)
-        end
-        add({ icon = said.icon, text = said.text, count = count, done = QCG:StepDone(x) })
+        local own = lineFor(live, t.name)
+        local need = t.count or 1
+        local text = own and trackerText(own[1])
+            or t.item and math.min(QCG:ItemCount(t.item), need) .. "/" .. need .. " " .. t.name
+            or "0/" .. need .. " " .. t.name .. (t.verb == "kill" and " slain" or "")
+        add({ icon = howFor(x, t).icon, text = text, done = QCG:StepDone(x) })
         return
     end
     for _, o in ipairs(live) do
-        local text = o[1]:gsub("^%d+%s*/%s*%d+%s*", ""):gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", "")
-        add({ icon = LINE_ICON[o[3] or ""] or "explore", text = text, count = countText(o[1]:match("(%d+)%s*/%s*(%d+)")),
-            done = o[2] and true or QCG:StepDone(x) })
+        add({ icon = LINE_ICON[o[3] or ""] or "explore", text = trackerText(o[1]), done = o[2] and true or QCG:StepDone(x) })
     end
     if #live == 0 then
         local text = QCG:Get(x.qid, "obj_text")
@@ -1329,11 +1348,48 @@ local function objectiveLines(x, add)
     end
 end
 
+-- What a run of objectives comes down to, from what each still needs: "Kill A, B and C. Loot D."
+local ORDER = { "Kill", "Collect", "Use", "Get" }
+local SUMMARY_WORD = { Kill = "Kill", Collect = "Loot", Use = "Use", Get = "Talk to" }
+local function summaryText(hows)
+    local groups = {}
+    for _, h in ipairs(hows) do
+        if h.how and #h.names > 0 then
+            local g = groups[h.how]
+            if not g then g = { names = {}, kind = h.kind }; groups[h.how] = g end
+            g.word = g.word and "and" or "or" -- one objective's sources: any of them will do
+            g.more = g.more or h.more
+            for _, name in ipairs(h.names) do
+                if not g[name] then g[name] = true; g.names[#g.names + 1] = name end
+            end
+        end
+    end
+    local out = {}
+    for _, how in ipairs(ORDER) do
+        local g = groups[how]
+        if g then out[#out + 1] = SUMMARY_WORD[how] .. " " .. listNames(g.names, g.kind, painted, g.word, g.more) end
+    end
+    return #out > 0 and table.concat(out, ". ") or nil
+end
+
 -- One line for each action at a stop, in order: { icon, text, count, done, note, x }. What several
--- quests at one giver need comes under one "Talk to" line, ticked once all of it is done.
+-- quests at one giver need comes under one "Talk to" line, ticked once all of it is done. Objectives
+-- in a row get a summary of who to kill and what to use, and under it a line each with its count.
 -- `current`: the stop you're on, which also says why a quest from elsewhere is there.
 function QCG:StopLines(stop, current)
     local lines, giver = {}, nil
+    local run -- the objectives in a row: their summary's line, and how each one left is done
+    local function endRun()
+        if not run then return end
+        local text = summaryText(run)
+        if text then table.insert(lines, run.at, { summary = true, text = text }) end
+        run = nil
+    end
+    local function objective(x, target, done)
+        giver = nil
+        run = run or { at = #lines + 1 }
+        if target and not done then run[#run + 1] = howFor(x, target) end
+    end
     -- Returns what to say when the data doesn't know who it is.
     local function giverLine(x, kind, unknown)
         local name = x.spot and x.spot.label
@@ -1348,6 +1404,7 @@ function QCG:StopLines(stop, current)
     local aside = false
     for _, x in ipairs(stop.steps) do
         local done, quest = self:StepDone(x), painted("quest", self:Name(x.qid))
+        if x.kind ~= "do" and not x.starter or x.optional and not aside then endRun() end
         if x.optional and not aside then
             aside, giver = true, nil
             lines[#lines + 1] = { heading = "While you're here (can be finished later)" }
@@ -1360,11 +1417,11 @@ function QCG:StopLines(stop, current)
         local why = current and (x.outside or x.extra) and x.why or nil
         if x.kind == "accept" then
             if x.starter then
-                giver = nil
-                local farm = { target = x.starter, spot = x.spot }
-                local text, icon = doText(farm, 3, painted)
-                add({ icon = icon, text = text, done = done or self:ItemCount(x.starter.item) > 0,
+                local have = done or self:ItemCount(x.starter.item) > 0
+                objective(x, x.starter, have)
+                add({ icon = howFor(x, x.starter).icon, text = (have and "1/1 " or "0/1 ") .. x.starter.name, done = have,
                     note = current and "Starts a quest" or nil })
+                endRun()
             else
                 why = giverLine(x, x.giver or (self:StarterOf(x.qid)), "Not known who gives it") or why
             end
@@ -1375,10 +1432,11 @@ function QCG:StopLines(stop, current)
             add({ icon = "turnin", text = "Turn in " .. quest, done = done,
                 note = early and "Its objectives aren't done yet" or why, warn = early })
         else
-            giver = nil
+            objective(x, x.target, done)
             objectiveLines(x, add)
         end
     end
+    endRun()
     return lines
 end
 
@@ -1476,11 +1534,18 @@ local rows, cards, drawn = {}, {}, {} -- frames in use, and the flat list they s
 local heights = {} -- by text: measuring is the slow part
 local measure
 
+-- Where a line's text starts, and its width. A summary has no icon and no count: it takes the whole line.
+local function textRoom(line)
+    if line.summary then return 10, PANE - 20 end
+    local x = TEXT_X + (line.under and INDENT or 0)
+    return x, PANE - x - RIGHT
+end
+
 local function lineHeight(line)
     if line.heading then return LINE_MIN end
-    local key = line.text .. "\n" .. (line.note or "") .. (line.under and "\n" or "")
+    local at, width = textRoom(line)
+    local key = line.text .. "\n" .. (line.note or "") .. "\n" .. at
     if not heights[key] then
-        local width = PANE - TEXT_X - RIGHT - (line.under and INDENT or 0)
         measure.text:SetWidth(width)
         measure.note:SetWidth(width)
         measure.text:SetText(line.text)
@@ -1598,12 +1663,14 @@ local function draw()
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -y)
             for _, fs in ipairs({ row.text, row.note, row.small, row.tag, row.right }) do fs:SetText("") end
-            local action = r.line and not r.line.heading
-            local inset = action and r.line.under and INDENT or 0
-            row.icon:SetPoint("TOPLEFT", 10 + inset, -2)
-            row.text:SetPoint("TOPLEFT", TEXT_X + inset, -3)
-            row.text:SetWidth(PANE - TEXT_X - RIGHT - inset)
-            row.note:SetWidth(PANE - TEXT_X - RIGHT - inset)
+            local action = r.line and not r.line.heading and not r.line.summary
+            if r.line and not r.line.heading then
+                local at, width = textRoom(r.line)
+                row.icon:SetPoint("TOPLEFT", at - 22, -2)
+                row.text:SetPoint("TOPLEFT", at, -3)
+                row.text:SetWidth(width)
+                row.note:SetWidth(width)
+            end
             row.icon:SetShown(action and r.line.icon and true or false)
             row.tick:SetShown(action and r.line.done or false)
             row:EnableMouse(action or false)
@@ -1640,7 +1707,7 @@ QCG.guideRows = drawn -- for tools/test
 
 function rowEnter(row)
     local line = row.entry and row.entry.line
-    if not line or line.heading or line.open then return end
+    if not line or line.heading or line.summary or line.open then return end
     local tt = GameTooltip
     tt:SetOwner(row, "ANCHOR_NONE")
     tt:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
@@ -1658,6 +1725,8 @@ function rowEnter(row)
             tt:AddLine("The game didn't say which flight paths you know, so this may be one you don't.", 1, 0.6, 0.2, true)
         end
     else
+        local t = line.x.kind == "do" and line.x.target or line.x.starter
+        if t then tt:AddLine(doText({ target = t, spot = line.x.spot }, 6, painted), 1, 1, 1, true) end
         QCG:QuestTooltip(tt, line.x.qid)
         if line.x.why then tt:AddLine(line.x.why, 1, 0.6, 0.2, true) end
         if not (line.x.spot and line.x.spot.map) then hint = nil end

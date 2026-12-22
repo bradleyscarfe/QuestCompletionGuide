@@ -20,10 +20,10 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   lists every quest you have left there in order, after
   the prerequisites and breadcrumbs that start elsewhere (shown in orange).
   Each step is its own section, with a line and an icon for every action: talk,
-  accept, turn in, kill, collect, use, explore, travel, buy, destroy. The step
-  you're on is highlighted. Actions
-  get a tick, or a count while they're under way. Hover a line for the quest;
-  click it for a waypoint.
+  accept, turn in, travel, buy, destroy. Objectives start with a summary of who to
+  kill and what to loot, then a line each with the game's own count, like the
+  quest tracker. The step you're on is highlighted, and finished actions get a
+  tick. Hover a line for the quest; click it for a waypoint.
 - The guide's steps are pick up, each objective, and turn in. The route is planned
   for the least travel: whole chains first, then every other quest fitted in where
   the route already passes, each objective at whichever mob camp costs least, then
