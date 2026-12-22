@@ -829,7 +829,7 @@ local function plain(_, name) return name end
 
 -- What to do for an objective at the place the step picked: the mobs that are really there, nearest
 -- first. "Kill" for mobs and "from" for friendly NPCs, so a drop doesn't read as a hand-out.
--- Returns the text and the icon that goes with its verb.
+-- Returns the text and its icon: swords for a plain kill, the bag for anything looted.
 local SOURCES_HERE = 250 -- yards
 local function doText(x, most, paint)
     paint = paint or plain
@@ -868,7 +868,7 @@ local function doText(x, most, paint)
     local last = #names > 1 and more == 0 and table.remove(names)
     local who = table.concat(names, ", ") .. (last and " or " .. last or "") .. (more > 0 and " and others" or "")
     local item = paint("item", t.name)
-    if how == "Kill" then return "Kill " .. who .. " for " .. item, "kill" end
+    if how == "Kill" then return "Kill " .. who .. " for " .. item, "loot" end
     return how .. " " .. item .. (same and "" or " from " .. who), how == "Get" and "talk" or "loot"
 end
 

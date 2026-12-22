@@ -170,6 +170,7 @@ function stopText(stop, current)
             out[#out + 1] = "  " .. l.heading
         else
             assert(GUIDE_ICONS[l.icon] and l.text and l.text ~= "" and l.x, "a line without an icon, text or step")
+            assert(not (l.text:find("^Kill .- for |c") and l.icon ~= "loot"), "killing for loot without the loot icon")
             out[#out + 1] = (l.done and "[x] " or "[ ] ") .. l.icon .. ": " .. l.text .. (l.count and "  " .. l.count or "") .. (l.note and "  -- " .. l.note or "")
         end
     end
