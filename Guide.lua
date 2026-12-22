@@ -147,7 +147,7 @@ function QCG:BuildGuide(key)
     local unfinished = {} -- in the log, but not to be handed in yet: that would close one you can't do yet
     local function want(qid, reason)
         if chosen[qid] ~= nil then return chosen[qid] end
-        if SKIP[(self:Status(qid))] then chosen[qid] = false; return false end
+        if SKIP[(self:Status(qid))] or self:IsSkipped(qid) then chosen[qid] = false; return false end
         chosen[qid] = true
         why[qid] = reason
         local q = self.Quests[qid]
@@ -184,7 +184,7 @@ function QCG:BuildGuide(key)
                 local pick, rank
                 for _, p in ipairs(any) do
                     local r = self:IsPicked(p) and 3 or inGroup[p] and 2 or 1
-                    if not SKIP[(self:Status(p))] and (not pick or r > rank) then pick, rank = p, r end
+                    if not SKIP[(self:Status(p))] and not self:IsSkipped(p) and (not pick or r > rank) then pick, rank = p, r end
                 end
                 if pick and want(pick, "Needed for " .. name) and not unfinished[pick] then d[#d + 1] = pick else return drop() end
             end
@@ -1299,7 +1299,7 @@ local function nextStop(steps)
         if near(sp, PICKUP_AREA) then
             for _, qid in ipairs(giver.quests) do
                 if not inPlan[qid] and QCG:Status(qid) == "available" and QCG:CategoryShown(qid)
-                    and not closesPlanned(qid) and not QCG:NameInLog(qid) then
+                    and not closesPlanned(qid) and not QCG:NameInLog(qid) and not QCG:IsSkipped(qid) then
                     inPlan[qid] = true
                     sp.label = giver.kind == "npc" and QCG:NpcName(giver.id) or QCG:ObjectName(giver.id)
                     local x = { kind = "accept", qid = qid, spot = sp, extra = true, giver = giver.kind, why = "Also given out here" }
@@ -1538,10 +1538,11 @@ local function drawHeader(left)
     end
     local undone, total = remaining(group)
     header:SetText(group.name)
-    if left == 0 then
+    local skipped = #QCG:SkippedIn(key)
+    if left == 0 and skipped == 0 then
         sub:SetText(string.format("All %d quests done here (with your filters)", total))
     else
-        sub:SetText(string.format("%d of %d quests done", total - undone, total))
+        sub:SetText(string.format("%d of %d quests done", total - undone, total) .. (skipped > 0 and ", " .. skipped .. " skipped" or ""))
     end
     if total > 0 then
         bar:SetWidth(math.max(1, (WIDTH - 2 * EDGE) * (total - undone) / total))
@@ -1819,6 +1820,23 @@ local function giverName(qid)
     return kind == "item" and "Starts from " .. QCG:ItemName(id) or "Not known who gives it"
 end
 
+-- A button to skip each quest of the step that is one for a group, under that quest's lines. Not in the
+-- guide of a dungeon or raid, where they all are.
+local function skipLines(stop, lines)
+    local seen = {}
+    for _, x in ipairs(stop.steps) do
+        local kind = not seen[x.qid] and x.kind ~= "turnin" and not QCG:StepDone(x) and QCG:GroupKind(x.qid)
+        if kind and (kind == "elite" or kind == "group" or (QCG.db.guideZone or ""):sub(1, 1) == "m") then
+            seen[x.qid] = true
+            local at = #lines
+            for n, line in ipairs(lines) do
+                if line.choice == x.qid or not line.choice and not line.giver and line.x and line.x.qid == x.qid then at = n end
+            end
+            table.insert(lines, at + 1, { skip = x.qid, x = { qid = x.qid }, text = "Skip " .. kind .. " quest" })
+        end
+    end
+end
+
 -- One line for each action at a stop, in order: { icon, text, count, done, note, x }. What several
 -- quests at one giver need comes under one "Talk to" line, ticked once all of it is done. Objectives
 -- in a row get a summary of who to kill and what to use, and under it a line each with its count.
@@ -1928,6 +1946,7 @@ function QCG:StopLines(stop, current)
     end
     endRun()
     choices()
+    if current then skipLines(stop, lines) end
     return lines
 end
 
@@ -1944,7 +1963,7 @@ end
 
 -- A long shopping list is cut short until you open it, so it doesn't push the current step away.
 local PREP_LINES = 4
-local prepOpen = false
+local prepOpen, skippedOpen = false, false
 
 -- What the window shows, as sections: what to buy first, the step you're on (a trip is a step of its
 -- own), quest items to destroy, then the steps after that in order.
@@ -1955,7 +1974,7 @@ local function sections(steps, stop)
         local lines = {}
         for i, e in ipairs(prep) do
             if not prepOpen and i == PREP_LINES and #prep > PREP_LINES then
-                lines[i] = { text = "Show " .. #prep - i + 1 .. " more to buy", open = true }
+                lines[i] = { text = "Show " .. #prep - i + 1 .. " more to buy", open = "prep" }
                 break
             end
             lines[i] = { icon = "buy", text = "Buy " .. painted("item", QCG:ItemName(e.prep)), prep = e,
@@ -1996,6 +2015,18 @@ local function sections(steps, stop)
         place(g)
         if g.spot.cont then at = g.spot end
     end
+    local skipped = QCG:SkippedIn(QCG.db.guideZone)
+    if #skipped > 0 then
+        local put = {}
+        if skippedOpen then
+            for i, qid in ipairs(skipped) do
+                put[i] = { icon = "replan", text = "Put back " .. painted("quest", QCG:Name(qid)), unskip = qid }
+            end
+        else
+            put[1] = { text = #skipped .. (#skipped == 1 and " quest" or " quests") .. " skipped", open = "skipped" }
+        end
+        out[#out + 1] = { lines = put }
+    end
     return out
 end
 
@@ -2034,6 +2065,7 @@ end
 
 local function lineHeight(line)
     if line.heading then return LINE_MIN end
+    if line.skip then return LINE_MIN + 10 end
     local at, width = textRoom(line)
     local key = line.text .. "\n" .. (line.note or "") .. "\n" .. at
     if not heights[key] then
@@ -2051,7 +2083,7 @@ local function rowHeight(r)
     return r.line and lineHeight(r.line) or r.head and HEAD_HEIGHT or r.pad and PAD_HEIGHT or END_HEIGHT
 end
 
-local rowEnter, rowClick
+local rowEnter, rowClick, showSkip
 local function makeRow()
     local row = CreateFrame("Button", nil, pane)
     row:SetScript("OnEnter", rowEnter)
@@ -2086,6 +2118,65 @@ local function makeRow()
     return row
 end
 
+-- Plans again after a quest was skipped or put back.
+local function planAgain()
+    GameTooltip:Hide()
+    QCG:GuidePlan(QCG.db.guideZone, true)
+    QCG:RefreshGuide()
+    QCG:UpdateGuideTarget()
+end
+
+local function skip(qid)
+    local before, gone = {}, 0
+    for _, x in ipairs(QCG:GuideSteps()) do before[x.qid] = true end
+    QCG:SkipQuest(qid, QCG.db.guideZone)
+    planAgain()
+    for _, x in ipairs(QCG:GuideSteps()) do before[x.qid] = nil end
+    before[qid] = nil
+    for _ in pairs(before) do gone = gone + 1 end
+    print("|cffffd100QuestCompletionGuide|r skipped " .. QCG:Name(qid)
+        .. (gone > 0 and ", and " .. gone .. (gone == 1 and " quest that needs" or " quests that need") .. " it" or "")
+        .. ". Put it back at the bottom of the guide.")
+end
+QCG.SkipInGuide = skip -- for tools/test
+
+-- The skip button on a row of its own, made when first needed.
+function showSkip(row, line)
+    local b = row.button
+    if not b then
+        b = CreateFrame("Button", nil, row, "BackdropTemplate")
+        b:SetPoint("TOPLEFT", TEXT_X, -5)
+        b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.text:SetPoint("LEFT", 9, 0)
+        b.text:SetJustifyH("LEFT")
+        b.text:SetWordWrap(false)
+        local function look(over)
+            b:SetBackdropColor(1, 0.9, 0.75, over and 0.16 or 0.07)
+            b:SetBackdropBorderColor(0.89, 0.85, 0.77, over and 0.7 or 0.35)
+        end
+        b:SetScript("OnEnter", function(self)
+            look(true)
+            GameTooltip:SetOwner(self, "ANCHOR_NONE")
+            GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
+            QCG:QuestTooltip(GameTooltip, self.skip)
+            GameTooltip:AddLine("Click: leave this quest, and those that need it, out of the guide. You can put it back at the bottom of the guide.", 1, 0.6, 0.2, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() look(false); GameTooltip_Hide() end)
+        b:SetScript("OnClick", function(self) skip(self.skip) end)
+        look(false)
+        row.button = b
+    end
+    b.skip = line.skip
+    b.text:SetWidth(0)
+    b.text:SetText(LIGHT .. line.text .. "|r")
+    local wide = math.min(b.text:GetStringWidth(), PANE - TEXT_X - 28)
+    b.text:SetWidth(wide + 1)
+    b:SetSize(wide + 19, 20)
+    b:Show()
+end
+
 local function fillHead(row, s)
     row.small:SetText((s.outside and AMBER or s.current and LIGHT or MUTED) .. (s.title or "") .. "|r")
     row.tag:SetText(s.tag and AMBER .. s.tag .. "|r" or "")
@@ -2096,6 +2187,7 @@ local function fillLine(row, line, s)
         row.small:SetText("|cffffd100" .. line.heading .. "|r")
         return
     end
+    if line.skip then return showSkip(row, line) end
     if line.icon then setIcon(row.icon, line.icon) end
     row.text:SetText(LIGHT .. line.text:gsub("|r", LIGHT))
     row.note:SetText(line.note and (line.warn and AMBER or MUTED) .. line.note .. "|r" or "")
@@ -2179,9 +2271,10 @@ local function draw()
                 row.text:SetWidth(width)
                 row.note:SetWidth(width)
             end
+            if row.button then row.button:Hide() end
             row.icon:SetShown(action and r.line.icon and true or false)
             row.tick:SetShown(action and r.line.done or false)
-            row:EnableMouse(action or false)
+            row:EnableMouse(action and not r.line.skip or false)
             if r.head then fillHead(row, r.section) else fillLine(row, r.line, r.section) end
             row:Show()
         end
@@ -2251,6 +2344,9 @@ function rowEnter(row)
         if line.leg.how == "Fly" and not QCG.flightsKnown then
             tt:AddLine("The game didn't say which flight paths you know, so this may be one you don't.", 1, 0.6, 0.2, true)
         end
+    elseif line.unskip then
+        QCG:QuestTooltip(tt, line.unskip)
+        hint = "Click: put it back in the guide"
     elseif line.choice then
         QCG:QuestTooltip(tt, line.choice)
         hint = "Click: pick this one. The route is planned again with it."
@@ -2280,8 +2376,11 @@ function rowClick(row, mouse)
     local line = row.entry and row.entry.line
     if not line or line.names and row.entry.section.current and mouse ~= "RightButton" then return end
     if line.open then
-        prepOpen = true
+        if line.open == "prep" then prepOpen = true else skippedOpen = true end
         QCG:RefreshGuide()
+    elseif line.unskip then
+        QCG:UnskipQuest(line.unskip)
+        planAgain()
     elseif line.choice then
         local key, planned = QCG.db.guideZone, false
         QCG:PickQuest(line.choice, key)
@@ -2469,7 +2568,7 @@ function QCG:OpenGuide(key)
     if not frame then createFrame() end
     key = key or self:CurrentZoneKey()
     if key and key ~= self.db.guideZone then
-        prepOpen = false
+        prepOpen, skippedOpen = false, false
         self.db.guideZone = key
         self:GuidePlan(key, true)
         offset = 0

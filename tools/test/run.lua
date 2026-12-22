@@ -99,7 +99,7 @@ DONE = { 783, 7, 15, 21, 18, 33, 3903, 6 }
 -- GetQuestLogLeaderBoard, GetItemInfo and GetItemCount are not there, and calling one is an error.
 -- Quests under a collapsed header are not listed (COLLAPSED), but IsOnQuest still knows them.
 LOG = { 5545 }
-READY, FLAGGED, FAILED, OBJECTIVES, COLLAPSED = {}, {}, {}, {}, false
+READY, FLAGGED, FAILED, OBJECTIVES, COLLAPSED, TAGGED = {}, {}, {}, {}, false, {}
 local function on(q) for _, id in ipairs(LOG) do if id == q then return true end end return false end
 C_QuestLog = {
     GetAllCompletedQuestIDs = function() return DONE end,
@@ -112,6 +112,7 @@ C_QuestLog = {
     IsOnQuest = on,
     IsComplete = function(q) return READY[q] or false end,
     IsFailed = function(q) return FAILED[q] or false end,
+    GetQuestTagInfo = function(q) return TAGGED[q] and { tagID = TAGGED[q], tagName = "Tag" } or nil end,
     IsQuestFlaggedCompleted = function(q) return FLAGGED[q] or false end,
     GetQuestObjectives = function(q) return OBJECTIVES[q] or { { text = "Something: 0/1", numFulfilled = 0, numRequired = 1, finished = false } } end,
     GetMaxNumQuestsCanAccept = function() return 40 end,
@@ -122,7 +123,8 @@ function UnitName() return "Test" end
 function GetRealmName() return "R" end
 NOW, TALKING, OFFERED, REP, POINTS, SPELLS = 100, nil, {}, {}, 0, {}
 function GetTime() return NOW end
-function UnitGUID(u) return u == "player" and "Player-1" or u == "npc" and TALKING and "Creature-0-1-2-3-" .. TALKING .. "-0000ABCD" or nil end
+function UnitClassification() return CLASSIFICATION or "normal" end
+function UnitGUID(u) return u == "player" and "Player-1" or (u == "npc" or u == "target") and TALKING and "Creature-0-1-2-3-" .. TALKING .. "-0000ABCD" or nil end
 C_GossipInfo = { GetAvailableQuests = function() local t = {} for _, q in ipairs(OFFERED) do t[#t + 1] = { questID = q } end return t end }
 function GetNumAvailableQuests() return #OFFERED end
 function GetAvailableQuestInfo(i) return false, 1, false, false, OFFERED[i] end
@@ -200,6 +202,9 @@ function stopText(stop, current)
     for _, l in ipairs(ns.StopLines(ns, stop, current)) do
         if l.heading then
             out[#out + 1] = "  " .. l.heading
+        elseif l.skip then
+            assert(current and l.text:find("^Skip %l+ quest") and ns:GroupKind(l.skip), "a skip button where there should be none")
+            out[#out + 1] = "[" .. l.text .. "]"
         elseif l.summary then
             assert(l.text:find("%a"), "an empty summary")
             out[#out + 1] = "  " .. l.text
@@ -673,6 +678,7 @@ BAGS[used] = nil
 assert(#QCG:StopItems({ steps = { kill } }) == 0, "an item you don't have on the bar")
 -- The lines name whom they target: the mobs of an objective (and its summary), and the giver.
 local lines = QCG:StopLines({ steps = { kill } }, true)
+if lines[#lines].skip == withItem then table.remove(lines) end
 assert(#lines == 2 and lines[1].summary and lines[1].names[1] == kill.target.name and lines[2].names[1] == kill.target.name, "an objective's lines don't target its mob")
 for id, item in pairs(QCG.Items) do -- an item that starts a quest
     local qid
@@ -858,4 +864,66 @@ do
     end
     assert(tried == 40)
     TALKING, OFFERED = nil, {}
+end
+
+-- Skipping: the button in the window leaves a group quest out, and it can be put back or taken after all.
+do
+    local F = QCG.QuestFields
+    local function lines(field)
+        local out = {}
+        for _, r in ipairs(QCG.guideRows) do if r.line and r.line[field] then out[#out + 1] = r.line end end
+        return out
+    end
+    local function click(line) QCG.GuideRowClick({ entry = { line = line, section = {} } }, "LeftButton") end
+    local function inPlan(qid) for _, x in ipairs(QCG:GuideSteps()) do if x.qid == qid then return true end end return false end
+    LOG, READY, FLAGGED, DONE, BAGS = {}, {}, {}, {}, {}
+    QCG:Resync(); runTimers()
+    local tried, keys = 0, {}
+    for key in pairs(QCG:GetGroups()) do if key:find("^m") then keys[#keys + 1] = key end end
+    table.sort(keys)
+    for _, key in ipairs(keys) do
+        if tried >= 6 then break end
+        QCG:OpenGuide(key); if not QCG:GuideShown() then QCG:ToggleGuide() end
+        QCG:GuidePlan(key, true); QCG:RefreshGuide(); runTimers()
+        -- Any quest of the step can turn out to be one for a group: the game says so.
+        local stop = QCG:CurrentStop()
+        local x = stop and stop.steps[1]
+        if x and x.kind == "accept" and not QCG:ChoicesOf(x.qid) then
+            tried = tried + 1
+            if not QCG:GroupKind(x.qid) then
+                assert(#lines("skip") == 0 or lines("skip")[1].skip ~= x.qid)
+                TAGGED[x.qid] = 1; fire("QUEST_ACCEPTED", x.qid); runTimers(); QCG:RefreshGuide()
+            end
+            local button
+            for _, l in ipairs(lines("skip")) do if l.skip == x.qid then button = l end end
+            assert(button, "no skip button for " .. x.qid)
+            local pressed
+            for _, f in ipairs(FRAMES) do if f.skip == x.qid and f.shown and f.parent.shown then f.scripts.OnClick(f); pressed = true; break end end
+            assert(pressed, "the skip button isn't on show: " .. x.qid)
+            assert(QCG:IsSkipped(x.qid) and not inPlan(x.qid), "skipped, but still in the guide: " .. x.qid)
+            click(lines("open")[#lines("open")])
+            assert(#lines("unskip") == 1 and lines("unskip")[1].unskip == x.qid, "can't be put back: " .. x.qid)
+            click(lines("unskip")[1])
+            assert(not QCG:IsSkipped(x.qid) and inPlan(x.qid) and #lines("unskip") == 0, "put back, but not in the guide: " .. x.qid)
+            QCG.SkipInGuide(x.qid)
+            fire("QUEST_ACCEPTED", x.qid); assert(not QCG:IsSkipped(x.qid), "taken in the game, but still skipped")
+            QCG:GuidePlan(key, true)
+        end
+    end
+    assert(tried == 6)
+    TAGGED = {}
+    -- The filter leaves them all out, but not dungeon quests; an elite you target is remembered.
+    local n, mob = 0, nil
+    QCG.db.show.elite = false
+    for qid, q in pairs(QCG.Quests) do
+        local kind = QCG:GroupKind(qid)
+        if kind == "elite" then n = n + 1; assert(not QCG:CategoryShown(qid)) end
+        if not kind and q[F.obj_kill] and QCG.Npcs[q[F.obj_kill][1]] then mob = mob or { qid, q[F.obj_kill][1] } end
+    end
+    QCG.db.show.elite = true
+    TALKING, CLASSIFICATION = mob[2], "elite"
+    fire("PLAYER_TARGET_CHANGED"); runTimers()
+    assert(QCG:GroupKind(mob[1]) == "elite", "an elite you targeted isn't remembered")
+    TALKING, CLASSIFICATION, QCG.db.elites = nil, nil, nil
+    io.write("elite quests outside dungeons: ", n, "\n")
 end

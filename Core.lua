@@ -24,10 +24,11 @@ QCG.CATEGORIES = {
     { key = "seasonal", flag = FLAG.SEASONAL, label = "Seasonal quests" },
     { key = "pvp", flag = FLAG.PVP, label = "PvP quests" },
     { key = "repeatable", flag = FLAG.REPEATABLE, label = "Repeatable quests" },
+    { key = "elite", label = "Elite and group quests" }, -- outside dungeons and raids: see GroupKind
 }
 
 local DEFAULTS = {
-    show = { dungeon = true, raid = true, class = true, profession = true, seasonal = false, pvp = false, repeatable = false },
+    show = { dungeon = true, raid = true, class = true, profession = true, seasonal = false, pvp = false, repeatable = false, elite = true },
     listDone = false,      -- list shows completed quests
     listLocked = false,    -- list shows quests whose prerequisites are not met yet
     listCantTake = false,  -- list shows quests you can't take now: level too low, no profession, holiday not on
@@ -309,13 +310,83 @@ end
 
 -- Whether the category toggles let a quest show at all.
 function QCG:CategoryShown(qid)
-    local flags = self:Flags(qid)
     for _, cat in ipairs(QCG.CATEGORIES) do
-        if band(flags, cat.flag) ~= 0 and not self.db.show[cat.key] then
-            return false
-        end
+        if not self.db.show[cat.key] and self:InCategory(qid, cat) then return false end
     end
     return true
+end
+function QCG:InCategory(qid, cat)
+    if cat.flag then return band(self:Flags(qid), cat.flag) ~= 0 end
+    local kind = self:GroupKind(qid)
+    return kind == "elite" or kind == "group"
+end
+
+---------------------------------------------------------------------- quests for more than one player
+-- What makes a quest one for a group: "raid", "dungeon", "elite", "group", or nil. From what it is, the
+-- mobs it needs killed or looted, and the game's own tag. The data doesn't know every elite, so one you
+-- target is remembered.
+local groupKinds = {}
+local TAGS = { [1] = "group", [62] = "raid", [81] = "dungeon", [85] = "dungeon", [88] = "raid", [89] = "raid" }
+local function isElite(npc)
+    return Npcs[npc] and Npcs[npc][5] == 1 or QCG.db and QCG.db.elites and QCG.db.elites[npc] or false
+end
+local function onlyFromElites(item)
+    local it = Items[item]
+    if not (it and it[2] and #it[2] > 0) or it[3] or it[6] then return false end
+    for _, npc in ipairs(it[2]) do if not isElite(npc) then return false end end
+    return true
+end
+local function groupKind(qid)
+    local q = Quests[qid]
+    local flags = q and q[F.flags] or 0
+    if band(flags, FLAG.RAID) ~= 0 then return "raid" end
+    if band(flags, FLAG.DUNGEON) ~= 0 then return "dungeon" end
+    if C_QuestLog and C_QuestLog.GetQuestTagInfo then
+        local ok, tag = pcall(C_QuestLog.GetQuestTagInfo, qid)
+        if ok and tag and TAGS[tag.tagID] then return TAGS[tag.tagID] end
+    end
+    local kill, loot = q and q[F.obj_kill] or {}, q and q[F.obj_item] or {} -- flat: id, count, id, count, ...
+    for i = 1, #kill, 2 do if isElite(kill[i]) then return "elite" end end
+    for i = 1, #loot, 2 do if onlyFromElites(loot[i]) then return "elite" end end
+    local start = q and not q[F.st_npc] and not q[F.st_obj] and q[F.st_item]
+    if start and onlyFromElites(start[1]) then return "elite" end
+    return false
+end
+function QCG:GroupKind(qid)
+    if groupKinds[qid] == nil then groupKinds[qid] = groupKind(qid) end
+    return groupKinds[qid] or nil
+end
+
+local function readTarget()
+    local class = UnitClassification("target")
+    if not (class == "elite" or class == "rareelite" or class == "worldboss") then return end
+    local npc = tonumber((UnitGUID("target") or ""):match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)"))
+    if not (npc and Npcs[npc]) or isElite(npc) then return end
+    QCG.db.elites = QCG.db.elites or {}
+    QCG.db.elites[npc] = true
+    wipe(groupKinds)
+    QCG:Invalidate()
+end
+
+-- Quests you skipped in the guide, for each character: { [quest] = the guide it was skipped in }. One you
+-- take in the game after all, or have ready to hand in, isn't skipped any more.
+local function skips()
+    local who = UnitGUID and UnitGUID("player") or "?"
+    QCG.db.skipped = QCG.db.skipped or {}
+    QCG.db.skipped[who] = QCG.db.skipped[who] or {}
+    return QCG.db.skipped[who]
+end
+function QCG:SkipQuest(qid, guide) skips()[qid] = guide end
+function QCG:UnskipQuest(qid) skips()[qid] = nil end
+function QCG:IsSkipped(qid) return skips()[qid] ~= nil and not self:IsLogComplete(qid) end
+function QCG:SkippedIn(guide)
+    local out = {}
+    for qid, key in pairs(skips()) do
+        local st = self:Status(qid)
+        if key == guide and st ~= "done" and st ~= "missed" and self:IsSkipped(qid) then out[#out + 1] = qid end
+    end
+    table.sort(out)
+    return out
 end
 
 ---------------------------------------------------------------------- quests that close others
@@ -855,11 +926,12 @@ function QCG:QuestTooltip(tt, qid)
 
     local tags = {}
     for _, cat in ipairs(QCG.CATEGORIES) do
-        if band(q[F.flags] or 0, cat.flag) ~= 0 then tags[#tags + 1] = cat.label:gsub(" quests", "") end
+        if self:InCategory(qid, cat) then tags[#tags + 1] = cat.label:gsub(" quests", "") end
     end
     if band(q[F.flags] or 0, FLAG.BREADCRUMB) ~= 0 then tags[#tags + 1] = "Breadcrumb" end
     if band(q[F.flags] or 0, FLAG.FOREVER_NEW) ~= 0 then tags[#tags + 1] = "Forever" end
     if #tags > 0 then tt:AddLine(table.concat(tags, ", "), 0.6, 0.6, 0.6) end
+    if self:IsSkipped(qid) then tt:AddLine("Skipped in the guide", 1, 0.6, 0.2) end
     tt:AddLine(" ")
 
     local kind, id, map, x, y, area = self:StarterOf(qid)
@@ -1028,7 +1100,8 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         for _, e in ipairs({ "QUEST_TURNED_IN", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "PLAYER_LEVEL_UP",
             "QUEST_DATA_LOAD_RESULT", "BAG_UPDATE_DELAYED", "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_UPDATE", "QUEST_REMOVED",
             "SKILL_LINES_CHANGED", "CALENDAR_UPDATE_EVENT_LIST", "UPDATE_FACTION", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED",
-            "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_FINISHED" }) do
+            "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_FINISHED",
+            "PLAYER_TARGET_CHANGED" }) do
             safeRegister(e)
         end
         QCG.db.kills = nil -- our own kill counts, no longer kept: the game gives them
@@ -1046,6 +1119,10 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         QCG:LogChanged()
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" or event == "UNIT_QUEST_LOG_CHANGED"
         or event == "QUEST_WATCH_UPDATE" or event == "QUEST_REMOVED" or event == "QUEST_DATA_LOAD_RESULT" then
+        if event == "QUEST_ACCEPTED" and type(arg1) == "number" then
+            groupKinds[arg1] = nil -- the game is sure of its tag now
+            QCG:UnskipQuest(arg1)
+        end
         QCG:LogChanged()
     elseif event == "BAG_UPDATE_DELAYED" or event == "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" then
         QCG:Invalidate()
@@ -1063,6 +1140,8 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "SKILL_LINES_CHANGED" then
         wipe(skillRanks)
         QCG:Invalidate()
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        pcall(readTarget) -- the game keeps some units to itself
     elseif event == "CALENDAR_UPDATE_EVENT_LIST" then
         local before = activeHolidays
         readHolidays()

@@ -589,7 +589,8 @@ npc_out = {}
 for nid in sorted(need_npc):
     n = npcs.get(str(nid))
     if n:
-        npc_out[nid] = dict(name=n.get("name", ""), sub=n.get("subName") or "", spawns=spawns(n), react=n.get("friendlyToFaction") or "")
+        npc_out[nid] = dict(name=n.get("name", ""), sub=n.get("subName") or "", spawns=spawns(n), react=n.get("friendlyToFaction") or "",
+                            elite=1 if n.get("rank") in (1, 2, 3) else 0)  # elite, rare elite, boss
     else:
         report["NPC not in QuestieDB"].append(nid)
 obj_out = {}
@@ -660,7 +661,7 @@ with open(os.path.join(REPO, "Data", "Quests.lua"), "w", encoding="utf-8") as f:
     f.write("}\n")
 
 for fname, var, data, fields in (
-    ("Npcs.lua", "Npcs", npc_out, ["name", "sub", "spawns", "react"]),
+    ("Npcs.lua", "Npcs", npc_out, ["name", "sub", "spawns", "react", "elite"]),
     ("Objects.lua", "Objects", obj_out, ["name", "spawns"]),
     ("Items.lua", "Items", item_out, ["name", "drops", "odrops", "flags", "cls", "vendors"]),
 ):

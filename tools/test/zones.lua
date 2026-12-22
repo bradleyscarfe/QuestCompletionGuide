@@ -52,7 +52,7 @@ do local check,mode=QCG.CheckPlan,os.getenv("MODE")
     return why
   end end
 for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.getenv("KEY")==key) then
-  LOG,READY,FLAGGED,FAILED={}, {}, {}, {} QCG.db.picks=nil QCG.db.refused=nil
+  LOG,READY,FLAGGED,FAILED={}, {}, {}, {} QCG.db.picks=nil QCG.db.refused=nil QCG.db.skipped=nil
   QCG:Resync() fire("QUEST_LOG_UPDATE") runTimers()
   QCG.db.guideZone=key
   local t0=os.clock()
@@ -71,7 +71,7 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
       -- What was on the way is done before the route goes to another map without its mobs.
       if last and last~=stop and stop.spot.map and stop.spot.map~=last.spot.map then
         for _,y in ipairs(last.steps) do
-          if y.optional and y.kind=="do" and QCG:IsInLog(y.qid) and not QCG:StepDone(y) then
+          if y.optional and y.kind=="do" and QCG:IsInLog(y.qid) and not QCG:IsSkipped(y.qid) and not QCG:StepDone(y) then
             local there=QCG:ObjectiveOverlaps(y.target,stop.spot)
             for _,sp in ipairs(y.target.spots) do there=there or sp.map==stop.spot.map end
             if not there then error("left behind: "..y.qid.." "..QCG:Name(y.qid)) end
@@ -159,6 +159,15 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
         if planned(nil,x.qid) then error("not offered, but still in the guide: "..x.qid) end
         refused=(refused or 0)+1 goto_next=true
       end
+      -- Now and then you skip an elite or group quest with its button.
+      if not goto_next and played%4==1 and not os.getenv("MODE") then
+        for _,l in ipairs(QCG:StopLines(stop,true)) do if l.skip then
+          QCG.SkipInGuide(l.skip) local now=QCG:CurrentStop()
+          if planned(nil,l.skip) then error("skipped, but still in the guide: "..l.skip) end
+          for _,y in ipairs(now and now.steps or {}) do if y.qid==l.skip then error("skipped, but still in the step: "..l.skip) end end
+          skippedAll=(skippedAll or 0)+1 goto_next=true break
+        end end
+      end
       if goto_next then goto_next=nil played=played+1 else
       -- Now and then a quest fails: the guide must have it taken again, and say to abandon it first.
       local fails=x.kind=="do" and not lostOnce[x.qid] and played%5==0 and not os.getenv("MODE")
@@ -185,7 +194,10 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
     end
     -- Nothing that can be done now is left over in the zone.
     for _,q in ipairs(QCG:GetGroups()[key].quests) do
-      if played<900 and QCG:CategoryShown(q) then
+      local first=QCG:HeldBy(q)
+      if QCG:IsSkipped(q) then
+      elseif first and QCG:IsSkipped(first) then waiting=(waiting or 0)+1
+      elseif played<900 and QCG:CategoryShown(q) then
         local s,why=QCG:Status(q) if s=="available" then io.write("LEFT ",q," ",QCG:Name(q),"\n") elseif QCG:HeldBy(q) and s=="locked" then io.write("HELD ",q," ",QCG:Name(q),": ",why,"\n") end
       end
     end
@@ -194,4 +206,4 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
   if not ok then io.write("FAIL ",key," ",tostring(err),"\n") end
 end end
 for why,n in pairs(whys) do io.write("WHY ",why," = ",n,"\n") end
-io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("NOT OFFERED ",refused or 0,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)
+io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("NOT OFFERED ",refused or 0,"\n") io.write("SKIPPED ",skippedAll or 0,", waiting on a skipped one ",waiting or 0,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)
