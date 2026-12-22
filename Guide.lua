@@ -86,13 +86,13 @@ local function canVisit(qid)
     return true
 end
 
--- How many quests are lost by not doing this one: those that need it, whatever is done instead.
-local function onlyThrough(qid, instead)
+-- How many more quests are lost by not doing this one: those that can't be reached another way.
+local function onlyThrough(qid)
     local lost, n = { [qid] = true }, 0
     local function follow(id)
         for _, u in ipairs(QCG:Get(id, "unlocks") or {}) do
             local st = QCG:Status(u)
-            if not lost[u] and u ~= instead and st ~= "other" and st ~= "unavailable" then
+            if not lost[u] and st ~= "other" and st ~= "unavailable" then
                 local other = false -- one of several ways to it
                 local all = false
                 for _, p in ipairs(QCG:Get(u, "pre_all") or {}) do all = all or lost[p] end
@@ -114,8 +114,6 @@ local function preferred(qid, rivals, inGroup)
     for _, id in ipairs(rivals) do list[#list + 1] = id end
     local best, bestRank
     for _, id in ipairs(list) do
-        local lost = 0
-        for _, other in ipairs(list) do if other ~= id then lost = math.max(lost, onlyThrough(id, other)) end end
         local _, _, map, x, y = QCG:StarterOf(id)
         local away
         if map and cont then
@@ -123,7 +121,7 @@ local function preferred(qid, rivals, inGroup)
             away = c and QCG:Yards(cont, north, west, c, n, w)
         end
         local rank = { QCG:IsPicked(id) and 1 or 0, QCG:Status(id) == "active" and 1 or 0, leaning[id] and 1 or 0,
-            QCG:Status(id) == "available" and 1 or 0, lost, inGroup[id] and 1 or 0, -(away or FAR), -id }
+            QCG:Status(id) == "available" and 1 or 0, onlyThrough(id), inGroup[id] and 1 or 0, -(away or FAR), -id }
         local better = not best
         for i = 1, #rank do
             if better or rank[i] ~= bestRank[i] then better = better or rank[i] > bestRank[i]; break end
@@ -143,7 +141,10 @@ function QCG:BuildGuide(key)
     local inGroup = {}
     for _, qid in ipairs(group.quests) do inGroup[qid] = true end
 
-    local chosen, why, deps = {}, {}, {}
+    -- deps[qid]: quests to hand in before taking it. deps.taken[qid]: the quests that must be in the log
+    -- to take it. deps.finish[qid]: quests to hand in before handing it in.
+    local chosen, why, deps = {}, {}, { taken = {}, finish = {} }
+    local unfinished = {} -- in the log, but not to be handed in yet: that would close one you can't do yet
     local function want(qid, reason)
         if chosen[qid] ~= nil then return chosen[qid] end
         if SKIP[(self:Status(qid))] then chosen[qid] = false; return false end
@@ -156,8 +157,23 @@ function QCG:BuildGuide(key)
         -- A quest whose prerequisite can't be done yet can't be done either: leave it out.
         local function drop() chosen[qid] = false; deps[qid] = nil; return false end
         for _, p in ipairs(q[F.pre_all] or {}) do
-            if want(p, "Needed for " .. name) then d[#d + 1] = p
-            elseif not self:IsCompleted(p) then return drop() end
+            if want(p, "Needed for " .. name) and not unfinished[p] then d[#d + 1] = p
+            elseif not self:Meets(qid, p) then return drop() end
+        end
+        for _, p in ipairs({ q[F.parent] or false, q[F.after] or false }) do
+            if p and not (self:IsInLog(p) or p == q[F.after] and self:IsCompleted(p)) then
+                if not want(p, "Needed for " .. name) then return drop() end
+            elseif p and p == q[F.parent] then
+                want(p, "Needed for " .. name)
+            end
+            if p and chosen[p] then
+                deps.taken[qid] = deps.taken[qid] or {}
+                table.insert(deps.taken[qid], p)
+            end
+        end
+        local off = q[F.off_by]
+        if off and self:IsInLog(off) and self:Status(qid) ~= "active" then
+            if want(off, "Hand in before " .. name) and not unfinished[off] then d[#d + 1] = off else return drop() end
         end
         local any = q[F.pre_any]
         if any and #any > 0 then
@@ -170,7 +186,7 @@ function QCG:BuildGuide(key)
                     local r = self:IsPicked(p) and 3 or inGroup[p] and 2 or 1
                     if not SKIP[(self:Status(p))] and (not pick or r > rank) then pick, rank = p, r end
                 end
-                if pick and want(pick, "Needed for " .. name) then d[#d + 1] = pick else return drop() end
+                if pick and want(pick, "Needed for " .. name) and not unfinished[pick] then d[#d + 1] = pick else return drop() end
             end
         end
         -- What this quest closes (a breadcrumb into it, an earlier errand) has to be done first, or it is lost.
@@ -179,6 +195,16 @@ function QCG:BuildGuide(key)
                 local crumb = self:Get(b, "bc_for") == qid
                 if want(b, crumb and "Breadcrumb to " .. name or "Closed by " .. name) then d[#d + 1] = b
                 elseif self:CanStillDo(b) then return drop() end
+            end
+        end
+        -- What is only given while you have this one has to be done before this is handed in.
+        for _, b in ipairs(self:FinishBefore(qid)) do
+            if want(b, "Only while you have " .. name) then
+                deps.finish[qid] = deps.finish[qid] or {}
+                table.insert(deps.finish[qid], b)
+            elseif self:CanStillDo(b) then
+                if self:Status(qid) ~= "active" then return drop() end
+                unfinished[qid] = true
             end
         end
         return true
@@ -244,6 +270,7 @@ function QCG:BuildGuide(key)
             if on and not closed[qid] then
                 local by
                 for _, p in ipairs(q[F.pre_all] or {}) do by = by or closed[p] end
+                for _, p in ipairs(deps.taken[qid] or {}) do by = by or closed[p] end
                 local d = deps[qid]
                 for i = #d, 1, -1 do
                     if closed[d[i]] then
@@ -271,7 +298,23 @@ function QCG:BuildGuide(key)
     for qid, on in pairs(chosen) do
         if on and not closed[qid] then plan[#plan + 1] = qid end
     end
-    local steps = self:OrderActions(plan, deps, why, inGroup)
+    -- A quest that isn't given while you have another one waits until that is handed in.
+    local function reaches(a, b, seen) -- whether b comes before a
+        if a == b then return true end
+        if seen[a] then return false end
+        seen[a] = true
+        for _, list in ipairs({ deps[a] or {}, deps.taken[a] or {}, deps.finish[a] or {} }) do
+            for _, p in ipairs(list) do if reaches(p, b, seen) then return true end end
+        end
+        return false
+    end
+    table.sort(plan)
+    for _, qid in ipairs(plan) do
+        local off = self:Get(qid, "off_by")
+        if off and chosen[off] and not closed[off] and not unfinished[off] and self:Status(qid) ~= "active"
+            and not reaches(off, qid, {}) then table.insert(deps[qid], off) end
+    end
+    local steps = self:OrderActions(plan, deps, why, inGroup, unfinished)
     local zoneMap = key:sub(1, 1) == "m" and tonumber(key:sub(2)) or nil
     if zoneMap then steps = self:PlaceOutsideSteps(steps, deps, zoneMap) end
     steps = self:KeepStepOrder(steps, deps)
@@ -588,13 +631,17 @@ local PICKUP_AREA = 250 -- yards: quests given out this close are picked up at t
 --  3. The route is improved by moving single steps to cheaper places (prerequisites kept first).
 --  4. The quest log is kept under LOG_LIMIT by moving a pick-up after the next hand-in.
 -- Steps with no known place cost nothing, so they sit next to their quest's other steps.
-function QCG:OrderActions(plan, deps, why, inGroup)
+-- Whether an objective is something a quest given meanwhile hands you: it has no place of its own.
+local function fromElsewhere(x) return x.kind == "do" and not (x.target and #x.target.spots > 0) end
+
+function QCG:OrderActions(plan, deps, why, inGroup, unfinished)
     local byQuest, inPlan = {}, {}
     for _, qid in ipairs(plan) do inPlan[qid] = true end
     for _, qid in ipairs(plan) do
         local a = { kind = "accept", qid = qid, spot = pickUpSpot(qid), starter = starterTarget(qid) }
         local t = { kind = "turnin", qid = qid, spot = turnInSpot(qid) }
         a.done = self:Status(qid) == "active"
+        t.done = unfinished and unfinished[qid]
         local dos = {}
         for _, target in ipairs(objectiveTargets(qid)) do
             local o = { kind = "do", qid = qid, target = target }
@@ -613,15 +660,19 @@ function QCG:OrderActions(plan, deps, why, inGroup)
     end
 
     -- Quests that need a quest turned in first.
-    local dependents = {}
-    for _, qid in ipairs(plan) do
-        for _, p in ipairs(deps[qid] or {}) do
-            if inPlan[p] then
-                dependents[p] = dependents[p] or {}
-                table.insert(dependents[p], qid)
+    local function inverse(of)
+        local out = {}
+        for _, qid in ipairs(plan) do
+            for _, p in ipairs(of[qid] or {}) do
+                if inPlan[p] then
+                    out[p] = out[p] or {}
+                    table.insert(out[p], qid)
+                end
             end
         end
+        return out
     end
+    local dependents, givenDuring, finishes = inverse(deps), inverse(deps.taken), inverse(deps.finish)
 
     local start = {}
     start.cont, start.north, start.west = self:PlayerWorldPos()
@@ -642,8 +693,16 @@ function QCG:OrderActions(plan, deps, why, inGroup)
             for _, p in ipairs(deps[x.qid] or {}) do
                 if byQuest[p] then out[#out + 1] = byQuest[p].turnin end
             end
+            for _, p in ipairs(deps.taken[x.qid] or {}) do
+                if byQuest[p] then out[#out + 1] = byQuest[p].accept end
+            end
         else
-            out[1] = q.accept
+            if x.kind == "turnin" or fromElsewhere(x) then
+                for _, p in ipairs(deps.finish[x.qid] or {}) do
+                    if byQuest[p] then out[#out + 1] = byQuest[p].turnin end
+                end
+            end
+            out[#out + 1] = q.accept
             if x.kind == "turnin" then for _, o in ipairs(q.dos) do out[#out + 1] = o end end
         end
         return out
@@ -653,10 +712,15 @@ function QCG:OrderActions(plan, deps, why, inGroup)
         if x.kind == "accept" then
             for _, o in ipairs(q.dos) do out[#out + 1] = o end
             out[#out + 1] = q.turnin
+            for _, dq in ipairs(givenDuring[x.qid] or {}) do out[#out + 1] = byQuest[dq].accept end
         elseif x.kind == "do" then
             out[1] = q.turnin
         else
             for _, dq in ipairs(dependents[x.qid] or {}) do out[#out + 1] = byQuest[dq].accept end
+            for _, dq in ipairs(finishes[x.qid] or {}) do
+                out[#out + 1] = byQuest[dq].turnin
+                for _, o in ipairs(byQuest[dq].dos) do if fromElsewhere(o) then out[#out + 1] = o end end
+            end
         end
         return out
     end
@@ -730,8 +794,13 @@ function QCG:OrderActions(plan, deps, why, inGroup)
         if placed[qid] or not byQuest[qid] then return end
         placed[qid] = true
         for _, p in ipairs(deps[qid] or {}) do insertQuest(p) end
+        for _, p in ipairs(deps.taken[qid] or {}) do insertQuest(p) end -- which puts this one in as well
         local q = byQuest[qid]
         insert(q.accept)
+        for _, p in ipairs(deps.finish[qid] or {}) do
+            placed[p] = nil
+            insertQuest(p)
+        end
         for _, o in ipairs(q.dos) do insert(o) end
         insert(q.turnin)
     end
@@ -844,6 +913,10 @@ function QCG:PlaceOutsideSteps(steps, deps, zoneMap)
                 dependents[p] = dependents[p] or {}
                 dependents[p][x.qid] = true
             end
+            for _, p in ipairs(deps.taken[x.qid] or {}) do -- done while you have it: they go together
+                dependents[p], dependents[x.qid] = dependents[p] or {}, dependents[x.qid] or {}
+                dependents[p][x.qid], dependents[x.qid][p] = true, true
+            end
         end
     end
     -- Whether a quest, or any quest after it in its chain, has steps in this zone.
@@ -878,9 +951,9 @@ function QCG:PlaceOutsideSteps(steps, deps, zoneMap)
             if x.kind == "turnin" then return y.kind ~= "turnin" end
             return false
         end
-        if x.kind == "accept" and y.kind == "turnin" then
-            for _, p in ipairs(deps[x.qid] or {}) do if p == y.qid then return true end end
-        end
+        local list = x.kind == "accept" and (y.kind == "turnin" and deps[x.qid] or y.kind == "accept" and deps.taken[x.qid])
+            or (x.kind == "turnin" or fromElsewhere(x)) and y.kind == "turnin" and deps.finish[x.qid]
+        for _, p in ipairs(list or {}) do if p == y.qid then return true end end
         return false
     end
     local i = 1
@@ -918,14 +991,16 @@ function QCG:KeepStepOrder(steps, deps)
                 if (x.kind == "do" and y.kind == "accept") or (x.kind == "turnin" and y.kind ~= "turnin") then return false end
             end
         end
-        if x.kind == "accept" then
-            for _, p in ipairs(deps[x.qid] or {}) do
+        local function out(list, kind)
+            for _, p in ipairs(list or {}) do
                 for _, y in ipairs(byQuest[p] or {}) do
-                    if y.kind == "turnin" and not emitted[y] then return false end
+                    if y.kind == kind and not emitted[y] then return false end
                 end
             end
+            return true
         end
-        return true
+        if x.kind == "accept" then return out(deps[x.qid], "turnin") and out(deps.taken[x.qid], "accept") end
+        return not (x.kind == "turnin" or fromElsewhere(x)) or out(deps.finish[x.qid], "turnin")
     end
     local function emit(x)
         emitted[x] = true
@@ -1113,6 +1188,10 @@ end
 -- Further than this from where the route is, an objective is left behind: it is a step of its own later,
 -- and isn't offered on the way to a stop that far from it.
 local LEFT_BEHIND = 1500 -- yards
+local function staysNear(target, sp)
+    local _, away = nearestOf(target, sp)
+    return away and away <= LEFT_BEHIND or false
+end
 
 -- The next stop, from the steps left in order: { steps, spot }.
 -- Quests to take or hand in near the first step come first, as one stop: hand-ins within NEARBY yards,
@@ -1145,6 +1224,9 @@ local function nextStop(steps)
     -- Whether a quest can be taken or handed in once what the stop already holds is done.
     local function opens(x)
         if x.kind == "turnin" then
+            for _, b in ipairs(QCG:FinishBefore(x.qid)) do
+                if not turned[b] and QCG:CanStillDo(b) then return false end
+            end
             if QCG:IsLogComplete(x.qid) then return true end
             if not has["accept" .. x.qid] then return false end
             for _, y in ipairs(steps) do
@@ -1159,8 +1241,12 @@ local function nextStop(steps)
         if st == "available" then return true end
         if st ~= "locked" then return false end
         for _, p in ipairs(QCG:Get(x.qid, "pre_all") or {}) do
-            if not (turned[p] or QCG:IsCompleted(p)) then return false end
+            if not (turned[p] or QCG:Meets(x.qid, p)) then return false end
         end
+        local parent, after, off = QCG:Get(x.qid, "parent"), QCG:Get(x.qid, "after"), QCG:Get(x.qid, "off_by")
+        if parent and (turned[parent] or not (has["accept" .. parent] or QCG:IsInLog(parent))) then return false end
+        if after and not (has["accept" .. after] or QCG:IsInLog(after) or QCG:IsCompleted(after)) then return false end
+        if off and not turned[off] and (has["accept" .. off] or QCG:IsInLog(off)) then return false end
         local any = QCG:Get(x.qid, "pre_any")
         for _, p in ipairs(any or {}) do
             if turned[p] or QCG:IsCompleted(p) then return true end
@@ -1177,6 +1263,9 @@ local function nextStop(steps)
                 for _, list in ipairs({ QCG:Get(x.qid, "pre_all") or {}, QCG:Get(x.qid, "pre_any") or {}, QCG:DoBefore(x.qid) }) do
                     for _, p in ipairs(list) do waits = waits or p == y.qid end
                 end
+                for _, field in ipairs({ "parent", "after", "off_by" }) do waits = waits or QCG:Get(x.qid, field) == y.qid end
+            else
+                for _, p in ipairs(QCG:FinishBefore(x.qid)) do waits = waits or p == y.qid end
             end
             if waits and at and at <= i then at = nil end
         end
@@ -1220,7 +1309,7 @@ local function nextStop(steps)
     end
     -- Quests in your log, done, handed in here.
     for qid in pairs(QCG.Quests) do
-        if not inPlan[qid] and QCG:IsInLog(qid) and QCG:IsLogComplete(qid) then
+        if not inPlan[qid] and QCG:IsInLog(qid) and QCG:IsLogComplete(qid) and opens({ kind = "turnin", qid = qid }) then
             local map, x, y, _, name = QCG:EnderOf(qid)
             local sp = spot(map, x, y, name)
             if near(sp, NEARBY) then
@@ -1251,8 +1340,7 @@ local function nextStop(steps)
         local target = x.target or x.starter
         if not taken[x] and not isTalk(x) and target and doableNow(x)
             and onTheWay(target, from, stop.spot) then
-            local _, away = nearestOf(target, stop.spot)
-            if away and away <= LEFT_BEHIND then take(x).optional = true end
+            if staysNear(target, stop.spot) then take(x).optional = true end
         end
     end
     return stop
@@ -1401,7 +1489,7 @@ local function holdToRoute(owed, own, from)
             local x = waiting[i]
             if here[x] then
                 table.remove(waiting, i)
-            elseif not onTheWay(x.target or x.starter, start, g.spot) then
+            elseif not (staysNear(x.target or x.starter, g.spot) and onTheWay(x.target or x.starter, start, g.spot)) then
                 local sp, away = nearestOf(x.target or x.starter, from)
                 if away and away <= LEFT_BEHIND then -- further than that, you left it behind already
                     x.spot = sp
@@ -1758,12 +1846,18 @@ function QCG:StopLines(stop, current)
     local function choices()
         for _, c in ipairs(toChoose) do
             lines[#lines + 1] = { heading = "Choose one. Taking it closes the others." }
-            for _, qid in ipairs(c.ids) do
+            local opens, differ = {}, false
+            for i, qid in ipairs(c.ids) do
+                opens[i] = onlyThrough(qid)
+                differ = differ or opens[i] ~= opens[1]
+            end
+            for i, qid in ipairs(c.ids) do
                 local _, _, _, _, _, area = self:StarterOf(qid)
                 local from = giverName(qid) .. (area and ", " .. self:ZoneName(area) or "")
                 local st, reason = self:Status(qid)
                 lines[#lines + 1] = { icon = "accept", text = painted("quest", self:Name(qid)), x = c.x, choice = qid,
-                    note = from .. (st ~= "available" and reason and ". " .. reason or ""),
+                    note = from .. (st ~= "available" and reason and ". " .. reason or "")
+                        .. (differ and ". Leads to " .. (opens[i] == 0 and "no" or opens[i]) .. " more quest" .. (opens[i] == 1 and "" or "s") or ""),
                     count = self:IsPicked(qid) and "picked" or nil }
             end
         end

@@ -229,6 +229,21 @@ Each list shows at most 200 entries; the counts are complete.
 - 271412
 - 271418
 
+### another version of the prerequisite will do (AllTheThings) (4)
+
+- 1476 Hearts of the Pure: 1472 or [1507]
+- 1508 Blind Cazul: 1507 or [1472]
+- 7637 Emphasis on Sacrifice: 7638 or [7670]
+- 8114 Control Four Bases: 8105 or [8166, 8167, 8168]
+
+### another way in, not a prerequisite (dropped) (5)
+
+- 1678 Vejrek: [1638, 1684]
+- 1688 Surena Caledon: [1715]
+- 6383 The Ashenvale Hunt: [6382]
+- 1882 The Balnir Farmstead: [1883]
+- 1884 Ju-Ju Heaps: [1881]
+
 ### breadcrumb only in ATT (target unknown) (28)
 
 - 282 Senir's Observations
@@ -510,6 +525,28 @@ Each list shows at most 200 entries; the counts are complete.
 - 99039
 - 99042
 
+### only for those who can do what it needs (19)
+
+- 272 Trial of the Sea Lion: [29]
+- 5127 The Demon Forge: [5126]
+- 6081 Training the Beast: [6082]
+- 8259 A More Fitting Reward: [7668, 8258, 97169]
+- 86747 Legashi Horns: [86746]
+- 86752 Report to Rageroar: [86746]
+- 86791 Missing Blackmaw Scouts: [86752]
+- 86792 Thinning Their Forces: [86791]
+- 86797 Return to Rageroar: [86777, 86792]
+- 86798 Timbermaw Reinforcements: [86797]
+- 87346 Chieftain Bloodmaw: [86798]
+- 95111 An Underrated Talent: [95036]
+- 95125 Ott's Masterwork: [95111]
+- 95126 The Moonsilver Blade: [95125]
+- 95140 Old Fire-Eye: [95126]
+- 98338 REUSE ME: [79360, 96264]
+- 86777 Master Feardred: [86791]
+- 86814 Blackmaw Counter-Offensive: [87346]
+- 92065 Blackmaw Reclamation: [86814]
+
 ### prerequisite differs QuestieDB vs ATT (QuestieDB used) (80)
 
 - 11 Riverpaw Gnoll Bounty: QuestieDB [76] / ATT [239]
@@ -592,6 +629,20 @@ Each list shows at most 200 entries; the counts are complete.
 - 96435 A Fitting End: QuestieDB [95378] / ATT [95378, 95379]
 - 96628 The Adventurer: QuestieDB [282] / ATT [218]
 - 97404 Too Bad to Bear: QuestieDB [97264] / ATT [97264, 97403]
+
+### prerequisite has a version for others (either will do) (7)
+
+- 871 Disrupt the Attacks: 854 or [98024]
+- 8259 A More Fitting Reward: 7668 or [97169]
+- 8961 Three Kings of Flame: 8960 or [9032]
+- 9032 Bodley's Unfortunate Fate: 8957 or [84187, 84188, 84189, 84190, 84191, 84193, 84194, 97413]
+- 9032 Bodley's Unfortunate Fate: 9016 or [84192]
+- 93567 Ends Meet: 92102 or [93551]
+- 98338 REUSE ME: 79360 or [96264]
+
+### prerequisite is not in the game (dropped) (1)
+
+- 3505 Betrayed: [3504]
 
 ### prerequisite only in ATT (used) (236)
 
@@ -823,6 +874,24 @@ Each list shows at most 200 entries; the counts are complete.
 - 93787 Food for the Taking: 93786
 - 94947 Welcome to Azeroth: 94946
 - 94978 Taming the Beast: 94007
+
+### prerequisite or one it closes (any one will do) (8)
+
+- 2851 Wild Leather Boots: [2849, 82657]
+- 2852 Wild Leather Leggings: [2849, 82657]
+- 2858 Wild Leather Boots: [2856, 82656]
+- 2859 Wild Leather Leggings: [2856, 82656]
+- 4961 Cleansing of the Orb of Orahil: [4962, 4963]
+- 7643 Ancient Equine Spirit: [7648, 97180]
+- 8259 A More Fitting Reward: [7668, 8258]
+- 91688 To the Summit of Eternity: [92449, 95026]
+
+### prerequisite that not everyone can do (dropped) (4)
+
+- 871 Disrupt the Attacks: [854, 98024]
+- 6121 Lessons Anew: [5923, 5924, 5925]
+- 94373 Call of Earth: [96243, 98581]
+- 96266 Secret of the Barrow Deeps: [96265]
 
 ### prerequisites close each other (any one will do) (9)
 
@@ -1201,3 +1270,8 @@ Each list shows at most 200 entries; the counts are complete.
 - 97326 Rocks to Rests: [281269, 281270, 281271, 281272, 281273]
 - 98435 Thunderhorn's Report: [3443, 4961]
 - 99082 The High Chieftain: [286740, 286741]
+
+### several prerequisites, or for each one it closes (2)
+
+- 95248 To the Summit of Eternity: {94782: [91881, 94782], 95026: [92449, 95026]}
+- 97182 An Offering of Vengeance: {97176: [7640, 97176], 97180: [7648, 97180]}

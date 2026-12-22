@@ -27,9 +27,12 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - A failed quest comes back as a step: abandon it, take it again, do it again.
 - No quest is lost: a quest that would close another one (a breadcrumb into it, an earlier
   errand) isn't a step until that one is done, and until then the list says what to do first.
+  The same goes for timing: a quest only given while another is in your log, or only until
+  another is handed in, gets its place before that one is handed in.
 - Where quests close each other (the same quest from several people, or two ways to go on),
   the step says "Choose one" with who gives each. Click one to have the route use it, or
-  just take one in the game. Your pick is kept for each character.
+  just take one in the game. When one of them leads to more quests, the step says how many,
+  and of the ones you can take now that one is the default. Your pick is kept for each character.
 - A step has a line and an icon for every action: talk,
   accept, turn in, travel, buy, destroy. Objectives start with a summary of who to
   kill and what to loot, then a line each with the game's own count, like the

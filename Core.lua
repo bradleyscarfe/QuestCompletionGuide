@@ -321,22 +321,36 @@ end
 -- Taking or finishing some quests closes others for good: a breadcrumb closes once the quest it leads
 -- to is taken, an early errand once the later one is, and the branches of a choice close each other.
 --   closers[qid]  what closes it
+--   finish[qid]   what closes once it is handed in and is only given while you have it: to be done
+--                 between taking it and handing it in
 --   before[qid]   what it closes and isn't closed by: to be done first, or it is lost. Not when the two
 --                 are further along different branches of a choice, where one never comes before the other
 --   rivals[qid]   what it closes and is closed by: only one of them can be done
 -- A quest is never closed by one that it needs: some lists name a quest's own chain.
-local closers, before, rivals
+local closers, before, rivals, finish
 
+-- Whether a quest needs another one first: "done", or "taken" when it is given while you have that one.
 local function needs(qid, other, seen)
     local q = Quests[qid]
-    if not q or seen[qid] then return false end
+    if not q or seen[qid] then return nil end
     seen[qid] = true
+    local how
     for _, field in ipairs({ F.pre_all, F.pre_any }) do
         for _, p in ipairs(q[field] or {}) do
-            if p == other or needs(p, other, seen) then return true end
+            local h = p == other and "done" or needs(p, other, seen)
+            if h == "done" then return h end
+            how = how or h
         end
     end
-    return false
+    for _, field in ipairs({ F.parent, F.after }) do
+        local p = q[field]
+        if p then
+            local h = p == other and "taken" or needs(p, other, seen)
+            if h == "done" then return h end
+            how = how or h
+        end
+    end
+    return how
 end
 
 -- Whether no character can do both: they close each other, or each way to one goes through such a pair.
@@ -359,19 +373,29 @@ local function apart(a, b, closes, seen)
 end
 
 local function buildClosing()
-    closers, before, rivals = {}, {}, {}
+    closers, before, rivals, finish = {}, {}, {}, {}
     local function add(t, qid, id)
         t[qid] = t[qid] or {}
         t[qid][#t[qid] + 1] = id
     end
     local closes = {} -- [closer] = { [closed] = true }
     for qid, q in pairs(Quests) do
+        local once = band(q[F.flags] or 0, FLAG.REPEATABLE) == 0
+        local seen = {}
         local function closedBy(id)
-            if id == qid or not Quests[id] or closes[id] and closes[id][qid] or needs(qid, id, {}) then return end
+            if id == qid or not Quests[id] or seen[id] then return end
+            seen[id] = true
+            local how = needs(qid, id, {})
+            if how == "done" then return end
+            if how then
+                if once then add(finish, id, qid) end
+                return
+            end
             closes[id] = closes[id] or {}
             closes[id][qid] = true
             add(closers, qid, id)
         end
+        if q[F.parent] then closedBy(q[F.parent]) end
         for _, id in ipairs(q[F.excl] or {}) do closedBy(id) end
         for _, id in ipairs(q[F.lock_by] or {}) do closedBy(id) end
         if q[F.bc_for] then closedBy(q[F.bc_for]) end
@@ -385,20 +409,22 @@ local function buildClosing()
             end
         end
     end
-    for _, t in ipairs({ closers, before, rivals }) do
+    for _, t in ipairs({ closers, before, rivals, finish }) do
         for _, list in pairs(t) do table.sort(list) end
     end
 end
 
 local function related(which, qid)
     if not closers then buildClosing() end
-    return (which == "closers" and closers or which == "before" and before or rivals)[qid] or {}
+    return (which == "closers" and closers or which == "before" and before or which == "finish" and finish or rivals)[qid] or {}
 end
+function QCG:FinishBefore(qid) return related("finish", qid) end
 function QCG:DoBefore(qid) return related("before", qid) end
 function QCG:RivalsOf(qid) return related("rivals", qid) end
 
 ---------------------------------------------------------------------- availability
 
+local metBy
 local function has(list, id)
     for _, v in ipairs(list or {}) do if v == id then return true end end
     return false
@@ -407,6 +433,25 @@ end
 -- Whether a quest closes this one only when it is handed in, not when it is taken.
 local function lockedOnlyByDone(q, id)
     return has(q[F.lock_by], id) and q[F.bc_for] ~= id and not has(q[F.excl], id)
+end
+
+-- Whether a needed quest is done. For some, one that it closes will do.
+function metBy(q, id)
+    if completed[id] then return true end
+    if q[F.swap] then
+        for _, other in ipairs(related("rivals", id)) do if completed[other] then return true end end
+    end
+    return false
+end
+
+function QCG:Meets(qid, id) return metBy(Quests[qid], id) end
+
+-- Some quests are only given to those who know a spell (riding). True when the game can't tell.
+local function knows(spell)
+    local known = C_SpellBook and C_SpellBook.IsSpellKnown or IsPlayerSpell or IsSpellKnown
+    if not known then return true end
+    local ok, yes = pcall(known, spell)
+    return not ok or yes and true or false
 end
 
 local function compute(qid)
@@ -447,11 +492,28 @@ local function compute(qid)
         end
     end
 
+    local spell = q[F.spell]
+    if spell and not knows(spell) then
+        local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spell)
+        return "noskill", name and "Needs " .. name or "Needs a skill you haven't learned"
+    end
+
     -- Another quest that closes this one has been taken or done.
     for _, id in ipairs(related("closers", qid)) do
         if completed[id] or (inLog[id] or failed[id]) and not lockedOnlyByDone(q, id) then
             return "missed", (q[F.bc_for] == id and "Skipped: breadcrumb to " or "Closed by ") .. QCG:Name(id)
         end
+    end
+
+    -- Given only while another quest is in your log: gone once that one is handed in.
+    local parent = q[F.parent]
+    if parent and completed[parent] and band(flags, FLAG.REPEATABLE) == 0 then
+        return "missed", "Only while you had " .. QCG:Name(parent)
+    end
+    -- One listed as closed by a quest it needs in the log closes when that is handed in.
+    local after = q[F.after]
+    if after and completed[after] and (has(q[F.excl], after) or has(q[F.lock_by], after)) then
+        return "missed", "Closed by " .. QCG:Name(after)
     end
 
     local req = q[F.req]
@@ -466,7 +528,7 @@ local function compute(qid)
     local all = q[F.pre_all]
     if all then
         for _, id in ipairs(all) do
-            if not completed[id] then return "locked", "Needs " .. QCG:Name(id) end
+            if not metBy(q, id) then return "locked", "Needs " .. QCG:Name(id) end
         end
     end
     local any = q[F.pre_any]
@@ -479,6 +541,10 @@ local function compute(qid)
             return "locked", "Needs " .. QCG:Name(any[1]) .. (#any > 1 and " (or another)" or "")
         end
     end
+    if parent and not inLog[parent] then return "locked", "Only while " .. QCG:Name(parent) .. " is in your log" end
+    if after and not (inLog[after] or completed[after]) then return "locked", "Once you have taken " .. QCG:Name(after) end
+    local off = q[F.off_by]
+    if off and inLog[off] then return "locked", "Hand in " .. QCG:Name(off) .. " first" end
     return "available"
 end
 
@@ -505,7 +571,10 @@ function QCG:CanStillDo(qid)
         canDo[qid] = true
     elseif (s == "available" or s == "lowlevel" or s == "locked") and givenToYou(qid) then
         local q, can = Quests[qid], true
-        for _, p in ipairs(q[F.pre_all] or {}) do can = can and (completed[p] or self:CanStillDo(p)) end
+        for _, p in ipairs(q[F.pre_all] or {}) do can = can and (metBy(q, p) or self:CanStillDo(p)) end
+        local parent, after = q[F.parent], q[F.after]
+        if parent then can = can and (inLog[parent] or self:CanStillDo(parent)) end
+        if after then can = can and (inLog[after] or completed[after] or self:CanStillDo(after)) end
         local any = q[F.pre_any]
         if can and any and #any > 0 then
             can = false
@@ -521,6 +590,25 @@ function QCG:HeldBy(qid)
     for _, id in ipairs(related("before", qid)) do
         if self:CanStillDo(id) then return id end
     end
+end
+
+-- The quest it needs that is closed for good, if there is no other way to it, or nil.
+local function closedBefore(qid)
+    local q = Quests[qid]
+    for _, id in ipairs(q[F.pre_all] or {}) do
+        if not metBy(q, id) and QCG:Status(id) == "missed" then
+            local other = false
+            for _, r in ipairs(q[F.swap] and related("rivals", id) or {}) do other = other or QCG:CanStillDo(r) end
+            if not other then return id end
+        end
+    end
+    local first
+    for _, id in ipairs(q[F.pre_any] or {}) do
+        local st = QCG:Status(id)
+        if st == "missed" then first = first or id
+        elseif st ~= "other" and st ~= "unavailable" then return nil end
+    end
+    return first
 end
 
 -- A quest's status for this character, and why when it is not available. One that would close another
@@ -539,8 +627,10 @@ function QCG:Status(qid)
             end
         end
         statusCache[qid], reasonCache[qid] = s, reason or false
+        local gone = s == "locked" and closedBefore(qid)
+        if gone then statusCache[qid], reasonCache[qid] = "missed", "Needs " .. QCG:Name(gone) .. ", which is closed" end
     end
-    return s, reasonCache[qid] or nil
+    return statusCache[qid], reasonCache[qid] or nil
 end
 
 ---------------------------------------------------------------------- choices
@@ -684,6 +774,11 @@ function QCG:QuestTooltip(tt, qid)
     local first, other = self:DoBefore(qid), self:RivalsOf(qid)
     if #first > 0 then tt:AddLine("Do these first, taking this closes them: " .. nameList(first, questNamer), 1, 0.5, 0.25, true) end
     if #other > 0 then tt:AddLine("Only one can be done, this or: " .. nameList(other, questNamer), 1, 0.5, 0.25, true) end
+    if q[F.parent] then tt:AddLine("Given only while you have: " .. questNamer(self, q[F.parent]), 1, 0.5, 0.25, true) end
+    if q[F.after] then tt:AddLine("Given once you have taken: " .. questNamer(self, q[F.after]), 1, 0.82, 0, true) end
+    if #self:FinishBefore(qid) > 0 then
+        tt:AddLine("Do these before handing it in: " .. nameList(self:FinishBefore(qid), questNamer), 1, 0.5, 0.25, true)
+    end
     if q[F.unlocks] then tt:AddLine("Leads to: " .. nameList(q[F.unlocks], questNamer), 1, 0.82, 0, true) end
 
     local text = q[F.obj_text] and q[F.obj_text][1]

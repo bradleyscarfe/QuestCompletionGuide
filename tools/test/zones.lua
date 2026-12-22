@@ -23,11 +23,14 @@ C_Map.GetPlayerMapPosition=function() return vec(here[2]/100,here[3]/100) end
 local checks,changes,failures,whys=0,0,0,{}
 -- What each quest closes, straight from the data: taking one must never lose another that can still be
 -- done, unless it is one of a choice the guide shows.
+local shutsEnd={} -- what is gone once a quest is handed in
 local F,shuts,offered,switched,elsewhere=QCG.QuestFields,{},tonumber(os.getenv("OFFSET") or 0),0,0
 for qid,q in pairs(QCG.Quests) do
   local function by(c) shuts[c]=shuts[c] or {} shuts[c][#shuts[c]+1]=qid end
   for _,c in ipairs(q[F.excl] or {}) do by(c) end
-  for _,c in ipairs(q[F.lock_by] or {}) do by(c) end
+  local function byEnd(c) if c~=qid and not QCG:HasFlag(qid,QCG.FLAG.REPEATABLE) then shutsEnd[c]=shutsEnd[c] or {} shutsEnd[c][#shutsEnd[c]+1]=qid end end
+  for _,c in ipairs(q[F.lock_by] or {}) do byEnd(c) if c~=q[F.after] and c~=q[F.parent] then by(c) end end
+  if q[F.parent] then byEnd(q[F.parent]) end
   if q[F.bc_for] then by(q[F.bc_for]) end
 end
 -- Whether a quest is only got to through one of the quests in a list: further along that branch.
@@ -113,13 +116,21 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
       local st=QCG:Status(x.qid)
       if x.kind=="accept" and st~="available" or x.kind~="accept" and st~="active" then error("not possible yet: "..x.kind.." "..x.qid.." "..st) end
       local took=x.qid
+      if x.kind=="turnin" then
+        for _,v in ipairs(shutsEnd[x.qid] or {}) do
+          local rival for _,id in ipairs(QCG:RivalsOf(v)) do rival=rival or id==x.qid end
+          if not rival and QCG:CanStillDo(v) and not (QCG:IsInLog(v) and QCG:Get(v,"parent")~=x.qid) then
+            error("handing in "..x.qid.." loses "..v.." "..QCG:Name(v)) end
+        end
+      end
       if x.kind=="accept" and not FAILED[x.qid] then
         local ids,shown=QCG:ChoicesOf(x.qid),{}
         for _,l in ipairs(QCG:StopLines(stop,true)) do if l.choice then shown[l.choice]=true end end
         for _,id in ipairs(ids or {}) do if not shown[id] then error("a choice not shown: "..id.." for "..x.qid) end end
         local names={} for id in pairs(shown) do names[QCG:Name(id)]=true end names[QCG:Name(x.qid)]=true
         for _,v in ipairs(shuts[x.qid] or {}) do
-          if v~=x.qid and not through(v,shown,0) and not QCG:HasFlag(v,QCG.FLAG.REPEATABLE) and not names[QCG:Name(v)] and QCG:CanStillDo(v) and not QCG:IsInLog(v) then error("taking "..x.qid.." loses "..v.." "..QCG:Name(v)) end
+          if v~=x.qid and not through(v,shown,0) and not QCG:HasFlag(v,QCG.FLAG.REPEATABLE) and not names[QCG:Name(v)] and QCG:CanStillDo(v) and not QCG:IsInLog(v)
+            and not (QCG:Get(v,"after")==x.qid or QCG:Get(v,"parent")==x.qid or (function() for _,f in ipairs(QCG:FinishBefore(x.qid)) do if f==v then return true end end end)()) then error("taking "..x.qid.." loses "..v.." "..QCG:Name(v)) end
           if v~=x.qid and not shown[v] and QCG:Get(v,"bc_for")==x.qid and QCG:CanStillDo(v) then error("taking "..x.qid.." skips the breadcrumb "..v) end
         end
         if ids then offered=offered+1
@@ -131,6 +142,7 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
             local st2=QCG:CurrentStop() x=nil
             for _,y in ipairs(st2.steps) do if not y.optional and not QCG:StepDone(y) then x=y break end end
             stop,last,took=st2,st2,x.qid
+            if x.spot and x.spot.x then here={x.spot.map,x.spot.x,x.spot.y} end
             if QCG:Status(x.qid)~=(x.kind=="accept" and "available" or "active") then error("not possible after picking: "..x.kind.." "..x.qid) end
             if x.kind=="accept" and x.qid~=other then goto_next=true end
           elseif other and offered%3==2 then took=other elsewhere=elsewhere+1 end -- take another one in the game, without telling the guide

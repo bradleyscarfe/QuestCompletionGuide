@@ -20,6 +20,7 @@ QuestCompletist fill gaps and flag breadcrumbs, lockouts, quest items and tags.
 Usage: python3 -I tools/build_db.py <sources-dir> <repo-dir>
 """
 import collections
+import functools
 import re
 import json
 import os
@@ -100,6 +101,8 @@ for _iid, _it in items.items():
 # ---------------------------------------------------------------- merge
 all_ids = set(map(int, qdb)) | set(map(int, qcdb)) | set(map(int, att)) | set(map(int, wh))
 quests = {}
+att_needs = {}  # what AllTheThings lists before each quest
+weak_pre = set()  # quests QuestieDB has without a prerequisite, that got one from another source
 for qid in sorted(all_ids):
     k = str(qid)
     q = qdb.get(k, {})
@@ -187,6 +190,7 @@ for qid in sorted(all_ids):
     pre_any = ids(q.get("preQuestSingle"))
     att_src = ids(a.get("sourceQuests"))
     known = set(pre_all) | set(pre_any)
+    att_needs[qid] = att_src
     if att_src and not known:
         pre_all = att_src
         report["prerequisite only in ATT (used)"].append(f"{qid} {name}: {att_src}")
@@ -214,8 +218,10 @@ for qid in sorted(all_ids):
         for i, v in enumerate(lc):
             if v == "questID" and i + 1 < len(lc):
                 lock_by.append(int(lc[i + 1]))
+    if q.get("availableUntilCompleted"):
+        lock_by.append(int(q["availableUntilCompleted"]))
+    lock_by = sorted(set(lock_by))
     nxt = q.get("nextQuestInChain") or 0
-    unlocks = ids(q.get("childQuests"))
 
     # objectives: QuestieDB groups {creature, object, item, reputation, killcredit, spell}
     ob = q.get("objectives") or {}
@@ -286,10 +292,14 @@ for qid in sorted(all_ids):
         classes=classes, zone=zone or 0, flags=flags, holiday=int(qchol.get(k) or 0) if not isinstance(qchol.get(k), list) else 0,
         st_npc=st_npc, st_obj=st_obj, st_item=sorted(st_item), en_npc=en_npc, en_obj=en_obj,
         pre_all=pre_all, pre_any=pre_any, bc_for=bc_for, bcs=bcs, excl=excl, lock_by=lock_by, nxt=nxt,
-        unlocks=unlocks, obj_kill=obj_kill, obj_obj=obj_obj, obj_item=obj_item, obj_text=obj_text,
+        unlocks=[], obj_kill=obj_kill, obj_obj=obj_obj, obj_item=obj_item, obj_text=obj_text,
         qitems=sorted(qitems), rew_fixed=rew_fixed, rew_choice=rew_choice, money=money, xp=xp, rep=rep,
-        skill=skill, minrep=minrep, maxrep=maxrep, src=src,
+        skill=skill, minrep=minrep, maxrep=maxrep, src=src, swap=0,
+        parent=q.get("parentQuest") or 0, after=q.get("availableStartingWith") or 0, off_by=q.get("disabledByQuest") or 0,
+        spell=max(0, q.get("requiredSpell") or 0),
     )
+    if known == set() and (pre_all or pre_any) and q:
+        weak_pre.add(qid)
 
 # hand fixes: tools/overrides.json {"<questId>": {"field": value, ...}}
 _ov_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "overrides.json")
@@ -321,6 +331,160 @@ for qid, r in quests.items():
     if any(o in quests[p]["excl"] for p in r["pre_all"] if p in quests for o in r["pre_all"]) and not r["pre_any"]:
         report["prerequisites close each other (any one will do)"].append(f"{qid} {r['name']}: {r['pre_all']}")
         r["pre_all"], r["pre_any"] = [], r["pre_all"]
+
+# Who can take a quest: a race mask (its side's races, unless it names some) and a class mask.
+ALLIANCE, HORDE = 1 << 32 | 77, 1 << 33 | 178
+CLASSES = 1503  # there is no class 6
+
+
+def audience(r):
+    races = {1: ALLIANCE, 2: HORDE}.get(r["side"], ALLIANCE | HORDE)
+    return races & (r["races"] or ALLIANCE | HORDE), r["classes"] or CLASSES
+
+
+def shared(a, b):
+    return a[0] & b[0] and a[1] & b[1]
+
+
+def covers(a, b):
+    """Everyone in b is in a too."""
+    return a[0] & b[0] == b[0] and a[1] & b[1] == b[1]
+
+
+def title(qid):
+    return f"{qid} {quests[qid]['name']}"
+
+
+# A prerequisite that is not in the game can't be needed for a quest that is.
+for qid, r in quests.items():
+    if not r["flags"] & FL_UNAVAILABLE:
+        for f in ("pre_all", "pre_any"):
+            gone = [p for p in r[f] if abs(p) in quests and quests[abs(p)]["flags"] & FL_UNAVAILABLE]
+            if gone:
+                r[f] = [p for p in r[f] if p not in gone]
+                report["prerequisite is not in the game (dropped)"].append(f"{title(qid)}: {gone}")
+
+# From a second source only, and it and a breadcrumb close each other: one more way in, not a prerequisite.
+for qid in weak_pre:
+    r = quests[qid]
+    for f in ("pre_all", "pre_any"):
+        ways_in = [p for p in r[f] if any(b in quests[p]["excl"] and p in quests[b]["excl"]
+                                          for b in r["bcs"] if b in quests)] if r["bcs"] else []
+        if ways_in:
+            r[f] = [] if f == "pre_any" else [p for p in r[f] if p not in ways_in]
+            report["another way in, not a prerequisite (dropped)"].append(f"{title(qid)}: {ways_in}")
+
+# Of all quests needed, one that closes others counts as done once one of those is (as Questie has it), so
+# any one of them will do. A negative number asks for that very quest.
+for qid, r in quests.items():
+    ways = {}
+    for p in r["pre_all"]:
+        if p > 0 and qid not in weak_pre:
+            others = [o for o in quests.get(p, {}).get("excl", []) if o in quests and p in quests[o]["excl"] and o != qid]
+            if others:
+                ways[p] = sorted([p] + others)
+    if len(ways) == 1 and not r["pre_any"]:
+        p, either = next(iter(ways.items()))
+        r["pre_all"] = [x for x in r["pre_all"] if x != p]
+        r["pre_any"] = either
+        report["prerequisite or one it closes (any one will do)"].append(f"{title(qid)}: {either}")
+    elif ways:
+        r["swap"] = 1  # for each of them, one that it closes will do
+        report["several prerequisites, or for each one it closes"].append(f"{title(qid)}: {ways}")
+    r["pre_all"] = [abs(p) for p in r["pre_all"]]
+
+# The same quest given by someone else, or at another level, closes this one and opens the same quests:
+# where a second source names it too, it will do.
+for qid, r in quests.items():
+    for f in ("pre_all", "pre_any"):
+        for p in list(r[f]):
+            same = [o for o in quests.get(p, {}).get("excl", []) if o in att_needs.get(qid, ()) and o in quests
+                    and o not in r["pre_all"] + r["pre_any"] and p in quests[o]["excl"] and quests[o]["name"] == quests[p]["name"]]
+            if same and (f == "pre_any" or len(r["pre_all"]) == 1 and not r["pre_any"]):
+                r["pre_all"], r["pre_any"] = [] if f == "pre_all" else r["pre_all"], sorted(set(r["pre_any"] + [p] + same))
+                report["another version of the prerequisite will do (AllTheThings)"].append(f"{title(qid)}: {p} or {same}")
+
+# A quest can have a version for each faction, race or class. The sources often name only one of them as
+# what comes before a quest that is for all of them: then the other versions will do too.
+def leads_to(qid, seen):
+    """Everything that comes before a quest."""
+    for p in quests[qid]["pre_all"] + quests[qid]["pre_any"]:
+        if p in quests and p not in seen:
+            seen.add(p)
+            leads_to(p, seen)
+    return seen
+
+
+by_name = {}
+for qid, r in quests.items():
+    if not r["flags"] & FL_UNAVAILABLE:
+        by_name.setdefault(r["name"], []).append(qid)
+for qid, r in quests.items():
+    me = audience(r)
+    for f in ("pre_all", "pre_any"):
+        anyone = [audience(quests[p]) for p in r[f] if p in quests] if f == "pre_any" else []
+        if anyone and covers(functools.reduce(lambda a, b: (a[0] | b[0], a[1] | b[1]), anyone), me):
+            continue
+        for p in list(r[f]):
+            if p not in quests or covers(audience(quests[p]), me):
+                continue
+            twins = []
+            for t in by_name.get(quests[p]["name"], []):
+                if t in (p, qid) or t in r["pre_all"] or t in r["pre_any"] or not shared(audience(quests[t]), me):
+                    continue
+                if shared(audience(quests[t]), audience(quests[p])) or t in r["excl"] or qid in quests[t]["excl"]:
+                    continue
+                own = any(u != qid and t in quests[u]["pre_all"] + quests[u]["pre_any"] and shared(audience(quests[u]), audience(quests[t]))
+                          for u in by_name.get(r["name"], []))
+                if not own and qid not in leads_to(t, set()):
+                    twins.append(t)
+            # Of a chain that keeps its name, only the last.
+            later = [leads_to(x, set()) for x in twins + r["pre_all"] + r["pre_any"] if x in quests]
+            twins = [t for t in twins if not any(t in before for before in later)]
+            if twins and (f == "pre_any" or len(r["pre_all"]) == 1 and not r["pre_any"]):
+                if f == "pre_all":
+                    r["pre_all"], r["pre_any"] = [], [p]
+                r["pre_any"] = sorted(set(r["pre_any"] + twins))
+                report["prerequisite has a version for others (either will do)"].append(f"{title(qid)}: {p} or {twins}")
+            elif twins:
+                report["prerequisite has a version for others (NOT handled)"].append(f"{title(qid)}: {r[f]}, {twins}")
+
+# What is still needed by more characters than can do it. From a second source only: not a prerequisite.
+# Otherwise the quest is only for those who can.
+again = True
+while again:
+    again = False
+    for qid, r in quests.items():
+        if r["flags"] & FL_UNAVAILABLE or not (r["pre_all"] or r["pre_any"]):
+            continue
+        me = audience(r)
+        ways = [audience(quests[abs(p)]) for p in r["pre_any"] if abs(p) in quests]
+        needed = [audience(quests[abs(p)]) for p in r["pre_all"] if abs(p) in quests]
+        races, classes = me
+        if ways:
+            races &= functools.reduce(lambda a, b: a | b, (w[0] for w in ways))
+            classes &= functools.reduce(lambda a, b: a | b, (w[1] for w in ways))
+        for w in needed:
+            races, classes = races & w[0], classes & w[1]
+        if (races, classes) == me:
+            continue
+        again = True
+        if qid in weak_pre or not (races and classes):
+            report["prerequisite that not everyone can do (dropped)"].append(f"{title(qid)}: {r['pre_all'] + r['pre_any']}")
+            r["pre_all"], r["pre_any"] = [], []
+            continue
+        report["only for those who can do what it needs"].append(f"{title(qid)}: {r['pre_all'] + r['pre_any']}")
+        if races != me[0]:
+            r["races"] = races
+            r["side"] = 1 if not races & HORDE else 2 if not races & ALLIANCE else r["side"]
+        if classes != me[1]:
+            r["classes"] = classes
+
+# What each quest opens: the other way round from the prerequisites.
+for qid, r in quests.items():
+    for p in r["pre_all"] + r["pre_any"]:
+        if p in quests and qid not in quests[p]["unlocks"] and not r["flags"] & FL_UNAVAILABLE:
+            quests[p]["unlocks"].append(qid)
 
 # chain heads: follow prerequisites back to a quest with none
 def chain_head(qid, seen=None):
@@ -428,7 +592,8 @@ def lua(v):
 QFIELDS = ["name", "level", "req", "maxlvl", "side", "races", "classes", "zone", "flags", "holiday",
            "st_npc", "st_obj", "st_item", "en_npc", "en_obj", "pre_all", "pre_any", "bc_for", "bcs", "excl",
            "lock_by", "nxt", "unlocks", "head", "obj_kill", "obj_obj", "obj_item", "obj_text", "qitems",
-           "rew_fixed", "rew_choice", "money", "xp", "rep", "skill", "minrep", "maxrep", "src"]
+           "rew_fixed", "rew_choice", "money", "xp", "rep", "skill", "minrep", "maxrep", "src",
+           "parent", "after", "off_by", "spell", "swap"]
 EMPTY = (0, "", None)
 
 os.makedirs(os.path.join(REPO, "Data"), exist_ok=True)
