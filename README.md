@@ -19,9 +19,10 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - Pick a zone or dungeon in the quest list, then press Guide: the guide plans every
   quest you have left there, after the prerequisites and breadcrumbs that start
   elsewhere, and shows the step you're on with the ones after it below.
-- A step is one thing: one person to talk to, one object to use or one place to go. Only
-  objectives you kill, loot or gather for at the same time share a step. Those whose
-  mobs are along the way are listed under the step as "On the way"; what isn't
+- A step is one thing: one person to talk to, one object to use or one place to go. The name is
+  the step's header, with a line for each quest to take or hand in there. Only objectives you
+  kill, loot or gather for at the same time share a step. Those whose mobs are along the way to
+  the next person are listed under that step as "On the way" or "While you're here"; what isn't
   finished by the time the route leaves those mobs becomes a step of its own.
 - The steps you're shown stay as they are unless something you did opens, closes or
   drops a quest, or a new route is at least a tenth and 300 yards shorter.

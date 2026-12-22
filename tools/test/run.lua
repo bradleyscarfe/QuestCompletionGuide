@@ -205,12 +205,9 @@ function stopText(stop, current)
         elseif l.skip then
             assert(current and l.text:find("^Skip %l+ quest") and ns:GroupKind(l.skip), "a skip button where there should be none")
             out[#out + 1] = "[" .. l.text .. "]"
-        elseif l.summary then
-            assert(l.text:find("%a"), "an empty summary")
-            out[#out + 1] = "  " .. l.text
         else
             assert(GUIDE_ICONS[l.icon] and l.text and l.text ~= "" and l.x, "a line without an icon, text or step")
-            local have, need = l.text:match("^(%d+)/(%d+)")
+            local have, need = l.text:match(" (%d+)/(%d+)$")
             assert(not (l.done and have) or have == need, "a finished line without its whole count: " .. l.text)
             out[#out + 1] = (l.done and "[x] " or "[ ] ") .. l.icon .. ": " .. l.text .. (l.count and "  " .. l.count or "") .. (l.note and "  -- " .. l.note or "")
         end
@@ -344,10 +341,10 @@ OBJECTIVES[7] = { { text = "2/10 Kobold Vermin slain", numFulfilled = 2, numRequ
 QCG:Resync(); fire("QUEST_LOG_UPDATE"); runTimers()
 local shown = stopText({ steps = { { kind = "do", qid = 7, target = QCG:ObjectiveTargets(7)[1], spot = {} } } }, true)
 io.write(shown, "\n")
-assert(shown:find("[ ] kill: 2/10 Kobold Vermin slain", 1, true), "objective count not shown as the game's")
+assert(shown:find("Kobold Vermin|r 2/10", 1, true), "objective count not shown as the game's")
 READY[7] = true -- ready to hand in, with a count that never moved
 shown = stopText({ steps = { { kind = "do", qid = 7, target = QCG:ObjectiveTargets(7)[1], spot = {} } } }, true)
-assert(shown:find("[x] kill: 10/10 Kobold Vermin slain", 1, true), "a finished objective without its whole count")
+assert(shown:find("Kobold Vermin|r 10/10", 1, true), "a finished objective without its whole count")
 DONE[2], READY[7] = 7, nil
 table.remove(LOG)
 QCG:Resync(); runTimers()
@@ -633,7 +630,7 @@ for _, key in ipairs({ "m1429", "m1436", "m1433", "m1440", "m1449" }) do
     QuestCompletionGuideGuide:Show(); QCG:RefreshGuide()
     for _, f in ipairs(FRAMES) do
         local line = f.shown and f.entry and f.entry.line
-        if line and not line.heading and not line.summary and not line.destroy and not line.open then
+        if line and not line.heading and not line.destroy and not line.open then
             hovered = hovered + 1
             GameTooltip.lines = {}
             f.scripts.OnEnter(f)
@@ -676,10 +673,10 @@ local bar = QCG:StopItems({ steps = { kill } })
 assert(#bar == 1 and bar[1].item == used, "the item to use isn't on the bar")
 BAGS[used] = nil
 assert(#QCG:StopItems({ steps = { kill } }) == 0, "an item you don't have on the bar")
--- The lines name whom they target: the mobs of an objective (and its summary), and the giver.
+-- The lines name whom they target: the mobs of an objective, and the giver.
 local lines = QCG:StopLines({ steps = { kill } }, true)
 if lines[#lines].skip == withItem then table.remove(lines) end
-assert(#lines == 2 and lines[1].summary and lines[1].names[1] == kill.target.name and lines[2].names[1] == kill.target.name, "an objective's lines don't target its mob")
+assert(#lines == 1 and lines[1].names[1] == kill.target.name and lines[1].text:find("^Kill ") and lines[1].text:find(" %d+/%d+$"), "an objective's line doesn't target its mob")
 for id, item in pairs(QCG.Items) do -- an item that starts a quest
     local qid
     for q in pairs(QCG.Quests) do if (QCG:Get(q, "st_item") or {})[1] == id and QCG:Status(q) == "available" then qid = q; break end end

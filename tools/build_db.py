@@ -254,6 +254,19 @@ for qid in sorted(all_ids):
                 if m:
                     e[1] = int(m.group(1))
 
+    # a place to go to or something to see happen there: text, then area, x, y of each place
+    obj_go = []
+    trigger = q.get("triggerEnd") or []
+    if trigger and trigger[0]:
+        obj_go = [trigger[0].strip()]
+        places = trigger[1] if len(trigger) > 1 and trigger[1] else {}
+        if isinstance(places, list): # the dump writes areas 1, 2, ... as a plain list
+            places = {n + 1: p for n, p in enumerate(places) if p}
+        for area, points in places.items():
+            for p in points:
+                if p and p[0] > 0:
+                    obj_go += [int(area), p[0], p[1]]
+
     # quest items: everything a player picks up for this quest that is useless after
     qitems = set(i for i, _ in obj_item)
     if q.get("sourceItemId"):
@@ -313,7 +326,7 @@ for qid in sorted(all_ids):
         qitems=sorted(qitems), rew_fixed=rew_fixed, rew_choice=rew_choice, money=money, xp=xp, rep=rep,
         skill=skill, minrep=minrep, maxrep=maxrep, src=src, swap=0,
         parent=q.get("parentQuest") or 0, after=q.get("availableStartingWith") or 0, off_by=q.get("disabledByQuest") or 0,
-        spell=known_spell, legacy=legacy,
+        spell=known_spell, legacy=legacy, obj_go=obj_go,
     )
     if known == set() and (pre_all or pre_any) and q:
         weak_pre.add(qid)
@@ -620,7 +633,7 @@ QFIELDS = ["name", "level", "req", "maxlvl", "side", "races", "classes", "zone",
            "st_npc", "st_obj", "st_item", "en_npc", "en_obj", "pre_all", "pre_any", "bc_for", "bcs", "excl",
            "lock_by", "nxt", "unlocks", "head", "obj_kill", "obj_obj", "obj_item", "obj_text", "qitems",
            "rew_fixed", "rew_choice", "money", "xp", "rep", "skill", "minrep", "maxrep", "src",
-           "parent", "after", "off_by", "spell", "swap", "legacy"]
+           "parent", "after", "off_by", "spell", "swap", "legacy", "obj_go"]
 EMPTY = (0, "", None)
 
 os.makedirs(os.path.join(REPO, "Data"), exist_ok=True)

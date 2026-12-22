@@ -170,6 +170,17 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
           skippedAll=(skippedAll or 0)+1 goto_next=true break
         end end
       end
+      -- What is on the way is under the step, and not listed again after it.
+      if played%7==3 then
+        local shown=QuestCompletionGuideGuide and QuestCompletionGuideGuide:IsShown() if not shown then QCG:ToggleGuide() end
+        QCG:RefreshGuide() local mine={}
+        for _,y in ipairs(stop.steps) do mine[y.kind..y.qid..(y.target and y.target.label or "")]=true end
+        local own for _,r in ipairs(QCG.guideRows) do local y=r.line and not r.line.giver and r.line.x
+          if y and y.kind and QCG:CurrentStop()==stop then for _,z in ipairs(stop.steps) do if z==y then own=r.section end end end end
+        for _,r in ipairs(QCG.guideRows) do local y=r.line and not r.line.giver and r.line.x
+          if y and y.kind and own and r.section~=own and mine[y.kind..y.qid..(y.target and y.target.label or "")] then error("listed twice: "..y.kind.." "..QCG:Name(y.qid)) end end
+        if not shown then QCG:ToggleGuide() end twice=(twice or 0)+1
+      end
       -- And any step at all with the button in the header.
       if not goto_next and played%23==9 and not os.getenv("MODE") then
         local gone={} for _,y in ipairs(stop.steps) do if not y.optional and not QCG:StepDone(y) then gone[y.qid]=true end end
@@ -217,4 +228,4 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
   if not ok then io.write("FAIL ",key," ",tostring(err),"\n") end
 end end
 for why,n in pairs(whys) do io.write("WHY ",why," = ",n,"\n") end
-io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("NOT OFFERED ",refused or 0,"\n") io.write("STEPS SKIPPED ",stepsSkipped or 0,"\n") io.write("SKIPPED ",skippedAll or 0,", waiting on a skipped one ",waiting or 0,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)
+io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("NOT OFFERED ",refused or 0,"\n") io.write("LISTS CHECKED ",twice or 0,"\n") io.write("STEPS SKIPPED ",stepsSkipped or 0,"\n") io.write("SKIPPED ",skippedAll or 0,", waiting on a skipped one ",waiting or 0,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)
