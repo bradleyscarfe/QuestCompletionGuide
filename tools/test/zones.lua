@@ -173,12 +173,14 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
       -- What is on the way is under the step, and not listed again after it.
       if played%7==3 then
         local shown=QuestCompletionGuideGuide and QuestCompletionGuideGuide:IsShown() if not shown then QCG:ToggleGuide() end
-        QCG:RefreshGuide() local mine={}
-        for _,y in ipairs(stop.steps) do mine[y.kind..y.qid..(y.target and y.target.label or "")]=true end
-        local own for _,r in ipairs(QCG.guideRows) do local y=r.line and not r.line.giver and r.line.x
-          if y and y.kind and QCG:CurrentStop()==stop then for _,z in ipairs(stop.steps) do if z==y then own=r.section end end end end
-        for _,r in ipairs(QCG.guideRows) do local y=r.line and not r.line.giver and r.line.x
-          if y and y.kind and own and r.section~=own and mine[y.kind..y.qid..(y.target and y.target.label or "")] then error("listed twice: "..y.kind.." "..QCG:Name(y.qid)) end end
+        QCG:RefreshGuide() local seen={}
+        for _,r in ipairs(QCG.guideRows) do local y=r.line and not r.line.giver and not r.line.skip and not r.line.choice and r.line.x
+          if y and y.kind then local k=y.kind..y.qid..(y.target and y.target.label or "")
+            if seen[k] and seen[k]~=r.section then error("listed twice: "..y.kind.." "..QCG:Name(y.qid)) end seen[k]=r.section end end
+        -- A section is one thing: talking, or objectives to kill, loot or gather for, or one other thing.
+        for _,r in ipairs(QCG.guideRows) do if r.last then local a
+          for _,l in ipairs(r.section.lines) do local y=not l.giver and not l.skip and l.x and l.x.kind and l.x
+            if y then a=a or y if y~=a and not QCG.SameAction(a,y) then error("two things in one section: "..QCG:Name(a.qid).." and "..QCG:Name(y.qid)) end end end end end
         -- Of a talk only the next line is highlighted; what is on the way is too.
         local lit,talk=0,stop.steps[1].kind=="turnin" or stop.steps[1].kind=="accept" and not stop.steps[1].starter
         for _,r in ipairs(QCG.guideRows) do if r.line and r.active then

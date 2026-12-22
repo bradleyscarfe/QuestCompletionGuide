@@ -283,7 +283,7 @@ for _, key in ipairs({ "m1436", "m1429", "m1433", "z717" }) do
         if r.last and r.section.current then now = now + 1 end
         if r.line then io.write("  ", r.line.heading or r.line.text, "\n") end
     end
-    assert(now == (QCG:CurrentStop() and 1 or 0), "the window doesn't mark one step as the current one")
+    assert((now > 0) == (QCG:CurrentStop() ~= nil), "the window doesn't mark the current step")
     for _, x in ipairs(QCG:GuideSteps()) do
         assert(on[x.kind .. x.qid .. (x.target and x.target.label or "")], "a planned action isn't in the window")
     end

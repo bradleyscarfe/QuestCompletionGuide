@@ -2063,7 +2063,6 @@ function QCG:StopLines(stop, current)
         end
         giver.done = giver.done and self:StepDone(x)
     end
-    local aside = false
     for _, x in ipairs(stop.steps) do
         if x.kind == "accept" and self:IsFailed(x.qid) then
             lines[#lines + 1] = { icon = "cross", text = "Abandon " .. painted("quest", self:Name(x.qid)), x = x,
@@ -2073,13 +2072,6 @@ function QCG:StopLines(stop, current)
     for _, x in ipairs(stop.steps) do
         -- Another one taken in its place is what was accepted.
         local done, quest = self:StepDone(x), painted("quest", self:Name(x.kind == "accept" and self:TakenInstead(x.qid) or x.qid))
-        if x.optional and not aside then
-            choices()
-            aside, giver = true, nil
-            local there = true
-            for _, y in ipairs(stop.steps) do if y.optional then there = there and y.there end end
-            lines[#lines + 1] = { heading = there and "While you're here" or "On the way", aside = true }
-        end
         local function add(line)
             line.x, line.under = x, giver ~= nil or nil
             line.names = line.names or giver and giver.names
@@ -2088,19 +2080,16 @@ function QCG:StopLines(stop, current)
         end
         local why -- why it is in the guide is in its tooltip
         if x.kind == "accept" then
-            if x.starter then
-                local have = done or self:ItemCount(x.starter.item) > 0
-                giver = nil
+            local loot = x.starter and not done and self:ItemCount(x.starter.item) == 0
+            if x.starter then giver = nil else why = giverLine(x, x.giver or (self:StarterOf(x.qid)), "Not known who gives it") end
+            local ids = not done and not loot and self:ChoicesOf(x.qid)
+            if loot then -- the item first; with it in your bags, taking the quest is what is left
                 objectiveLines(x, function(line)
-                    line.names = not have and targetNames(x, x.starter) or nil
+                    line.names = targetNames(x, x.starter)
                     line.note = current and "Starts a quest" or nil
                     add(line)
                 end)
-            else
-                why = giverLine(x, x.giver or (self:StarterOf(x.qid)), "Not known who gives it")
-            end
-            local ids = not done and self:ChoicesOf(x.qid)
-            if ids then toChoose[#toChoose + 1] = { x = x, ids = ids }
+            elseif ids then toChoose[#toChoose + 1] = { x = x, ids = ids }
             else add({ icon = "accept", text = "Accept " .. quest, done = done, note = why }) end
         elseif x.kind == "turnin" then
             why = giverLine(x, (select(6, self:EnderOf(x.qid))), "Not known who takes it")
@@ -2118,6 +2107,30 @@ function QCG:StopLines(stop, current)
     choices()
     if current then skipLines(stop, lines) end
     return lines
+end
+
+-- The stop you're on as the steps it is shown as, each a section: { steps, title }. They are all to be done
+-- now, but only what you kill, loot or gather for at the same place at the same time shares one.
+local function parts(stop)
+    local main, ready, here, way = { steps = {} }, {}, { steps = {}, title = "While you're here" }, { steps = {}, title = "On the way" }
+    local killing = stop.steps[1] and gathers(stop.steps[1])
+    for _, x in ipairs(stop.steps) do
+        if x.starter and not QCG:StepDone(x) and QCG:ItemCount(x.starter.item) > 0 then
+            ready[#ready + 1] = { steps = { x } } -- the item is in your bags: only the quest to take
+        else
+            local part = (not x.optional or killing and x.there) and main or x.there and here or way
+            table.insert(part.steps, x)
+        end
+    end
+    local out = {}
+    if #main.steps > 0 then out[1] = main end
+    for _, part in ipairs(ready) do out[#out + 1] = part end
+    for _, part in ipairs({ here, way }) do
+        local left = false
+        for _, x in ipairs(part.steps) do left = left or not QCG:StepDone(x) end
+        if left then out[#out + 1] = part end
+    end
+    return out
 end
 
 -- The rides of one trip as lines. `flying`: already in the air on the first.
@@ -2156,8 +2169,20 @@ local function sections(steps, stop)
     local function trip(legs, flying, current)
         out[#out + 1] = { title = "Travel to " .. legs[#legs].to.name, current = current, lines = rideLines(legs, flying) }
     end
-    local function place(g, current)
-        local away, lines = awayZone(g.spot), QCG:StopLines(g, g == stop)
+    local place
+    function place(g, current)
+        if g == stop then
+            for _, part in ipairs(parts(stop)) do
+                part.spot, part.now = stop.spot, true
+                place(part, current)
+            end
+            return
+        end
+        local away, lines = awayZone(g.spot), QCG:StopLines(g, g.now)
+        if g.title then
+            out[#out + 1] = { title = g.title, aside = true, current = current, lines = lines }
+            return
+        end
         if lines[1] and lines[1].giver then -- the name is the header, with the zone under it
             lines[1].note, lines[1].warn = away, true
             out[#out + 1] = { current = current, lines = lines }
@@ -2208,28 +2233,18 @@ local function sections(steps, stop)
     return out
 end
 
--- Marks what is to be done now in the section you're on, which is what is highlighted: of a talk or a trip
--- the first line not done yet (all of a choice), of objectives all of them, and what is on the way.
+-- Marks what is to be done now in a section you're on, which is what is highlighted: of a talk or a trip
+-- the first line not done yet (all of a choice), of objectives all of them.
 local function markActive(s)
-    local aside, first
+    local first, inTurn
     for _, line in ipairs(s.lines) do
-        if line.aside then aside = true end
-        if aside then
-            line.active = true
-        elseif not line.giver and not line.skip and not line.done then
-            local inTurn = line.leg or line.x and isTalk(line.x)
+        if not line.giver and not line.skip and not line.done then
+            inTurn = line.leg or line.x and isTalk(line.x) or line.heading
             line.active = not inTurn or not first or first.choice and line.choice and first.x == line.x or false
             first = first or not line.heading and line or nil
         end
     end
-    -- What is on the way is no longer active once all of it is done.
-    local left = false
-    for _, line in ipairs(s.lines) do left = left or line.x and line.x.optional and not line.done end
-    aside = false
-    for _, line in ipairs(s.lines) do
-        aside = aside or line.aside
-        if aside then line.active = left or false end
-    end
+    s.active = not inTurn -- its title too
 end
 
 ---------------------------------------------------------------------- drawing
@@ -2417,7 +2432,7 @@ function showSkip(row, line)
 end
 
 local function fillHead(row, s)
-    row.small:SetText((s.outside and AMBER or s.current and LIGHT or MUTED) .. (s.title or "") .. "|r")
+    row.small:SetText((s.aside and "|cffffd100" or s.outside and AMBER or s.current and LIGHT or MUTED) .. (s.title or "") .. "|r")
     row.tag:SetText(s.tag and AMBER .. s.tag .. "|r" or "")
 end
 
@@ -2564,7 +2579,7 @@ function QCG:RefreshGuide()
         local titled = s.title or s.tag
         if s.current then markActive(s) end
         local first, last = s.lines[1], s.lines[#s.lines]
-        drawn[#drawn + 1] = { head = titled and true, pad = not titled, section = s, active = not titled and first and first.active }
+        drawn[#drawn + 1] = { head = titled and true, pad = not titled, section = s, active = s.current and (titled and s.active or not titled and first and first.active) }
         for _, line in ipairs(s.lines) do drawn[#drawn + 1] = { line = line, section = s, active = line.active } end
         drawn[#drawn + 1] = { last = true, section = s, active = last and last.active }
     end
