@@ -14,10 +14,12 @@ Data\Objects.lua
 Data\Items.lua
 Data\Zones.lua
 Data\Areas.lua
+Data\Flights.lua
 
 Core.lua
 List.lua
 Nav.lua
+Travel.lua
 Map.lua
 Guide.lua
 QuestCompletionGuide.xml

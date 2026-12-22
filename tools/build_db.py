@@ -499,6 +499,21 @@ with open(os.path.join(REPO, "Data", "Zones.lua"), "w", encoding="utf-8") as f:
     f.write("QCG.AreaToMap={" + ",".join(f"[{a}]={area_map[a]}" for a in sorted(used_areas) if area_map.get(a)) + "}\n")
 report["Area with no outdoor map"] = sorted(a for a in used_areas if not area_map.get(a))
 
+# ---------------------------------------------------------------- flight masters
+FLIGHT_MASTER = 8  # npcFlags bit in Classic Era
+DRUID_ONLY = {11798, 11800}  # Nighthaven's, for druids only
+with open(os.path.join(REPO, "Data", "Flights.lua"), "w", encoding="utf-8") as f:
+    f.write(HDR)
+    f.write("-- Flight masters: { UiMapID, x, y, name, factions they serve (A, H or AH) }.\nQCG.Flights={\n")
+    for nid in sorted(npcs, key=int):
+        n = npcs[nid]
+        if not (n.get("npcFlags") or 0) & FLIGHT_MASTER or int(nid) in DRUID_ONLY or not n.get("friendlyToFaction"):
+            continue
+        for zone, pts in (n.get("spawns") or {}).items():
+            if area_map.get(int(zone)) and pts:
+                f.write(lua([area_map[int(zone)], pts[0][0], pts[0][1], n["name"], n["friendlyToFaction"]]) + ",\n")
+    f.write("}\n")
+
 # ---------------------------------------------------------------- objective areas
 # Where each objective mob or object spawns, as map squares: GRID x GRID per map (2% of the map a
 # side, about 20-80 yards). The guide uses them to tell whether objectives really overlap a stop.

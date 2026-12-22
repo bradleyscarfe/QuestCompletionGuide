@@ -1,0 +1,218 @@
+-- QuestCompletionGuide: how to get from one place to another: flight paths, boats, zeppelins, tram.
+local _, QCG = ...
+
+local sqrt = math.sqrt
+
+-- Costs are in yards on foot, so a ride is only taken where it beats walking there.
+local FLY_COST, FLY_FIXED = 0.2, 150 -- a flight is about five times faster, plus the stop to take it
+local DOCK_COST = 700 -- waiting for the boat and the crossing
+local WORTH_IT = 0.8 -- a ride has to come to less than this share of the walk
+local MIN_WALK = 600 -- yards: anything nearer is walked
+
+-- Docks, zeppelin towers and the tram: { map, x, y, name, map, x, y, name, kind, faction, one way }.
+-- As they run on WoW Forever, which has some that Classic Era doesn't.
+local DOCKS = {
+    { 1411, 51.2, 13.4, "Orgrimmar", 1420, 61.3, 58.6, "Undercity", "Zeppelin", "H" },
+    { 1411, 50.4, 14.3, "Orgrimmar", 1434, 31.6, 29.0, "Grom'gol Base Camp", "Zeppelin", "H" },
+    { 1420, 60.4, 59.1, "Undercity", 1434, 31.0, 30.2, "Grom'gol Base Camp", "Zeppelin", "H" },
+    { 1412, 34.3, 25.8, "Skywatcher Plateau", 2521, 58.0, 81.0, "Zephras Isle", "Zeppelin", "H" },
+    { 1416, 12.5, 51.8, "Dalaran", 2521, 65.0, 81.0, "Zephras Isle", "Skycutter", "A" },
+    { 1413, 63.7, 38.6, "Ratchet", 1434, 25.8, 73.1, "Booty Bay", "Boat", "AH" },
+    { 1446, 69.0, 23.0, "Steamwheedle Port", 2548, 79.0, 52.3, "Powderfuse Port", "Boat", "AH" },
+    { 1437, 5.0, 63.5, "Menethil Harbor", 1445, 71.6, 56.4, "Theramore Isle", "Boat", "A" },
+    { 1439, 33.2, 40.2, "Auberdine", 1438, 55.2, 95.0, "Rut'theran Village", "Boat", "A" },
+    { 1439, 32.4, 43.8, "Auberdine", 1453, 22.0, 57.0, "Stormwind Harbor", "Boat", "A" },
+    { 1444, 43.3, 42.8, "the Feralas coast", 1444, 31.0, 39.7, "Feathermoon Stronghold", "Boat", "A" },
+    { 1453, 69.4, 30.5, "Stormwind City", 1455, 76.6, 51.2, "Ironforge", "Tram", "A" },
+    -- One boat goes round these three.
+    { 1437, 4.6, 57.1, "Menethil Harbor", 1424, 50.5, 65.0, "Southshore", "Boat", "A", true },
+    { 1424, 50.5, 65.0, "Southshore", 1439, 32.4, 43.8, "Auberdine", "Boat", "A", true },
+    { 1439, 32.4, 43.8, "Auberdine", 1437, 4.6, 57.1, "Menethil Harbor", "Boat", "A", true },
+}
+
+---------------------------------------------------------------------- flight points
+local function place(map, x, y, name)
+    local c, n, w = QCG:WorldPos(map, x, y)
+    return c and { map = map, x = x, y = y, name = name, cont = c, north = n, west = w } or nil
+end
+
+local function mapName(map)
+    local info = C_Map.GetMapInfo(map)
+    return info and info.name or "?"
+end
+
+-- The game's own flight points that this character can use and has discovered, or nil when this
+-- client doesn't list them.
+local function gameNodes()
+    if not (C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap) then return end
+    local faction = Enum and Enum.FlightPathFaction or { Neutral = 0, Horde = 1, Alliance = 2 }
+    local mine = UnitFactionGroup("player") == "Horde" and faction.Horde or faction.Alliance
+    local maps, seen, out, any = {}, {}, {}, false
+    for _, map in pairs(QCG.AreaToMap) do maps[map] = true end
+    for map in pairs(maps) do
+        local ok, nodes = pcall(C_TaxiMap.GetTaxiNodesForMap, map)
+        for _, n in ipairs(ok and nodes or {}) do
+            any = true
+            local x, y = n.position.x, n.position.y
+            -- A map also lists the rest of its continent's, off its edges; "zz" ones are retired.
+            if not seen[n.nodeID] and x >= 0 and x <= 1 and y >= 0 and y <= 1 and not n.name:find("^zz") then
+                seen[n.nodeID] = true
+                if not n.isUndiscovered and (n.faction == faction.Neutral or n.faction == mine) then
+                    out[#out + 1] = place(map, x * 100, y * 100, n.name)
+                end
+            end
+        end
+    end
+    return any and out or nil
+end
+
+-- Flight points to use. The game's list says which are discovered; our data says who and where
+-- the flight master is. Without the game's list, every flight master of the faction counts.
+local function flightNodes()
+    local side = UnitFactionGroup("player") == "Horde" and "H" or "A"
+    local masters = {}
+    for _, f in ipairs(QCG.Flights) do
+        if f[5]:find(side, 1, true) then
+            local p = place(f[1], f[2], f[3], mapName(f[1]))
+            if p then p.npc = f[4]; masters[#masters + 1] = p end
+        end
+    end
+    local nodes = gameNodes()
+    QCG.flightsKnown = nodes ~= nil
+    if not nodes then return masters end
+    for _, node in ipairs(nodes) do
+        local best, bestD
+        for _, m in ipairs(masters) do
+            local d = QCG:Yards(node.cont, node.north, node.west, m.cont, m.north, m.west)
+            if d and d < 250 and (not bestD or d < bestD) then best, bestD = m, d end
+        end
+        if best then
+            node.npc, node.map, node.x, node.y = best.npc, best.map, best.x, best.y
+            node.north, node.west = best.north, best.west
+        end
+    end
+    return nodes
+end
+
+---------------------------------------------------------------------- routes
+-- Every flight point and dock, with the cheapest way straight from each to each.
+local net
+local routes = {} -- worked out already, by both ends
+
+local function walk(a, b)
+    if a.cont ~= b.cont then return end
+    local dn, dw = a.north - b.north, a.west - b.west
+    return sqrt(dn * dn + dw * dw)
+end
+
+local function buildNet()
+    local side = UnitFactionGroup("player") == "Horde" and "H" or "A"
+    local nodes = flightNodes()
+    for _, n in ipairs(nodes) do n.fly = true end
+    local cross = {}
+    for _, d in ipairs(DOCKS) do
+        if d[10]:find(side, 1, true) then
+            local a, b = place(d[1], d[2], d[3], d[4]), place(d[5], d[6], d[7], d[8])
+            if a and b then
+                nodes[#nodes + 1] = a
+                nodes[#nodes + 1] = b
+                cross[a] = { [b] = d[9] }
+                if not d[11] then cross[b] = { [a] = d[9] } end
+            end
+        end
+    end
+    local cost, how = {}, {}
+    for i, a in ipairs(nodes) do
+        cost[i], how[i] = {}, {}
+        for j, b in ipairs(nodes) do
+            if i ~= j then
+                local d = walk(a, b)
+                local c, h = d, nil
+                if d and a.fly and b.fly and d * FLY_COST + FLY_FIXED < d then c, h = d * FLY_COST + FLY_FIXED, "Fly" end
+                local kind = cross[a] and cross[a][b]
+                if kind and (not c or DOCK_COST < c) then c, h = DOCK_COST, kind end
+                cost[i][j], how[i][j] = c, h
+            end
+        end
+    end
+    net = { nodes = nodes, cost = cost, how = how }
+end
+
+-- The rides to take from one place to another, in order: { how = "Fly", from = node, to = node }.
+-- Empty when walking is as good, or when no ride goes there. `keep` is for a trip already begun:
+-- it then only has to beat walking at all, so the advice doesn't flip on the way.
+local function findRoute(from, to, keep)
+    if not net then buildNet() end
+    local direct = walk(from, to)
+    if direct and direct < MIN_WALK then return {} end
+    local nodes, cost, how = net.nodes, net.cost, net.how
+    local dist, prev, done = {}, {}, {}
+    for i, n in ipairs(nodes) do dist[i] = walk(from, n) end
+    while true do
+        local u
+        for i = 1, #nodes do
+            if not done[i] and dist[i] and (not u or dist[i] < dist[u]) then u = i end
+        end
+        if not u then break end
+        done[u] = true
+        for v, c in pairs(cost[u]) do
+            if not done[v] and (not dist[v] or dist[u] + c < dist[v]) then dist[v], prev[v] = dist[u] + c, u end
+        end
+    end
+    local last, total
+    for i, n in ipairs(nodes) do
+        local d = dist[i] and walk(n, to)
+        if d and (not total or dist[i] + d < total) then last, total = i, dist[i] + d end
+    end
+    if not last or (direct and total >= direct * (keep and 1 or WORTH_IT)) then return {} end
+    local legs = {}
+    while prev[last] do
+        local h = how[prev[last]][last]
+        if h then table.insert(legs, 1, { how = h, from = nodes[prev[last]], to = nodes[last] }) end
+        last = prev[last]
+    end
+    return legs
+end
+
+-- The rides between two spots (tables with cont, north and west).
+function QCG:Route(from, to)
+    if not (from and to and from.cont and to.cont) then return {} end
+    local key = table.concat({ from.cont, from.north, from.west, to.cont, to.north, to.west }, ":")
+    if not routes[key] then routes[key] = findRoute(from, to) end
+    return routes[key]
+end
+
+-- The rides from where you are now to a spot. In the air, or where the game gives no position (on
+-- some boats, in instances), the trip begun stands. Second value: on a flight now.
+local trip, tripTo
+function QCG:RouteFromHere(to)
+    if not (to and to.cont) then return {} end
+    local key = to.cont .. ":" .. to.north .. ":" .. to.west
+    local same = tripTo == key
+    if UnitOnTaxi and UnitOnTaxi("player") then return same and trip or {}, true end
+    local c, n, w = self:PlayerWorldPos()
+    if not c then return same and trip or {} end
+    trip = findRoute({ cont = c, north = n, west = w }, to, same and trip and #trip > 0)
+    tripTo = key
+    return trip
+end
+
+function QCG:RideText(leg)
+    if leg.how == "Fly" then return "Fly to " .. leg.to.name end
+    return leg.how .. " to " .. leg.to.name
+end
+
+-- Where to go to take a ride.
+function QCG:BoardText(leg)
+    if leg.how == "Fly" then return leg.from.npc and ("flight master " .. leg.from.npc) or "the flight master" end
+    return "the " .. leg.how:lower() .. " at " .. leg.from.name
+end
+
+-- A flight point discovered: work it all out again.
+local watch = CreateFrame("Frame")
+for _, e in ipairs({ "TAXI_NODE_STATUS_CHANGED", "TAXIMAP_OPENED", "PLAYER_ENTERING_WORLD" }) do pcall(watch.RegisterEvent, watch, e) end
+watch:SetScript("OnEvent", function()
+    net = nil
+    wipe(routes)
+    if QCG.db then QCG:Invalidate() end
+end)

@@ -33,6 +33,10 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   world map marks the spot. Drag the arrow to move it; right-click drops your own waypoint and returns to
   the next step. `/qcg arrow` turns it on or off. Clicking a quest or a map pin
   points the arrow there instead.
+- Travel is a step too: where a flight, boat, zeppelin or the tram beats walking,
+  the guide adds it, from the flight point nearest you to the one nearest the next
+  stop, using only flight paths you have discovered. The arrow points at the flight
+  master, and the step goes when you land.
 - The world map shows a pin on every quest giver with a quest you can take now.
 - `/qcg map` turns the pins on or off; `/qcg sync` reads your completed quests again.
 

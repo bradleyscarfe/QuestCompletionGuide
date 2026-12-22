@@ -1006,6 +1006,13 @@ local function fillStep(row, e, index)
         row.right:SetText("")
         return
     end
+    if e.travel then
+        local leg = e.travel
+        row.left:SetText(string.format("%s |cffaaaaaa%d.|r |cff66ccff%s|r", e.shownNo == 1 and "|cff66ff66>|r" or " ", e.shownNo or index,
+            QCG:RideText(leg)))
+        row.right:SetText("|cffaaaaaafrom " .. leg.from.name .. "|r")
+        return
+    end
     local qid = e.qid
     if e.skipped then
         row.left:SetText("|cff888888- " .. QCG:Name(qid) .. "|r")
@@ -1038,19 +1045,28 @@ local function drawSteps()
     for _, e in ipairs(stepView) do
         if e.prep and not (GetItemCount and GetItemCount(e.prep) >= e.count) then prepLeft = true end
     end
+    local rides = {} -- shown only once the stop they lead to is
     for _, e in ipairs(stepView) do
         if e.prepHeader and not prepLeft then
             -- hidden
+        elseif e.travel then
+            rides[#rides + 1] = e
         elseif e.steps then
             local left = {}
             for _, x in ipairs(e.steps) do
                 if not QCG:StepDone(x) then left[#left + 1] = x end
             end
             if #left > 0 then
+                for _, r in ipairs(rides) do
+                    stopNo = stopNo + 1
+                    r.shownNo = stopNo
+                    shownSteps[#shownSteps + 1] = r
+                end
                 stopNo = stopNo + 1
                 e.left, e.shownNo = left, stopNo
                 shownSteps[#shownSteps + 1] = e
             end
+            rides = {}
         elseif e.prep then
             if not (GetItemCount and GetItemCount(e.prep) >= e.count) then shownSteps[#shownSteps + 1] = e end
         else
@@ -1116,7 +1132,15 @@ local function rebuildSteps()
         stepView[#stepView + 1] = { header = "Route", prepHeader = true }
     end
     local stops = groupSteps(gatherFirstStop(steps))
-    for k, g in ipairs(stops) do g.stopNo = k; stepView[#stepView + 1] = g end
+    -- Between stops, the flights and boats worth taking; before the first, from where you are now.
+    local at
+    for k, g in ipairs(stops) do
+        g.stopNo = k
+        local legs = k == 1 and QCG:TravelNow() or at and QCG.Route and QCG:Route(at, g.spot) or {}
+        for _, leg in ipairs(legs) do stepView[#stepView + 1] = { travel = leg } end
+        stepView[#stepView + 1] = g
+        if g.spot and g.spot.cont then at = g.spot end
+    end
     if skipped and #skipped > 0 then
         stepView[#stepView + 1] = { header = "Can't do both: closed by a quest above" }
         for _, x in ipairs(skipped) do stepView[#stepView + 1] = { qid = x.qid, by = x.by, skipped = true } end
@@ -1156,14 +1180,26 @@ function QCG:CurrentStop()
     return stop
 end
 
--- Points the arrow at the current step: the first step of the current stop not yet done.
+-- The step to go to now: the first one of the current stop not yet done that has a place.
+function QCG:CurrentStep()
+    local stop = self.db.guideZone and self:CurrentStop()
+    for _, x in ipairs(stop and stop.steps or {}) do
+        if not x.optional and not self:StepDone(x) and x.spot and x.spot.map then return x, stop end
+    end
+    return nil, stop
+end
+
+-- The rides to take from here to the current step (Travel.lua). Second value: on a flight now.
+function QCG:TravelNow()
+    local step = self:CurrentStep()
+    if not self.RouteFromHere then return {} end -- a new file: missing until the game is restarted
+    return self:RouteFromHere(step and step.spot)
+end
+
+-- Points the arrow at the current step, or at the flight master or boat that takes you there.
 function QCG:UpdateGuideTarget()
     if not (self.db and self.db.arrow and frame and frame:IsShown()) then return end
-    local stop = self.db.guideZone and self:CurrentStop()
-    local step
-    for _, x in ipairs(stop and stop.steps or {}) do
-        if not x.optional and not self:StepDone(x) and x.spot and x.spot.map then step = x; break end
-    end
+    local step, stop = self:CurrentStep()
     local cur = self:GetTarget()
     if not step then
         -- Nothing to point at: the arrow stays up and says so while the guide is open.
@@ -1174,8 +1210,17 @@ function QCG:UpdateGuideTarget()
         end
         return
     end
+    local legs, flying = self:TravelNow()
+    local leg = not flying and legs[1]
     local key = tostring(stop) .. ":" .. step.kind .. step.qid .. (step.target and step.target.label or "")
+        .. (leg and (":" .. leg.how .. leg.from.name .. leg.to.name) or "")
     if cur and cur.source == "guide" and cur.step == key then return end
+    if leg then
+        local text = self:BoardText(leg)
+        self:SetTarget(leg.from.map, leg.from.x, leg.from.y, text:sub(1, 1):upper() .. text:sub(2), "|cff66ccff" .. self:RideText(leg) .. "|r", "guide")
+        self:GetTarget().step = key
+        return
+    end
     local title = nextAction(step)
     local sub = stepText(step)
     if #stop.steps > 1 then sub = sub .. string.format(" (%d at this stop)", #stop.steps) end
@@ -1310,8 +1355,20 @@ local function drawProgress()
         return
     end
     local _, where = nextAction(stop.steps[1])
-    progress.title:SetText("Current stop" .. (where ~= "" and (": |cffffffff" .. where .. "|r") or ""))
     local lines = QCG:StopProgress(stop)
+    local legs, flying = QCG:TravelNow()
+    if #legs > 0 then
+        progress.title:SetText("Current step: |cff66ccff" .. QCG:RideText(legs[1]) .. "|r")
+        table.insert(lines, 1, "|cffffd100Then" .. (where ~= "" and (": |cffffffff" .. where .. "|r") or "|r"))
+        for i = #legs, 1, -1 do
+            table.insert(lines, 1, TODO_ICON .. QCG:RideText(legs[i]) .. (flying and i == 1 and "  |cff66bbff(on the way)|r" or ""))
+            if not (flying and i == 1) then
+                table.insert(lines, 1, TODO_ICON .. "Go to " .. QCG:BoardText(legs[i]) .. " |cffaaaaaa(" .. legs[i].from.name .. ")|r")
+            end
+        end
+    else
+        progress.title:SetText("Current stop" .. (where ~= "" and (": |cffffffff" .. where .. "|r") or ""))
+    end
     for i, fs in ipairs(progress.lines) do
         if i == PROGRESS_LINES and #lines > PROGRESS_LINES then
             fs:SetText("|cff888888... " .. (#lines - PROGRESS_LINES + 1) .. " more lines (hover the step)|r")
@@ -1373,6 +1430,19 @@ local function stepEnter(row)
         GameTooltip:Show()
         return
     end
+    if e and e.travel then
+        local leg = e.travel
+        GameTooltip:SetOwner(row, "ANCHOR_NONE")
+        GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
+        GameTooltip:AddLine(QCG:RideText(leg), 0.4, 0.8, 1)
+        GameTooltip:AddLine("From " .. QCG:BoardText(leg) .. " (" .. leg.from.name .. ")", 1, 1, 1, true)
+        if leg.how == "Fly" and not QCG.flightsKnown then
+            GameTooltip:AddLine("The game didn't say which flight paths you know, so this may be one you don't.", 1, 0.6, 0.2, true)
+        end
+        GameTooltip:AddLine("Click: point the arrow there", 0.5, 0.5, 0.5)
+        GameTooltip:Show()
+        return
+    end
     if not (e and e.qid) then return end
     GameTooltip:SetOwner(row, "ANCHOR_NONE")
     GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
@@ -1404,6 +1474,11 @@ local function stepClick(row)
     if e and e.prep and e.vendor then
         local map, x, y = QCG:SpawnOf("npc", e.vendor)
         if map then QCG:SetTarget(map, x, y, QCG:NpcName(e.vendor), "Buy " .. QCG:ItemName(e.prep), "manual") end
+        return
+    end
+    if e and e.travel then
+        local from = e.travel.from
+        QCG:SetTarget(from.map, from.x, from.y, QCG:BoardText(e.travel), QCG:RideText(e.travel), "manual")
         return
     end
     if not (e and e.steps) then return end
@@ -1538,6 +1613,21 @@ login:SetScript("OnEvent", function()
     if QCG.db and QCG.db.guideOpen ~= false then
         if not frame then createFrame() end
         frame:Show()
+    end
+end)
+
+-- Moving about fires no event: look every two seconds whether the way to the current step changed
+-- (a flight landed, a boat crossed, or you passed the point where flying stops being worth it).
+local lastRide
+C_Timer.NewTicker(2, function()
+    if not (frame and frame:IsShown() and QCG.db.guideZone) then return end
+    local legs, flying = QCG:TravelNow()
+    local ride = flying and "flying" or ""
+    for _, leg in ipairs(legs) do ride = ride .. ":" .. leg.how .. leg.from.name .. leg.to.name end
+    if ride ~= lastRide then
+        lastRide = ride
+        QCG:RefreshGuide()
+        QCG:UpdateGuideTarget()
     end
 end)
 
