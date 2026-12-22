@@ -36,8 +36,8 @@ end
 
 -- Returns the ordered steps for a zone group: { qid, why, outside } each, and the quests left out
 -- because another quest closes them (other branches of a choice).
--- Quests whose objectives are in a map, whatever zone they're listed under (Bungle in the Jungle is
--- a Tanaris quest done in Un'Goro). Only objectives tied to a few maps count. Built once.
+-- Quests whose objectives are in a map, whatever zone they're listed under (given in one zone,
+-- done in another). Only objectives tied to a few maps count. Built once.
 local objectivesOnMap
 function QCG:QuestsWithObjectivesOn(map)
     if not objectivesOnMap then
@@ -225,13 +225,20 @@ local function pickUpSpot(qid)
 end
 
 -- The objective lines of a quest in the log: { text, finished } each.
+-- Second value: whether the game has the quest's details yet (it loads them a little after login).
+local asked = {}
 function QCG:LiveObjectives(qid)
     local out = self:ReadObjectives(qid)
+    local loaded = #out > 0 or (HaveQuestData and HaveQuestData(qid)) or false
+    if not loaded and not asked[qid] and C_QuestLog and C_QuestLog.RequestLoadQuestByID then
+        asked[qid] = true -- once: the answer (QUEST_DATA_LOAD_RESULT) redraws the guide
+        C_QuestLog.RequestLoadQuestByID(qid)
+    end
     -- The game says the quest is ready to hand in: every objective is done, whatever a line says.
     if self:IsLogComplete(qid) then
         for _, o in ipairs(out) do o[2] = true end
     end
-    return out
+    return out, loaded
 end
 
 function QCG:ReadObjectives(qid)
@@ -325,6 +332,7 @@ local function objectiveTargets(qid)
     end
     return out
 end
+function QCG:ObjectiveTargets(qid) return objectiveTargets(qid) end -- for tools/test/run.lua
 
 -- Map squares where an NPC ("n") or object ("o") spawns on a map, as a set; from Data/Areas.lua.
 local cellCache = {}
@@ -399,14 +407,21 @@ end
 -- Whether the game says one objective of a quest is done (matched by name), or the whole quest is.
 function QCG:ObjectiveDone(qid, target)
     if self:IsLogComplete(qid) then return true end
-    if not (target.name and self:IsInLog(qid)) then return false end
-    local stem = target.name:sub(1, math.max(4, #target.name - 2)):lower()
-    local live = self:LiveObjectives(qid)
-    if #live == 0 then return true end -- the game lists nothing to do: just hand it in
-    for _, o in ipairs(live) do
-        if o[1]:lower():find(stem, 1, true) then return o[2] and true or false end
+    if not self:IsInLog(qid) then return false end
+    local live, loaded = self:LiveObjectives(qid)
+    if target.name then
+        -- The game's line for it. Of several that fit, the one with least besides the name.
+        local stem = target.name:sub(1, math.max(4, #target.name - 2)):lower()
+        local best
+        for _, o in ipairs(live) do
+            if o[1]:lower():find(stem, 1, true) and (not best or #o[1] < #best[1]) then best = o end
+        end
+        if best then return best[2] and true or false end
     end
-    return false
+    -- No line for it. An item then counts only when it is in the bags; anything else only when the
+    -- game has the quest's details and lists nothing to do. Never because details are missing.
+    if target.item then return self:ItemCount(target.item) >= (target.count or 1) end
+    return loaded and #live == 0
 end
 
 local function turnInSpot(qid)
@@ -445,6 +460,13 @@ function QCG:OrderActions(plan, deps, why, inGroup)
         for _, x in ipairs({ a, t }) do x.why, x.outside = why[qid], not inGroup[qid] end
         for _, x in ipairs(dos) do x.why, x.outside = why[qid], not inGroup[qid] end
     end
+    self.planAssumed = {}
+    for _, qid in ipairs(plan) do
+        local b = byQuest[qid]
+        if b.accept.done then table.insert(self.planAssumed, b.accept) end
+        for _, x in ipairs(b.dos) do if x.done then table.insert(self.planAssumed, x) end end
+    end
+
     -- Quests that need a quest turned in first.
     local dependents = {}
     for _, qid in ipairs(plan) do
@@ -1117,6 +1139,15 @@ end
 local currentStop
 local planCache = { key = nil, sig = nil, steps = nil, skipped = nil }
 
+-- The plan leaves out what was done when it was made. If any of that turns out not done (details
+-- that loaded late, an item destroyed, a quest abandoned), the plan is made again.
+local function planStale()
+    for _, x in ipairs(QCG.planAssumed or {}) do
+        if not QCG:StepDone(x) then return true end
+    end
+    return false
+end
+
 local function planSignature()
     local parts = { UnitLevel("player") or 0 }
     for _, cat in ipairs(QCG.CATEGORIES) do parts[#parts + 1] = QCG.db.show[cat.key] and 1 or 0 end
@@ -1126,7 +1157,7 @@ end
 function QCG:GuidePlan(key, force)
     if not key or not self:GetGroups()[key] then return nil end
     local sig = planSignature()
-    if force or planCache.key ~= key or planCache.sig ~= sig then
+    if force or planCache.key ~= key or planCache.sig ~= sig or planStale() then
         planCache.travel = nil
         planCache.key, planCache.sig = key, sig
         planCache.steps, planCache.skipped = self:BuildGuide(key)

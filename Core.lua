@@ -223,6 +223,10 @@ function QCG:IsLogComplete(qid)
         local ok, r = pcall(C_QuestLog.IsComplete, qid)
         if ok and r then return true end
     end
+    if C_QuestLog and C_QuestLog.ReadyForTurnIn then
+        local ok, r = pcall(C_QuestLog.ReadyForTurnIn, qid)
+        if ok and r then return true end
+    end
     if IsQuestComplete then
         local ok, r = pcall(IsQuestComplete, qid)
         if ok and (r == true or r == 1) then return true end
@@ -567,7 +571,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_LOGIN" then
         -- Events first, so nothing that goes wrong below can leave us deaf to them.
         for _, e in ipairs({ "QUEST_TURNED_IN", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "PLAYER_LEVEL_UP",
-            "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_UPDATE", "QUEST_REMOVED",
+            "QUEST_DATA_LOAD_RESULT", "BAG_UPDATE_DELAYED", "UNIT_QUEST_LOG_CHANGED", "QUEST_WATCH_UPDATE", "QUEST_REMOVED",
             "SKILL_LINES_CHANGED", "CALENDAR_UPDATE_EVENT_LIST" }) do
             safeRegister(e)
         end
@@ -584,8 +588,10 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         inLog[arg1] = nil
         QCG:LogChanged()
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" or event == "UNIT_QUEST_LOG_CHANGED"
-        or event == "QUEST_WATCH_UPDATE" or event == "QUEST_REMOVED" then
+        or event == "QUEST_WATCH_UPDATE" or event == "QUEST_REMOVED" or event == "QUEST_DATA_LOAD_RESULT" then
         QCG:LogChanged()
+    elseif event == "BAG_UPDATE_DELAYED" then
+        QCG:Invalidate()
     elseif event == "SKILL_LINES_CHANGED" then
         wipe(skillRanks)
         QCG:Invalidate()

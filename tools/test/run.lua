@@ -443,3 +443,33 @@ if bought then
 end
 SlashCmdList.QUESTCOMPLETIONGUIDE("status")
 io.write(table.concat(log, "\n", math.max(1, #log - 4)), "\n")
+
+-- What the guide takes as collected comes only from the game. Every quest with an item to collect:
+-- not while the game has no details, not at 0/N, yes when finished, and not once it's lost again.
+local tried, wrong = 0, {}
+local realObjectives = C_QuestLog.GetQuestObjectives
+HaveQuestData = function() return DATA end
+FLAGGED, DONE, BAGS = {}, {}, {}
+QCG:Resync(); runTimers()
+QuestCompletionGuideGuide:Hide()
+for qid in pairs(QCG.Quests) do
+    local targets = QCG:ObjectiveTargets(qid)
+    local t = targets[1]
+    if t and t.item then
+        tried = tried + 1
+        LOG, READY = { qid }, {}
+        fire("QUEST_LOG_UPDATE"); runTimers()
+        local x = { kind = "do", qid = qid, target = t }
+        local function objectives(v) C_QuestLog.GetQuestObjectives = function() return v end end
+        local line = { text = "0/1 " .. t.name, numFulfilled = 0, numRequired = 1, finished = false }
+        local function expect(want, what) if QCG:StepDone(x) ~= want then wrong[#wrong + 1] = qid .. " " .. what end end
+        DATA = false; objectives(nil); expect(false, "no details (nil)"); objectives({}); expect(false, "no details (empty)")
+        DATA = true; expect(false, "not listed, not in bags")
+        objectives({ line }); expect(false, "0/1")
+        line.finished = true; expect(true, "finished")
+        line.finished = false; expect(false, "lost again")
+    end
+end
+C_QuestLog.GetQuestObjectives = realObjectives
+io.write(("items taken as collected wrongly: %d of %d quests %s\n"):format(#wrong, tried, wrong[1] or ""))
+assert(#wrong == 0)
