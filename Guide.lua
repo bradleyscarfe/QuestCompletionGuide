@@ -36,6 +36,57 @@ end
 
 -- Returns the ordered steps for a zone group: { qid, why, outside } each, and the quests left out
 -- because another quest closes them (other branches of a choice).
+-- Quests whose objectives are in a map, whatever zone they're listed under (Bungle in the Jungle is
+-- a Tanaris quest done in Un'Goro). Only objectives tied to a few maps count. Built once.
+local objectivesOnMap
+function QCG:QuestsWithObjectivesOn(map)
+    if not objectivesOnMap then
+        objectivesOnMap = {}
+        local A2M = self.AreaToMap
+        local function mapsOf(kind, id, into)
+            local rec = (kind == "n" and self.Npcs or self.Objects)[id]
+            for area in pairs(rec and rec[kind == "n" and 3 or 2] or {}) do
+                local m = A2M[area]
+                if m then into[m] = true end
+            end
+        end
+        for qid, q in pairs(self.Quests) do
+            local maps = {}
+            local kill, items, objs = q[F.obj_kill], q[F.obj_item], q[F.obj_obj]
+            for i = 1, #(kill or {}), 2 do mapsOf("n", kill[i], maps) end
+            for i = 1, #(objs or {}), 2 do mapsOf("o", objs[i], maps) end
+            for i = 1, #(items or {}), 2 do
+                local item = self.Items[items[i]]
+                for n, id in ipairs(item and item[2] or {}) do if n <= 6 then mapsOf("n", id, maps) end end
+                for n, id in ipairs(item and item[3] or {}) do if n <= 6 then mapsOf("o", id, maps) end end
+            end
+            local n = 0
+            for _ in pairs(maps) do n = n + 1 end
+            if n <= 2 then
+                for m in pairs(maps) do
+                    objectivesOnMap[m] = objectivesOnMap[m] or {}
+                    table.insert(objectivesOnMap[m], qid)
+                end
+            end
+        end
+    end
+    return objectivesOnMap[map] or {}
+end
+
+-- Both the giver and the hand-in have a known place, and neither is an enemy-faction NPC.
+local function canVisit(qid)
+    local side = UnitFactionGroup("player") == "Horde" and "H" or "A"
+    local _, _, startMap = QCG:StarterOf(qid)
+    if not (startMap and QCG:EnderOf(qid)) then return false end
+    for _, field in ipairs({ F.st_npc, F.en_npc }) do
+        for _, id in ipairs(QCG.Quests[qid][field] or {}) do
+            local react = QCG.Npcs[id] and QCG.Npcs[id][4]
+            if react and react ~= "" and not react:find(side, 1, true) then return false end
+        end
+    end
+    return true
+end
+
 function QCG:BuildGuide(key)
     local group = self:GetGroups()[key]
     if not group then return {}, {} end
@@ -80,6 +131,19 @@ function QCG:BuildGuide(key)
     local targets = {}
     for _, qid in ipairs(group.quests) do
         if self:CategoryShown(qid) then targets[#targets + 1] = qid end
+    end
+    -- Quests from other zones whose objectives are done here, that you have or can take now:
+    -- picked up on the way in (the trip leads back here), handed in at the end of the route.
+    local map = key:sub(1, 1) == "m" and tonumber(key:sub(2)) or nil
+    if map then
+        for _, qid in ipairs(self:QuestsWithObjectivesOn(map)) do
+            local st = self:Status(qid)
+            if not inGroup[qid] and self:CategoryShown(qid)
+                and (st == "active" or st == "available" and canVisit(qid)) then
+                targets[#targets + 1] = qid
+                why[qid] = "Objectives in this zone"
+            end
+        end
     end
     table.sort(targets, function(a, b)
         local la, lb = self:Get(a, "level") or 0, self:Get(b, "level") or 0
@@ -337,7 +401,9 @@ function QCG:ObjectiveDone(qid, target)
     if self:IsLogComplete(qid) then return true end
     if not (target.name and self:IsInLog(qid)) then return false end
     local stem = target.name:sub(1, math.max(4, #target.name - 2)):lower()
-    for _, o in ipairs(self:LiveObjectives(qid)) do
+    local live = self:LiveObjectives(qid)
+    if #live == 0 then return true end -- the game lists nothing to do: just hand it in
+    for _, o in ipairs(live) do
         if o[1]:lower():find(stem, 1, true) then return o[2] and true or false end
     end
     return false
@@ -557,9 +623,11 @@ function QCG:OrderActions(plan, deps, why, inGroup)
         or MAX_QUESTS or LOG_LIMIT
     local active = self:LogCount()
     local i = 1
+    local moves = 0
     while i <= #route do
         local x = route[i]
-        if x.kind == "accept" and active >= logLimit then
+        if x.kind == "accept" and active >= logLimit and moves < #route * 2 then
+            moves = moves + 1
             -- The next hand-in of another quest frees a slot.
             local j = i + 1
             while route[j] and not (route[j].kind == "turnin" and route[j].qid ~= x.qid) do j = j + 1 end
@@ -881,7 +949,7 @@ local function gatherFirstStop(steps)
     end
     -- Quests in your log, done, handed in here.
     for qid in pairs(QCG.Quests) do
-        if not inPlan[qid] and QCG:IsLogComplete(qid) then
+        if not inPlan[qid] and QCG:IsInLog(qid) and QCG:IsLogComplete(qid) then
             local map, x, y, _, name = QCG:EnderOf(qid)
             local sp = spot(map, x, y, name)
             if within(sp, NEARBY) then
@@ -1075,31 +1143,38 @@ function QCG:CurrentStop()
         end
     end
     stop = key and groupSteps(gatherFirstStop(self:GuideSteps()))[1] or nil
-    if stop then stop.zone = key end
+    if stop then
+        stop.zone = key
+        -- Its own copies: redrawing the list works out places and "optional" again on the plan's steps.
+        for i, x in ipairs(stop.steps) do
+            local copy = {}
+            for k, v in pairs(x) do copy[k] = v end
+            stop.steps[i] = copy
+        end
+    end
     currentStop = stop
     return stop
 end
 
 -- Points the arrow at the current step: the first step of the current stop not yet done.
 function QCG:UpdateGuideTarget()
-    if not (self.db and self.db.arrow) then return end
+    if not (self.db and self.db.arrow and frame and frame:IsShown()) then return end
     local stop = self.db.guideZone and self:CurrentStop()
     local step
     for _, x in ipairs(stop and stop.steps or {}) do
         if not x.optional and not self:StepDone(x) and x.spot and x.spot.map then step = x; break end
     end
-    if not step then
-        for _, x in ipairs(stop and stop.steps or {}) do
-            if x.spot and x.spot.map then step = x; break end
-        end
-    end
     local cur = self:GetTarget()
     if not step then
+        -- Nothing to point at: the arrow stays up and says so while the guide is open.
         if cur and cur.source == "guide" then self:ClearTarget() end
+        if frame and frame:IsShown() then
+            local x = stop and stop.steps[1]
+            self:ShowIdleArrow(x and nextAction(x) or "Guide", x and stepText(x) or "Nothing left to do here")
+        end
         return
     end
     local key = tostring(stop) .. ":" .. step.kind .. step.qid .. (step.target and step.target.label or "")
-    if self.hiddenStep == key then return end
     if cur and cur.source == "guide" and cur.step == key then return end
     local title = nextAction(step)
     local sub = stepText(step)
@@ -1159,7 +1234,7 @@ function QCG:StopProgress(stop)
                 (x.extra and "  |cff66bbff(other zone)|r" or ""))
         elseif x.kind == "turnin" then
             local ready = self:IsLogComplete(x.qid)
-            add(false, "Turn in " .. name .. " |cffaaaaaato " .. label .. "|r" ..
+            add(self:StepDone(x), "Turn in " .. name .. " |cffaaaaaato " .. label .. "|r" ..
                 (ready and "  |cff40c040ready|r" or (self:IsInLog(x.qid) and "  |cffff9933objectives not done|r" or "")))
         else
             local objs = objectives(x.qid)
@@ -1425,6 +1500,13 @@ local function createFrame()
     frame:SetScript("OnShow", function()
         if not QCG.db.guideZone then QCG.db.guideZone = QCG:CurrentZoneKey() end
         QCG:RefreshGuide()
+        QCG:UpdateGuideTarget()
+    end)
+    -- The guide's arrow goes with the window. A waypoint you set yourself stays.
+    frame:SetScript("OnHide", function()
+        if frame:IsShown() then return end -- the whole interface was hidden, not the guide
+        local t = QCG:GetTarget()
+        if not t then QCG:HideArrow() elseif t.source == "guide" then QCG:ClearTarget() end
     end)
     frame:Hide()
 end

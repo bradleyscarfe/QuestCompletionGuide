@@ -73,11 +73,15 @@ local function createArrow()
         local point, _, _, x, y = self:GetPoint()
         QCG.db.arrowPos = { point, x, y }
     end)
-    arrow:SetScript("OnClick", function() QCG:ClearTarget(true) end)
+    arrow:SetScript("OnClick", function()
+        -- Drops a waypoint you set yourself; the guide's own step comes straight back.
+        QCG:ClearTarget()
+        QCG:UpdateGuideTarget()
+    end)
     arrow:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         GameTooltip:AddLine("Quest Completion Guide arrow")
-        GameTooltip:AddLine("Drag to move. Right-click to hide until the next step.", 1, 1, 1, true)
+        GameTooltip:AddLine("Drag to move. Right-click to drop a waypoint you set and go back to the guide.", 1, 1, 1, true)
         GameTooltip:AddLine("/qcg arrow turns it on or off.", 0.6, 0.6, 0.6)
         GameTooltip:Show()
     end)
@@ -143,7 +147,6 @@ end
 function QCG:SetTarget(map, x, y, title, sub, source)
     if not (map and x and y) then return false end
     target = { map = map, x = x, y = y, title = title or "", sub = sub or "", source = source }
-    self.hiddenStep = nil
     if not arrow then createArrow() end
     arrow.title:SetText(target.title)
     arrow.sub:SetText(target.sub)
@@ -153,14 +156,27 @@ function QCG:SetTarget(map, x, y, title, sub, source)
     return true
 end
 
-function QCG:ClearTarget(byPlayer)
-    if byPlayer and target then self.hiddenStep = target.step end
+function QCG:ClearTarget()
     target = nil
     if arrow then arrow:Hide() end
     self:RefreshTargetPin()
 end
 
 function QCG:GetTarget() return target end
+
+-- The arrow with nowhere to point: grey, with the step's text.
+function QCG:ShowIdleArrow(title, sub)
+    if target or not self.db.arrow then return end
+    if not arrow then createArrow() end
+    arrow.title:SetText(title)
+    arrow.sub:SetText(sub)
+    arrow.dist:SetText("No map location")
+    arrow.icon:SetRotation(0)
+    arrow.icon:SetVertexColor(0.5, 0.5, 0.5)
+    arrow:Show()
+end
+
+function QCG:HideArrow() if arrow then arrow:Hide() end end
 
 -- The list and the map pins used to set the game's own waypoint; they now set ours.
 function QCG:SetWaypoint(map, x, y, title, sub)
@@ -172,6 +188,7 @@ function QCG:ToggleArrow()
     if arrow then
         if self.db.arrow and target then arrow:Show() else arrow:Hide() end
     end
+    if self.db.arrow then self:UpdateGuideTarget() end
     print("|cffffd100QuestCompletionGuide|r arrow " .. (self.db.arrow and "on" or "off"))
 end
 
@@ -198,7 +215,7 @@ function TargetPin:OnMouseEnter()
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine(self.target.title, 1, 1, 1)
     if self.target.sub ~= "" then GameTooltip:AddLine(self.target.sub, 1, 0.82, 0) end
-    GameTooltip:AddLine("Right-click the arrow to hide it", 0.6, 0.6, 0.6)
+    GameTooltip:AddLine("Right-click the arrow to clear it", 0.6, 0.6, 0.6)
     GameTooltip:Show()
 end
 

@@ -290,3 +290,42 @@ for n, x in ipairs(QCG:GuideSteps()) do
         io.write(("  linken %d. %s %s %s\n"):format(n, x.kind, QCG:Name(x.qid), x.spot and x.spot.map or "?"))
     end
 end
+
+-- Bungle in the Jungle (listed under Tanaris, done in Un'Goro) once its prerequisite is done.
+DONE[#DONE + 1] = 4493; DONE[#DONE + 1] = 4494
+fire("QUEST_TURNED_IN", 4493); fire("QUEST_TURNED_IN", 4494)
+runTimers()
+QCG:GuidePlan("m1449", true)
+local bungle = {}
+for _, x in ipairs(QCG:GuideSteps()) do if x.qid == 4496 then bungle[#bungle + 1] = x.kind .. "@" .. (x.spot and x.spot.map or "?") end end
+io.write("bungle: ", QCG:Status(4496), " ", table.concat(bungle, ", "), "\n")
+assert(#bungle >= 3, "Bungle in the Jungle is not in the Un'Goro guide")
+
+-- Play the whole guide: do each step the current stop shows, through game events only, with every
+-- quest under a collapsed header (so the log's own lines are empty). The stop must move on and the
+-- arrow must always have a target.
+local ON, READY, FLAGGED = { [3914] = true }, {}, {}
+LOG = {}
+C_QuestLog.IsOnQuest = function(q) return ON[q] or false end
+C_QuestLog.IsComplete = function(q) return READY[q] or false end
+C_QuestLog.IsQuestFlaggedCompleted = function(q) return FLAGGED[q] or false end
+if not QuestCompletionGuideGuide:IsShown() then QCG:ToggleGuide() end
+fire("QUEST_LOG_UPDATE"); runTimers()
+QCG:GuidePlan("m1449", true); QCG:RefreshGuide(); QCG:UpdateGuideTarget()
+local played, noArrow, stuck = 0, 0, nil
+while played < 600 do
+    local stop = QCG:CurrentStop()
+    if not stop then break end
+    local x
+    for _, y in ipairs(stop.steps) do if not y.optional and not QCG:StepDone(y) then x = y; break end end
+    if not x then stuck = "stop with nothing to do"; break end
+    if not QCG:GetTarget() and x.spot and x.spot.map then noArrow = noArrow + 1 end
+    if x.kind == "accept" then ON[x.qid] = true; fire("QUEST_ACCEPTED", x.qid)
+    elseif x.kind == "do" then READY[x.qid] = true; fire("QUEST_LOG_UPDATE")
+    else ON[x.qid] = nil; FLAGGED[x.qid] = true; fire("QUEST_TURNED_IN", x.qid); fire("QUEST_LOG_UPDATE") end
+    runTimers()
+    played = played + 1
+    if not QCG:StepDone(x) then stuck = x.kind .. " " .. QCG:Name(x.qid) .. " " .. QCG:Status(x.qid); break end
+end
+io.write(("played %d steps, %d without an arrow, left %d, stuck: %s\n"):format(played, noArrow, #QCG:GuideSteps(), tostring(stuck)))
+assert(not stuck and noArrow == 0 and #QCG:GuideSteps() == 0, "the guide did not play through")

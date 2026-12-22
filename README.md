@@ -30,7 +30,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   current stop: each step ticked off as you do it, objective counts from your
   quest log, and quest items to destroy after handing in.
 - An arrow (our own) points to the guide's next step, with its distance, and the
-  world map marks the spot. Drag the arrow to move it; right-click hides it until
+  world map marks the spot. Drag the arrow to move it; right-click drops your own waypoint and returns to
   the next step. `/qcg arrow` turns it on or off. Clicking a quest or a map pin
   points the arrow there instead.
 - The world map shows a pin on every quest giver with a quest you can take now.

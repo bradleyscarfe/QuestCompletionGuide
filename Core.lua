@@ -158,7 +158,19 @@ local function readCompleted()
 end
 
 local function readLog()
+    local before = {}
+    for qid in pairs(inLog) do before[qid] = true end
     wipe(inLog); wipe(logNames); wipe(logComplete)
+    -- The log's lines leave out quests under a collapsed zone header, so ask about each quest too.
+    local isOn = C_QuestLog and C_QuestLog.IsOnQuest
+    if isOn then
+        for qid, q in pairs(Quests) do
+            if isOn(qid) then
+                inLog[qid] = true
+                if q[F.name] then logNames[q[F.name]] = true end
+            end
+        end
+    end
     for i = 1, GetNumQuestLogEntries() do
         local title, _, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
         if not isHeader and title then
@@ -167,6 +179,13 @@ local function readLog()
                 inLog[questID] = true
                 if isComplete == 1 or isComplete == true then logComplete[questID] = true end
             end
+        end
+    end
+    -- One that left the log was handed in or abandoned: the game knows which.
+    local flagged = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
+    if flagged then
+        for qid in pairs(before) do
+            if not inLog[qid] and flagged(qid) then completed[qid] = true end
         end
     end
 end
