@@ -430,12 +430,13 @@ local function allSpawns(kind, id)
     if spawnCache[key] then return spawnCache[key] end
     local out = {}
     local rec = (kind == "npc" and QCG.Npcs or QCG.Objects)[id]
-    local spawns = rec and rec[kind == "npc" and 3 or 2]
+    local spawns, many = rec and rec[kind == "npc" and 3 or 2], rec and rec[kind == "npc" and 6 or 3]
     for area, points in pairs(spawns or {}) do
         local map = QCG.AreaToMap[area]
         if map then
             for i = 1, #points - 1, 2 do
                 local sp = spot(map, points[i], points[i + 1])
+                sp.many = many and many[area] and many[area][(i + 1) / 2] or 1 -- how many of them are around it
                 if sp.cont then out[#out + 1] = sp end
             end
         end
@@ -2100,8 +2101,43 @@ end
 
 -- What there is to do for some steps on a map, as the maps show it (Map.lua): a section for each person, and
 -- for each group of mobs or things, { id, icon, steps, spots, at }. `spots` are the places to search when they
--- are spread out, `at` the one place when they aren't.
+-- spread out, `at` the one place when they aren't. `pin` is where the game itself puts the quest.
 local ONE_PLACE = 30 -- yards: this near each other, spawns are one place
+local FAR_OFF = 400 -- yards: the game's place this far from all of ours says that ours are wrong
+
+-- Where the game's own map has each quest of the log: { [quest] = place }. Asked at most once a second.
+local gamePins = {}
+local function pinsOn(map)
+    local kept = gamePins[map]
+    if kept and GetTime() - kept.at < 1 then return kept.pins end
+    local pins = {}
+    local ok, list = pcall(function() return C_QuestLog.GetQuestsOnMap(map) end)
+    for _, p in ipairs(ok and list or {}) do
+        if p.questID and p.x and p.y and p.x > 0 and p.x < 1 and p.y > 0 and p.y < 1 then
+            pins[p.questID] = spot(map, p.x * 100, p.y * 100)
+        end
+    end
+    gamePins[map] = { at = GetTime(), pins = pins }
+    return pins
+end
+
+-- The game has one place per quest, for one of its objectives: the one that is done nearest to it.
+-- Nil when that isn't this step's. Second value: how far that is.
+local function pinFor(x, map)
+    local pin = not x.errand and x.target and pinsOn(map)[x.qid]
+    if not (pin and pin.cont) then return end
+    local best, bestD
+    for _, target in ipairs(objectiveTargets(x.qid)) do
+        if not QCG:ObjectiveDone(x.qid, target) then
+            for _, sp in ipairs(target.spots) do
+                local d = sp.map == map and distance(pin, sp)
+                if d and (not bestD or d < bestD) then best, bestD = target, d end
+            end
+        end
+    end
+    if best and best.label == x.target.label then return pin, bestD end
+end
+
 local function sectionsOf(steps, map)
     local out, byId = {}, {}
     local function add(id, icon, x, spots, at)
@@ -2132,7 +2168,12 @@ local function sectionsOf(steps, map)
             for i, e in ipairs(target.ents or {}) do ents[i] = e[1] .. e[2] end
             table.sort(ents)
             if #here > 0 then
-                add(ents[1] and table.concat(ents, " ") or stepKey(x), howFor(x, target).icon, x, not one and here or nil, one and here[1] or nil)
+                local pin, off = pinFor(x, map)
+                if pin and off > FAR_OFF then here[#here + 1], one = pin, false end
+                local id = ents[1] and table.concat(ents, " ") or stepKey(x)
+                add(id, x.errand or howFor(x, target).icon, x, not one and here or nil, one and here[1] or nil)
+                if not one then byId[id].pin = byId[id].pin or pin end
+                if x.errand == "rare" then byId[id].paths = QCG:RarePaths(target.ents[1][2], map) end
             end
         end
     end
@@ -2161,37 +2202,20 @@ function QCG:StepPlaces()
     local sections, key = sectionsOf(steps, map), "m" .. map
     for _, s in ipairs(sections) do
         for _, x in ipairs(s.steps) do key = key .. " " .. stepKey(x) end
+        if s.pin then key = key .. "@" .. s.pin.x .. "," .. s.pin.y end
     end
-    if #sections > 0 then return key, map, sections end
-end
-
--- What is next for each quest in the log on a map, but for the sections in `now`: its objectives that are left,
--- or who takes it.
-function QCG:LogPlaces(map, now)
-    local shown, steps, there = {}, {}, {}
-    for _, s in ipairs(now or {}) do
-        there[s.id] = true
-        for _, x in ipairs(s.steps) do shown[stepKey(x)] = true end
+    if #sections == 0 then return end
+    -- A rare or a place to look at on the way has its icon too, but no area, and the compass doesn't go by it.
+    local extra = {}
+    for _, x in ipairs(stop.steps) do
+        if x.errand and not self:StepDone(x) and not isMain(stop, x) then extra[#extra + 1] = x end
     end
-    for _, qid in ipairs(self:LogQuests()) do
-        if self.Quests[qid] then
-            local left = false
-            for _, target in ipairs(not self:IsLogComplete(qid) and objectiveTargets(qid) or {}) do
-                local x = { kind = "do", qid = qid, target = target }
-                if not self:StepDone(x) then
-                    left = true
-                    if not shown[stepKey(x)] then steps[#steps + 1] = x end
-                end
-            end
-            local x = { kind = "turnin", qid = qid, spot = turnInSpot(qid) }
-            if not left and not shown[stepKey(x)] then steps[#steps + 1] = x end
-        end
+    for _, s in ipairs(sectionsOf(extra, map)) do
+        s.extra = true
+        sections[#sections + 1] = s
+        key = key .. " +" .. s.id
     end
-    local out = {}
-    for _, s in ipairs(sectionsOf(steps, map)) do
-        if not there[s.id] then out[#out + 1] = s end
-    end
-    return out
+    return key, map, sections
 end
 
 -- What a section is, in a tooltip: the person and what to do there, or each quest and its line in the guide.

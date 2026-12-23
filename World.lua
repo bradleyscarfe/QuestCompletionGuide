@@ -142,64 +142,10 @@ function QCG:RareAbout()
     return false
 end
 
----------------------------------------------------------------------- on the world map
--- What is still to do on a map, for Map.lua, whatever your level and the step you're on: places to discover, and
--- rares. { { id = the errand's, kind = "place" or "rare", x, y, spots = where else a rare can be, paths } }
-local APART, ON_PATH = 3, 2 -- percent of the map: less is the same spot, or on the way it walks
-local function between(x, y, x1, y1, x2, y2) -- from a point to a piece of a path
-    local dx, dy = x2 - x1, y2 - y1
-    local along = dx * dx + dy * dy
-    local t = along > 0 and math.max(0, math.min(1, ((x - x1) * dx + (y - y1) * dy) / along)) or 0
-    return math.sqrt((x1 + dx * t - x) ^ 2 + (y1 + dy * t - y) ^ 2)
-end
-local function rareOnMap(npc, map)
-    local r = QCG.Rares[npc]
-    local paths = r[R.paths] and r[R.paths][map]
-    local points = r[R.places] and r[R.places][map] or SEEN[npc] and SEEN[npc][S.places] and SEEN[npc][S.places][map]
-    if not points then return end
-    local mark = { id = "rare" .. npc, kind = "rare", paths = paths, spots = {} }
-    local first = 1 -- where it spawns; without a path the spot in the middle of the others stands for them all
-    if not paths then
-        local best = math.huge
-        for i = 1, #points - 1, 2 do
-            local sum = 0
-            for j = 1, #points - 1, 2 do sum = sum + math.abs(points[i] - points[j]) + math.abs(points[i + 1] - points[j + 1]) end
-            if sum < best then first, best = i, sum end
-        end
-    end
-    mark.x, mark.y = points[first], points[first + 1]
-    local kept = { { mark.x, mark.y } }
-    for i = 1, #points - 1, 2 do
-        local x, y, new = points[i], points[i + 1], true
-        for _, k in ipairs(kept) do new = new and between(x, y, k[1], k[2], k[1], k[2]) >= APART end
-        for _, path in ipairs(paths or {}) do
-            for j = 1, #path - 3, 2 do new = new and between(x, y, path[j], path[j + 1], path[j + 2], path[j + 3]) >= ON_PATH end
-        end
-        if new then
-            kept[#kept + 1] = { x, y }
-            mark.spots[#mark.spots + 1] = { x = x, y = y }
-        end
-    end
-    return mark
-end
-
-local rareMarks = {} -- [map] = its rares, worked out once
-local raresOn -- below
-function QCG:WorldMarks(map)
-    local out = {}
-    for i, p in ipairs(self.db.mapPlaces and self.Explore[map] or {}) do
-        local id = "place" .. map .. ":" .. i
-        if not self:ErrandDone(id) then out[#out + 1] = { id = id, kind = "place", x = p[P.x], y = p[P.y] } end
-    end
-    if not self.db.mapRares then return out end
-    if not rareMarks[map] then
-        rareMarks[map] = {}
-        for _, npc in ipairs(raresOn(map)) do table.insert(rareMarks[map], rareOnMap(npc, map)) end
-    end
-    for _, mark in ipairs(rareMarks[map]) do
-        if not mine().killed[tonumber(mark.id:match("%d+"))] then out[#out + 1] = mark end
-    end
-    return out
+-- The ways a rare walks on a map: a list of { x, y, x, y, ... }, or nil.
+function QCG:RarePaths(npc, map)
+    local r = self.Rares[npc]
+    return r and r[R.paths] and r[R.paths][map]
 end
 
 ---------------------------------------------------------------------- errands as steps
@@ -210,7 +156,7 @@ local function isPrey(r)
 end
 
 local onMap -- [map] = the rares there, built once
-function raresOn(map)
+local function raresOn(map)
     if not onMap then
         onMap = {}
         for id, r in pairs(QCG.Rares) do

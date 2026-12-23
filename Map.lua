@@ -1,7 +1,7 @@
---[[ What we draw on the maps: where the guide's step is done, on the world map and the minimap
-(the area to search with an icon in it, or an icon where one person, mob or object is), an icon for every other
-quest in the log on the world map, places to discover and rares there, and quest giver pins on the world map. There is one pin per giver spawn; its tooltip lists
-every quest that giver has for this character. ]]--
+--[[ What we draw on the maps: where the guide's step is done, on the world map and the minimap (the area to
+search with an icon in it, or an icon where one person, mob or object is), and quest giver pins on the world
+map. There is one pin per giver spawn; its tooltip lists every quest that giver has for this character. Every
+icon is a flat circle in our own colors (QCG.DrawBadge). ]]--
 local _, QCG = ...
 local F = QCG.QuestFields
 local Widget = QCG.UI and QCG.UI.Widget
@@ -72,7 +72,7 @@ local PinMixin = QuestCompletionGuidePinMixin
 
 -- The template's OnLoad isn't wired up, so the pin is set up each time the map hands it out,
 -- as QuestCompletist does on this client.
-local FULL = { 0, 1, 0, 1 }
+local GIVER = 20
 
 -- Setting pass-through buttons is protected in combat; keep the pin's old ones then.
 function PinMixin:CheckMouseButtonPassthrough(...)
@@ -84,18 +84,8 @@ function PinMixin:OnAcquired(giver, quests, best)
     self.giver, self.quests = giver, quests
     self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
     self:SetScalingLimits(1, 1.0, 1.2)
-    self:SetSize(20, 20)
     self:SetPosition(giver.x / 100, giver.y / 100)
-    local repeatable = true
-    for _, qid in ipairs(quests) do
-        if not QCG:HasFlag(qid, QCG.FLAG.REPEATABLE) then repeatable = false; break end
-    end
-    local tex = self.Texture
-    tex:SetTexCoord(unpack(FULL))
-    tex:SetAtlas(repeatable and "QuestDaily" or "QuestNormal", false, nil, true)
-    tex:SetDesaturated(best ~= "available")
-    local shade = best == "available" and 1 or 0.6
-    tex:SetVertexColor(shade, shade, shade)
+    QCG.DrawBadge(self, "accept", GIVER, false, best ~= "available")
 end
 
 function PinMixin:OnMouseEnter()
@@ -254,16 +244,17 @@ local function placeIcons(sections, map, width, taken)
                     end
                 end
                 if #all == 0 then all = off end
-                local part = {}
+                local part, most = {}, 0 -- the part with the most of them, however few places that is
                 while #all > 0 do
-                    local near, n = { table.remove(all) }, 1
+                    local near, n, many = { table.remove(all) }, 1, 0
                     while near[n] do
+                        many = many + (near[n].many or 1)
                         for k = #all, 1, -1 do
                             if apartSq(all[k], near[n]) <= link * link then near[#near + 1] = table.remove(all, k) end
                         end
                         n = n + 1
                     end
-                    if #near > #part then part = near end
+                    if many > most then part, most = near, many end
                 end
                 -- A place at the edge has the others around it to one side, so their middle is off it. The middle of
                 -- some is only in the area when it is near a place.
@@ -286,6 +277,11 @@ local function placeIcons(sections, map, width, taken)
                 end
                 table.sort(group, function(a, b) return cost[a] < cost[b] end)
                 middles[key] = group
+            end
+            if s.pin then -- where the game has the quest; next to that when another icon is there already
+                group = { s.pin }
+                for _, sp in ipairs(s.spots) do if sp ~= s.pin then group[#group + 1] = sp end end
+                table.sort(group, function(a, b) return apartSq(a, s.pin) < apartSq(b, s.pin) end)
             end
             s.at = nil
             for _, sp in ipairs(group) do
@@ -319,7 +315,7 @@ function readStep()
         local cont, bottom, right = QCG:WorldPos(map, 100, 100)
         if bottom then
             step = { key = key, map = map, cont = cont, top = top, left = left, height = top - bottom, width = left - right, sections = sections }
-            for _, s in ipairs(sections) do s.lines = s.spots and linesOf(s, map, step.width) end
+            for _, s in ipairs(sections) do s.lines = s.spots and not s.extra and linesOf(s, map, step.width) end
             placeIcons(sections, map, step.width, {})
         end
     end
@@ -350,7 +346,7 @@ function QCG:InShape(was)
     if was and best < LEAVE * LEAVE then near = true end
     for _, s in ipairs(step.sections) do
         local m = s.at
-        local away = not s.lines and m.cont == cont and (m.north - north) ^ 2 + (m.west - west) ^ 2 or math.huge
+        local away = not s.lines and not s.extra and m.cont == cont and (m.north - north) ^ 2 + (m.west - west) ^ 2 or math.huge
         if away < best then best, bestN, bestW = away, m.north, m.west end
         if away <= AT_MARK * AT_MARK then near = true end
     end
@@ -368,8 +364,9 @@ local function drawIcon(frame, icon, size, color)
     Widget.SetColor(frame.icon, color)
 end
 
--- A flat disc with the guide's icon in it: brass with a navy rim for the step you're on, navy for the others.
-local function drawBadge(frame, icon, size, now)
+-- A flat disc with the guide's icon in it: tan with a navy rim for the step you're on, navy for the others.
+-- `off`: greyed.
+local function drawBadge(frame, icon, size, now, off)
     local COLORS = Widget.COLORS
     if not frame.disc then
         frame.rim = frame:CreateTexture(nil, "BORDER")
@@ -382,8 +379,9 @@ local function drawBadge(frame, icon, size, now)
     frame:SetSize(size, size)
     Widget.SetColor(frame.rim, COLORS.fill)
     Widget.SetColor(frame.disc, now and COLORS.accent or COLORS.fill)
-    drawIcon(frame, icon, size * 0.62, now and COLORS.fill or COLORS.accent)
+    drawIcon(frame, icon, size * 0.62, now and COLORS.fill or off and COLORS.textMuted or COLORS.accent)
 end
+QCG.DrawBadge = drawBadge
 
 -- A layer draws shapes with rows, and paths with lines.
 local function newLayer(frame) return { frame = frame, rows = {}, lines = {}, usedRows = 0, usedLines = 0 } end
@@ -459,16 +457,14 @@ local function drawShape(layer, lines, point, rowHeight, place, span)
     end
 end
 
--- On the world map the areas are one pin as large as the map, under the other pins. What you point at has a
--- second one, so its area shows, or stands out from the others.
+-- On the world map the areas are one pin as large as the map, under the other pins, with the way a rare patrols.
 QuestCompletionGuideAreaPinMixin = CreateFromMixins(MapCanvasPinMixin)
 local AreaPin = QuestCompletionGuideAreaPinMixin
-local AREA_TEMPLATE, HOVER_TEMPLATE = "QuestCompletionGuideAreaPinTemplate", "QuestCompletionGuideHoverPinTemplate"
+local AREA_TEMPLATE = "QuestCompletionGuideAreaPinTemplate"
 
 function AreaPin:CheckMouseButtonPassthrough() end -- it takes no mouse
 
--- `shown`: a map as `step` has it. `sections`: those to draw.
-function AreaPin:OnAcquired(shown, sections)
+function AreaPin:OnAcquired(shown) -- `shown`: the step, as `step` has it
     if not pcall(self.UseFrameLevelType, self, "PIN_FRAME_LEVEL_QUEST_BLOB") then
         self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
     end
@@ -483,14 +479,20 @@ function AreaPin:OnAcquired(shown, sections)
         return (shown.left - west) / shown.width * width, (north - shown.top) / shown.height * height
     end
     local function span(y) if y < 0 and y > -height then return 0, width end end
-    for _, s in ipairs(sections) do
+    local r, g, b = unpack(Widget.COLORS.fill)
+    for _, s in ipairs(shown.sections) do
         if s.lines then drawShape(self.layer, s.lines, "TOPLEFT", height / 330, place, span) end
+        for _, path in ipairs(s.paths or {}) do
+            for i = 1, #path - 3, 2 do
+                addLine(self.layer, { r, g, b, 1 }, "TOPLEFT", path[i] / 100 * width, -path[i + 1] / 100 * height,
+                    path[i + 2] / 100 * width, -path[i + 3] / 100 * height, height / 300)
+            end
+        end
     end
     endLayer(self.layer)
 end
 
--- Each section has an icon, over the quest givers: { id, icon, steps, at, spots } from QCG:StepPlaces or
--- QCG:LogPlaces.
+-- Each section has an icon, over the quest givers: { id, icon, steps, at, spots, extra } from QCG:StepPlaces.
 QuestCompletionGuideStepPinMixin = CreateFromMixins(MapCanvasPinMixin)
 local StepPin = QuestCompletionGuideStepPinMixin
 local STEP_TEMPLATE = "QuestCompletionGuideStepPinTemplate"
@@ -501,178 +503,52 @@ function StepPin:CheckMouseButtonPassthrough(...)
     MapCanvasPinMixin.CheckMouseButtonPassthrough(self, ...)
 end
 
--- `on`: the map it is on, as `step` has it. `now`: a section of the step you're on.
-function StepPin:OnAcquired(section, on, now)
-    self.section, self.on = section, on
-    self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI", now and 2 or 1)
+-- It lies over the game's own icon for the quest, which is in the same place.
+function StepPin:OnAcquired(section, map)
+    self.section, self.map = section, map
+    if not pcall(self.UseFrameLevelType, self, "PIN_FRAME_LEVEL_VEHICLE_BELOW_GROUP_MEMBER") then
+        self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI", 1)
+    end
     self:SetScalingLimits(1, 1.0, 1.2)
     self:SetPosition(section.at.x / 100, section.at.y / 100)
-    drawBadge(self, section.icon, BADGE, now)
+    drawBadge(self, section.icon, BADGE, not section.extra)
 end
 
 function StepPin:OnMouseEnter()
-    local s, map = self.section, self:GetMap()
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    self.title = QCG:SectionTooltip(GameTooltip, s)
+    self.title = QCG:SectionTooltip(GameTooltip, self.section)
+    if self.section.paths then GameTooltip:AddLine("Patrols along the line", 0.7, 0.7, 0.7) end
     GameTooltip:AddLine("Click: waypoint here", 0.5, 0.5, 0.5)
     GameTooltip:Show()
-    if s.spots then
-        s.lines = s.lines or linesOf(s, self.on.map, self.on.width)
-        map:AcquirePin(HOVER_TEMPLATE, self.on, { s })
-    end
 end
 
-function StepPin:OnMouseLeave()
-    GameTooltip:Hide()
-    if self:GetMap() then self:GetMap():RemoveAllPinsByTemplate(HOVER_TEMPLATE) end
-end
+function StepPin:OnMouseLeave() GameTooltip:Hide() end
 
 function StepPin:OnMouseClickAction(button)
     if button ~= "LeftButton" then return end
-    QCG:SetWaypoint(self.on.map, self.section.at.x, self.section.at.y, self.title)
+    QCG:SetWaypoint(self.map, self.section.at.x, self.section.at.y, self.title)
 end
 
 local AreaProvider = CreateFromMixins(MapCanvasDataProviderMixin)
 function AreaProvider:RemoveAllData()
     if not self:GetMap() then return end
-    for _, template in ipairs({ HOVER_TEMPLATE, AREA_TEMPLATE, STEP_TEMPLATE }) do self:GetMap():RemoveAllPinsByTemplate(template) end
+    self:GetMap():RemoveAllPinsByTemplate(AREA_TEMPLATE)
+    self:GetMap():RemoveAllPinsByTemplate(STEP_TEMPLATE)
 end
 function AreaProvider:RefreshAllData()
     if not self:GetMap() then return end
     self:RemoveAllData()
     readArea()
-    if not (QCG.db and QCG.db.areas and QCG.LogPlaces and Widget) then return end
-    local map = self:GetMap():GetMapID()
-    local on, taken = area and area.map == map and area or nil, {}
-    if on then self:GetMap():AcquirePin(AREA_TEMPLATE, on, on.sections) end
-    for i, s in ipairs(on and on.sections or {}) do taken[i] = s.at end
-    if not on then
-        local _, top, left = QCG:WorldPos(map, 0, 0)
-        local _, bottom, right = QCG:WorldPos(map, 100, 100)
-        if not (top and bottom) then return end -- a map of a continent, or of a city's floor
-        on = { map = map, top = top, left = left, height = top - bottom, width = left - right }
-    end
-    local later = QCG:LogPlaces(map, on.sections)
-    placeIcons(later, map, on.width, taken)
-    for i, sections in ipairs({ later, on.sections or {} }) do
-        for _, s in ipairs(sections) do
-            if s.at.x >= 0 and s.at.x <= 100 and s.at.y >= 0 and s.at.y <= 100 then
-                for _, x in ipairs(s.steps) do x.spot = x.spot or s.at end
-                self:GetMap():AcquirePin(STEP_TEMPLATE, s, on, i == 2)
-            end
+    if not (area and Widget and area.map == self:GetMap():GetMapID()) then return end
+    self:GetMap():AcquirePin(AREA_TEMPLATE, area)
+    for _, s in ipairs(area.sections) do
+        if s.at.x >= 0 and s.at.x <= 100 and s.at.y >= 0 and s.at.y <= 100 then
+            self:GetMap():AcquirePin(STEP_TEMPLATE, s, area.map)
         end
     end
 end
 if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataProvider(AreaProvider) end
 QCG.AreaProviderForTest = AreaProvider -- for tools/test
-
----------------------------------------------------------------------- places to discover, and rares
--- On the world map whatever the step is, until they are done (QCG:WorldMarks in World.lua). A rare has one icon,
--- and a line along the way it patrols. Where else it can be shows, smaller, while you point at the icon.
--- A place is dark like the ink of the map, so it isn't taken for a part of the step.
-local COLOR = { place = { 0.1, 0.11, 0.18, 1 }, rare = { 0.8, 0.12, 0.1, 1 } }
-local WORLD_ICON, WORLD_SPOT = 17, 11
-
-QuestCompletionGuidePathPinMixin = CreateFromMixins(MapCanvasPinMixin)
-local PathPin = QuestCompletionGuidePathPinMixin
-local PATH_TEMPLATE = "QuestCompletionGuidePathPinTemplate"
-
-function PathPin:CheckMouseButtonPassthrough() end -- it takes no mouse
-
-function PathPin:OnAcquired(marks)
-    if not pcall(self.UseFrameLevelType, self, "PIN_FRAME_LEVEL_QUEST_BLOB", 2) then
-        self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
-    end
-    if self.SetIgnoreGlobalPinScale then self:SetIgnoreGlobalPinScale(true) end -- it is as large as the map
-    local width, height = self:GetMap():GetCanvas():GetSize()
-    self:SetSize(width, height)
-    self:SetPosition(0.5, 0.5)
-    self.layer = self.layer or newLayer(self)
-    startLayer(self.layer)
-    local thick = height / 300
-    for _, mark in ipairs(marks) do
-        for _, path in ipairs(mark.paths or {}) do
-            for i = 1, #path - 3, 2 do
-                local x1, y1 = path[i] / 100 * width, -path[i + 1] / 100 * height
-                local x2, y2 = path[i + 2] / 100 * width, -path[i + 3] / 100 * height
-                addLine(self.layer, COLOR.rare, "TOPLEFT", x1, y1, x2, y2, thick)
-            end
-        end
-    end
-    endLayer(self.layer)
-end
-
-QuestCompletionGuideWorldPinMixin = CreateFromMixins(MapCanvasPinMixin)
-local WorldPin = QuestCompletionGuideWorldPinMixin
-local WORLD_TEMPLATE = "QuestCompletionGuideWorldPinTemplate"
-WorldPin.CheckMouseButtonPassthrough = StepPin.CheckMouseButtonPassthrough
-
-function WorldPin:OnAcquired(mark)
-    self.mark = mark
-    self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
-    self:SetScalingLimits(1, 1.0, 1.2)
-    self:SetPosition(mark.x / 100, mark.y / 100)
-    self:SetSize(WORLD_ICON, WORLD_ICON)
-    drawIcon(self, mark.kind, WORLD_ICON, COLOR[mark.kind])
-end
-
--- One of the other places the rare you point at can be.
-QuestCompletionGuideSpotPinMixin = CreateFromMixins(MapCanvasPinMixin)
-local SpotPin = QuestCompletionGuideSpotPinMixin
-local SPOT_TEMPLATE = "QuestCompletionGuideSpotPinTemplate"
-
-function SpotPin:CheckMouseButtonPassthrough() end -- it takes no mouse
-
-function SpotPin:OnAcquired(spot)
-    self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
-    self:SetScalingLimits(1, 1.0, 1.2)
-    self:SetPosition(spot.x / 100, spot.y / 100)
-    self:SetSize(WORLD_SPOT, WORLD_SPOT)
-    drawIcon(self, "rare", WORLD_SPOT, COLOR.rare)
-end
-
-function WorldPin:OnMouseEnter()
-    local tt = GameTooltip
-    tt:SetOwner(self, "ANCHOR_RIGHT")
-    QCG:ErrandTooltip(tt, self.mark.id)
-    if self.mark.paths then
-        tt:AddLine("Patrols along the line", 0.7, 0.7, 0.7)
-    elseif self.mark.spots and #self.mark.spots > 0 then
-        tt:AddLine("Can be in " .. #self.mark.spots + 1 .. " places", 0.7, 0.7, 0.7)
-    end
-    tt:AddLine("Click: waypoint here", 0.5, 0.5, 0.5)
-    tt:Show()
-    for _, spot in ipairs(self.mark.spots or {}) do self:GetMap():AcquirePin(SPOT_TEMPLATE, spot) end
-end
-
-function WorldPin:OnMouseLeave()
-    GameTooltip:Hide()
-    if self:GetMap() then self:GetMap():RemoveAllPinsByTemplate(SPOT_TEMPLATE) end
-end
-
-function WorldPin:OnMouseClickAction(button)
-    if button ~= "LeftButton" then return end
-    QCG:SetWaypoint(self:GetMap():GetMapID(), self.mark.x, self.mark.y, QCG:ErrandName(self.mark.id))
-end
-
-local WorldProvider = CreateFromMixins(MapCanvasDataProviderMixin)
-function WorldProvider:RemoveAllData()
-    if not self:GetMap() then return end
-    self:GetMap():RemoveAllPinsByTemplate(PATH_TEMPLATE)
-    self:GetMap():RemoveAllPinsByTemplate(WORLD_TEMPLATE)
-    self:GetMap():RemoveAllPinsByTemplate(SPOT_TEMPLATE)
-end
-function WorldProvider:RefreshAllData()
-    if not self:GetMap() then return end
-    self:RemoveAllData()
-    if not (QCG.db and QCG.WorldMarks and Widget) then return end
-    local marks, patrol = QCG:WorldMarks(self:GetMap():GetMapID()), false
-    for _, mark in ipairs(marks) do patrol = patrol or mark.paths ~= nil end
-    if patrol then self:GetMap():AcquirePin(PATH_TEMPLATE, marks) end
-    for _, mark in ipairs(marks) do self:GetMap():AcquirePin(WORLD_TEMPLATE, mark) end
-end
-if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataProvider(WorldProvider) end
-QCG.WorldProviderForTest = WorldProvider -- for tools/test
 
 -- On the minimap it moves with you, cut to the minimap's own shape.
 local ROW = 2
@@ -760,7 +636,7 @@ local function drawMinimap()
         if on then
             f:ClearAllPoints()
             f:SetPoint("CENTER", mini.frame, "CENTER", x, y)
-            drawBadge(f, s.icon, MINI, true)
+            drawBadge(f, s.icon, MINI, not s.extra)
         end
     end
 end
@@ -854,7 +730,6 @@ end
 QCG:OnRefresh(function()
     if WorldMapFrame and WorldMapFrame:IsShown() and Provider:GetMap() then
         Provider:RefreshAllData()
-        if WorldProvider:GetMap() then WorldProvider:RefreshAllData() end
         if AreaProvider:GetMap() then AreaProvider:RefreshAllData() end
     end
 end)

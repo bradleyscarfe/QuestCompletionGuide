@@ -35,10 +35,8 @@ local DEFAULTS = {
     listCantTake = false,  -- list shows quests you can't take now: level too low, no profession, holiday not on
     listMissed = true,     -- list shows quests that can no longer be done (skipped breadcrumbs, other branch)
     mapPins = true,
-    areas = true,          -- the world map and the minimap show the current step's area, and an icon for each quest in the log
+    areas = true,          -- the world map and the minimap show the current step: its icon, and the area to search
     arrow = true,          -- the compass to the guide's next step, and the radar where it is done
-    mapPlaces = true,      -- the world map shows the places still to discover
-    mapRares = true,       -- and the rares you haven't killed, with the way they patrol
     radarPlates = true,    -- enemy nameplates are always on, as far as they reach, as mobs are found by them
     radarRares = true,     -- a rare near you is listed at the top of the screen, whatever the step is
     guideOpen = true,      -- the guide window stays open until its close button is pressed
@@ -244,13 +242,6 @@ end
 function QCG:IsCompleted(qid) return completed[qid] == true end
 function QCG:IsInLog(qid) return inLog[qid] == true end
 function QCG:IsFailed(qid) return failed[qid] == true end
--- The quests in the log, but for those that failed: a list, lowest number first.
-function QCG:LogQuests()
-    local out = {}
-    for qid in pairs(inLog) do out[#out + 1] = qid end
-    table.sort(out)
-    return out
-end
 -- Ready to hand in: asked of the game each time (C_QuestLog.IsComplete, IsQuestComplete), with
 -- the quest log's own flag as the fallback.
 function QCG:IsLogComplete(qid)
@@ -1256,7 +1247,7 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
         QCG:ToggleCompass()
     elseif msg == "area" then
         QCG.db.areas = not QCG.db.areas
-        print("|cffffd100QuestCompletionGuide|r your quests on the maps " .. (QCG.db.areas and "on" or "off"))
+        print("|cffffd100QuestCompletionGuide|r current step on the maps " .. (QCG.db.areas and "on" or "off"))
     elseif msg == "pins" then
         QCG:PinReport()
     elseif msg == "status" then

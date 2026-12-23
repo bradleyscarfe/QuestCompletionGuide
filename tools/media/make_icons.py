@@ -115,10 +115,4 @@ for i in range(WIDE * 2):
 sweep.ray(0, 0, 87, 2.4)
 sweep.save("RadarSweep")
 
-# The waypoint on the world map: a ring with a dot.
-marker = Pen()
-marker.dot(0, 0, 88)
-marker.dot(0, 0, 60, 0)
-marker.dot(0, 0, 28)
-marker.save("Waypoint", 32)
 print("wrote", OUT)

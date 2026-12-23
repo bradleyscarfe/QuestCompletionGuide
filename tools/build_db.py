@@ -46,6 +46,31 @@ for ent in list(npcs.values()) + list(objs.values()):
     for key in ("spawns", "waypoints"):
         if isinstance(ent.get(key), list):
             ent[key] = {str(i): pts for i, pts in enumerate(ent[key], 1) if pts}
+
+
+# Forever's own mobs were placed by players' sightings, so a mob led off or walking home has a few sightings
+# where it doesn't live. A part of its places (nearer than PART to each other) with at most STRAY of what the
+# largest has is left out, once that has ENOUGH to go by. Rares really are in several places.
+SIGHTED, PART, STRAY, ENOUGH = 200000, 4.0, 0.2, 10
+
+
+def without_strays(pts):
+    left, parts = [p for p in pts if p and p[0] is not None], []
+    while left:
+        part = [left.pop(0)]
+        for p in part:
+            near = [o for o in left if (o[0] - p[0]) ** 2 + (o[1] - p[1]) ** 2 <= PART ** 2]
+            left = [o for o in left if o not in near]
+            part += near
+        parts.append(part)
+    most = max(map(len, parts), default=0)
+    keep = [p for part in parts if most < ENOUGH or len(part) > STRAY * most for p in part]
+    return [p for p in pts if p in keep] or pts
+
+
+for nid, n in npcs.items():
+    if int(nid) >= SIGHTED and n.get("rank") not in (2, 4):
+        n["spawns"] = {z: without_strays(pts) for z, pts in (n.get("spawns") or {}).items()}
 items = load("Item.json")
 qc = load("qc.json", {})
 att = load("att.json", {})
@@ -588,7 +613,7 @@ def camps(pts):
         xs, ys = zip(*g[2])
         # The spawn point nearest the middle, so the spot is where a mob really stands.
         mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
-        out.append(min(g[2], key=lambda p: (p[0] - mx) ** 2 + (p[1] - my) ** 2))
+        out.append((*min(g[2], key=lambda p: (p[0] - mx) ** 2 + (p[1] - my) ** 2), len(g[2])))
     return out
 
 
@@ -612,19 +637,37 @@ def spawns(ent):
     return out
 
 
+# How many spawn points each of those places stands for, where they differ.
+def crowds(ent):
+    out = {}
+    for zone, pts in (ent.get("spawns") or {}).items():
+        many = [p[2] for p in camps([p for p in pts if isinstance(p, list) and len(p) >= 2 and p[0] is not None and p[1] is not None])]
+        if len(set(many)) > 1:
+            out[int(zone)] = many
+    return out
+
+
+sought_npc, sought_obj = {n for r in quests.values() for n, _ in r["obj_kill"]}, {o for r in quests.values() for o, _ in r["obj_obj"]}
+for r in quests.values():
+    for i, _ in r["obj_item"]:
+        sought_npc |= set(ids((items.get(str(i)) or {}).get("npcDrops")))
+        sought_obj |= set(ids((items.get(str(i)) or {}).get("objectDrops")))
+
+
 npc_out = {}
 for nid in sorted(need_npc):
     n = npcs.get(str(nid))
     if n:
         npc_out[nid] = dict(name=n.get("name", ""), sub=n.get("subName") or "", spawns=spawns(n), react=n.get("friendlyToFaction") or "",
-                            elite=1 if n.get("rank") in (1, 2, 3) else 0)  # elite, rare elite, boss
+                            elite=1 if n.get("rank") in (1, 2, 3) else 0,  # elite, rare elite, boss
+                            many=crowds(n) if nid in sought_npc else {})
     else:
         report["NPC not in QuestieDB"].append(nid)
 obj_out = {}
 for oid in sorted(need_obj):
     o = objs.get(str(oid))
     if o:
-        obj_out[oid] = dict(name=o.get("name", ""), spawns=spawns(o))
+        obj_out[oid] = dict(name=o.get("name", ""), spawns=spawns(o), many=crowds(o) if oid in sought_obj else {})
 
 # ---------------------------------------------------------------- write Lua
 def lua(v):
@@ -688,8 +731,8 @@ with open(os.path.join(REPO, "Data", "Quests.lua"), "w", encoding="utf-8") as f:
     f.write("}\n")
 
 for fname, var, data, fields in (
-    ("Npcs.lua", "Npcs", npc_out, ["name", "sub", "spawns", "react", "elite"]),
-    ("Objects.lua", "Objects", obj_out, ["name", "spawns"]),
+    ("Npcs.lua", "Npcs", npc_out, ["name", "sub", "spawns", "react", "elite", "many"]),
+    ("Objects.lua", "Objects", obj_out, ["name", "spawns", "many"]),
     ("Items.lua", "Items", item_out, ["name", "drops", "odrops", "flags", "cls", "vendors"]),
 ):
     with open(os.path.join(REPO, "Data", fname), "w", encoding="utf-8") as f:

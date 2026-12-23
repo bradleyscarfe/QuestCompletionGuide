@@ -138,7 +138,9 @@ C_QuestLog = {
     IsQuestFlaggedCompleted = function(q) return FLAGGED[q] or false end,
     GetQuestObjectives = function(q) return OBJECTIVES[q] or { { text = "Something: 0/1", numFulfilled = 0, numRequired = 1, finished = false } } end,
     GetMaxNumQuestsCanAccept = function() return 40 end,
+    GetQuestsOnMap = function(map) return PINS[map] end, -- { { questID, x, y } }, 0 to 1
 }
+PINS = {}
 CVARS = { nameplateShowEnemies = "1", nameplateShowAll = "0", nameplateMaxDistance = "20", rotateMinimap = "0" }
 C_CVar = { GetCVar = function(name) return CVARS[name] end, SetCVar = function(name, value)
     assert(CVARS[name] and type(value) == "string")
@@ -202,9 +204,9 @@ local mapObj = {
     GetMapID = function() return 1429 end,
     RemoveAllPinsByTemplate = function(_, template) if template == "QuestCompletionGuidePinTemplate" then pins = {} end end,
     AcquirePin = function(self, template, ...)
-        if template:find("Area") or template:find("StepPin") or template:find("PathPin") or template:find("WorldPin") then return end -- tested on their own
+        if template:find("Area") or template:find("StepPin") then return end -- tested on their own
         local pin = CreateFromMixins(template:find("Target") and QuestCompletionGuideTargetPinMixin or QuestCompletionGuidePinMixin)
-        pin.Texture = newObj("Texture")
+        pin.CreateTexture = function() return newObj("Texture") end
         for _, m in ipairs({"UseFrameLevelType","SetScalingLimits","SetSize"}) do pin[m] = function() end end
         pin.SetPosition = function(p, x, y) p.x, p.y = x, y end
         pin.GetMap = function() return self end
@@ -331,73 +333,6 @@ if pins[1] then
     pins[1]:OnMouseClickAction("LeftButton")
 end
 
--- Places to discover and rares, on every map, whatever the level: until they are done.
-do
-    local maps, was, level = {}, UnitLevel, 0
-    UnitLevel = function() return 1 end
-    for map in pairs(QCG.Explore) do maps[#maps + 1] = map end
-    table.sort(maps)
-    local dump = os.getenv("MARKS") and io.open(os.getenv("MARKS"), "w")
-    local n = { place = 0, rare = 0, patrol = 0, dots = 0 }
-    for _, map in ipairs(maps) do
-        local marks, got = QCG:WorldMarks(map), {}
-        for _, m in ipairs(marks) do
-            assert(not got[m.id] and m.x >= 0 and m.x <= 100 and m.y >= 0 and m.y <= 100, m.id)
-            got[m.id] = true
-            n[m.kind], n.dots = n[m.kind] + 1, n.dots + #(m.spots or {})
-            if m.paths then n.patrol = n.patrol + 1; for _, p in ipairs(m.paths) do assert(#p >= 4 and #p % 2 == 0) end end
-            if dump then
-                dump:write(map, " ", m.kind, " ", m.x, " ", m.y)
-                for _, s in ipairs(m.spots or {}) do dump:write(" d", s.x, ",", s.y) end
-                for _, p in ipairs(m.paths or {}) do dump:write(" p", table.concat(p, ",")) end
-                dump:write("\n")
-            end
-        end
-        for i in ipairs(QCG.Explore[map]) do assert(got["place" .. map .. ":" .. i], "a place without its icon") end
-    end
-    if dump then dump:close() end
-    io.write(("on the world map: %d places, %d rares, %d of them with a patrol, %d dots\n"):format(n.place, n.rare, n.patrol, n.dots))
-    assert(n.rare > 300 and n.patrol > 60)
-    UnitLevel = was
-    QCG.db.mapPlaces, QCG.db.mapRares = false, false
-    assert(#QCG:WorldMarks(1429) == 0, "still there with both turned off")
-    QCG.db.mapPlaces, QCG.db.mapRares = true, true
-    -- Their pins: a click goes there, and the tooltip names them.
-    local got, lines = {}, 0
-    local canvas = { GetSize = function() return 1002, 668 end }
-    local map; map = { GetMapID = function() return 1429 end, GetCanvas = function() return canvas end, RemoveAllPinsByTemplate = function() got = {} end,
-        AcquirePin = function(_, template, ...)
-            local pin = newObj("Frame")
-            for k, v in pairs(template:find("Path") and QuestCompletionGuidePathPinMixin
-                or template:find("Spot") and QuestCompletionGuideSpotPinMixin or QuestCompletionGuideWorldPinMixin) do pin[k] = v end
-            pin.GetMap = function() return map end
-            pin.UseFrameLevelType, pin.SetScalingLimits = function() end, function() end
-            pin.SetPosition = function(_, x, y) assert(x >= 0 and x <= 1 and y >= 0 and y <= 1) end
-            pin.CreateLine = function() lines = lines + 1; return newObj("Line") end
-            pin:OnAcquired(...)
-            got[#got + 1] = pin
-        end }
-    local provider = QCG.WorldProviderForTest
-    local real = provider.owningMap
-    provider.owningMap = map
-    provider:RefreshAllData()
-    local icons, spots, last = 0, 0, got[#got]
-    for _, pin in ipairs({ unpack(got) }) do
-        if pin.mark then
-            got = {}
-            GameTooltip:SetOwner(); pin:OnMouseEnter()
-            assert(#GameTooltip.lines > 1 and #got == #(pin.mark.spots or {}), "pointing at a rare doesn't show where else it can be")
-            icons, spots = icons + 1, spots + #got
-            pin:OnMouseLeave()
-            assert(#got == 0)
-        end
-    end
-    assert(icons == #QCG:WorldMarks(1429) and spots > 0)
-    last:OnMouseClickAction("LeftButton")
-    assert(QCG:GetTarget() and QCG:GetTarget().x == last.mark.x, "a click on an icon sets no waypoint")
-    QCG:ClearTarget()
-    provider.owningMap = real
-end
 
 -- The guide for a few zones: the step you're on is marked, and every action planned is on show once.
 for _, key in ipairs({ "m1436", "m1429", "m1433", "z717" }) do
@@ -1408,7 +1343,8 @@ do
             local x
             for _, y in ipairs(QCG:CurrentStop().steps) do if not x and not y.optional and not QCG:StepDone(y) then x = y end end
             if x.spot and x.spot.x then here = { x.spot.map, x.spot.x, x.spot.y } end
-            if x.kind == "accept" then table.insert(LOG, x.qid)
+            if x.errand then QCG:SkipQuest(x.qid, QCG.db.guideZone)
+            elseif x.kind == "accept" then table.insert(LOG, x.qid)
             elseif x.fetch then BAGS[x.target.item] = x.target.count
             elseif x.kind == "do" then READY[x.qid] = true
             else
@@ -1567,7 +1503,7 @@ do
                 seen, areas = id, areas + 1
                 drawn = pin.parts or {}
                 pin.parts = drawn
-                pin:OnAcquired(area, area.sections)
+                pin:OnAcquired(area)
                 for _, s in ipairs(area.sections) do
                     assert(s.at and (not s.lines or covers(pin.parts, s.at.x * 10, -s.at.y * 6.6)), "an icon outside its area")
                 end
@@ -1627,76 +1563,73 @@ do
     io.write("\n")
     assert(icons.talk and (icons.kill or icons.loot or icons.use), "no icons of one kind")
     CreateFrame, Minimap, GetMinimapShape = create, nil, nil
-    -- Every quest in the log has its icon on the world map, whatever the guide is for: where it is done, or who
-    -- takes it. Pointing at one shows its area and what it is.
+    -- Only the step you're on is on the world map, each of its icons where the game itself has the quest.
     do
-        QuestCompletionGuideGuide:Hide()
-        local provider, got, n = QCG.AreaProviderForTest, {}, { quests = 0, icons = 0, areas = 0, close = 0 }
+        local provider, got, n = QCG.AreaProviderForTest, {}, { steps = 0, pinned = 0, moved = 0, far = 0, errands = 0 }
         local real, on = provider.owningMap, nil
         local map; map = { GetMapID = function() return on end, GetCanvas = function() return canvas end,
             RemoveAllPinsByTemplate = function(_, template) got[template] = {} end,
             AcquirePin = function(_, template, ...)
-                drawn = {}
                 local p = newObj("Frame")
                 for k, v in pairs(template:find("StepPin") and QuestCompletionGuideStepPinMixin or QuestCompletionGuideAreaPinMixin) do p[k] = v end
                 if not template:find("StepPin") then for k, v in pairs(drawing()) do p[k] = v end end
                 p.GetMap = function() return map end
                 for _, name in ipairs({ "UseFrameLevelType", "SetScalingLimits", "SetPosition" }) do p[name] = function() end end
+                drawn = {}
                 p:OnAcquired(...)
-                p.parts = drawn
                 got[template] = got[template] or {}
                 table.insert(got[template], p)
             end }
         provider.owningMap = map
-        local ids = {}
-        for qid in pairs(QCG.Quests) do ids[#ids + 1] = qid end
-        table.sort(ids)
-        READY, FLAGGED = {}, {}
-        for at = 1, #ids, 400 do
-            LOG = {}
-            for i = 0, 19 do LOG[#LOG + 1] = ids[at + i * 7] end
-            if at % 800 == 1 then for i = 1, 20, 2 do if LOG[i] then READY[LOG[i]] = true end end end
-            QCG:Resync(); runTimers()
-            for _, qid in ipairs(LOG) do
-                local maps, want = {}, 0
-                local targets = {} -- what is left
-                for _, t in ipairs(QCG:ObjectiveTargets(qid)) do if not QCG:ObjectiveDone(qid, t) then targets[#targets + 1] = t end end
-                for _, t in ipairs(targets) do for _, sp in ipairs(t.spots) do if sp.cont and sp.x > 0 and sp.x < 100 and sp.y > 0 and sp.y < 100 then maps[sp.map] = true end end end
-                if #targets == 0 then local m, x, y = QCG:EnderOf(qid); if m and x and x > 0 and x < 100 and y > 0 and y < 100 then maps[m] = true end end
-                for m in pairs(QCG:Status(qid) == "active" and maps or {}) do
-                    want = want + 1
-                    if want > 2 then break end
-                    on, n.quests = m, n.quests + 1
+        local function apart(a, b) return math.abs(a.x - b.x) + math.abs(a.y - b.y) end
+        for _, key in ipairs({ "m1413", "m1434", "m1444", "m1452" }) do
+            LOG, READY, FLAGGED, PINS = {}, {}, {}, {}
+            QCG.db.show.places, QCG.db.show.rares = key == "m1452", key == "m1452"
+            QCG:OpenGuide(key); QCG:GuidePlan(key, true)
+            for _ = 1, 40 do
+                NOW = NOW + 2
+                local id, m, sections = QCG:StepPlaces()
+                on = m
+                if id then
                     provider:RefreshAllData()
-                    local mine
-                    for i, p in ipairs(got.QuestCompletionGuideStepPinTemplate) do
-                        for _, x in ipairs(p.section.steps) do if x.qid == qid then mine = p end end
-                        for j = 1, i - 1 do
-                            local o = got.QuestCompletionGuideStepPinTemplate[j].section
-                            local close = math.abs(o.at.x - p.section.at.x) < 2 and math.abs(o.at.y - p.section.at.y) < 2
-                            if close and (o.spots or p.section.spots) then n.close = n.close + 1 end -- two people can stand together
-                        end
-                    end
-                    assert(mine, "in the log, but no icon for it: " .. qid .. " on " .. m)
-                    n.icons = n.icons + #got.QuestCompletionGuideStepPinTemplate
-                    GameTooltip:SetOwner(); mine:OnMouseEnter()
-                    assert(#GameTooltip.lines > 2, "an icon that doesn't say what it is: " .. qid)
-                    local hover = got.QuestCompletionGuideHoverPinTemplate
-                    assert((#hover == 1) == (mine.section.spots ~= nil), "pointing at it shows no area")
-                    if hover[1] then
-                        n.areas = n.areas + 1
-                        local sp = mine.section.at
-                        assert(sp.x < 1 or sp.x > 99 or sp.y < 1 or sp.y > 99 or covers(hover[1].parts, sp.x * 10, -sp.y * 6.6), "its icon isn't in its area: " .. qid)
-                    end
-                    mine:OnMouseLeave()
-                    assert(#got.QuestCompletionGuideHoverPinTemplate == 0, "the area stays")
+                    assert(#got.QuestCompletionGuideStepPinTemplate <= #sections, "more on the map than the step")
+                    n.steps = n.steps + 1
                 end
+                for _, s in ipairs(sections or {}) do
+                    local x = s.steps[1] or {} -- a trip has none
+                    assert((s.icon == "rare" or s.icon == "place") == (x.errand ~= nil), "not its own icon: " .. s.id)
+                    if x.errand then n.errands = n.errands + 1 end
+                    if s.spots and not x.errand and QCG:IsInLog(x.qid) then
+                        -- The game puts it at the last of its places, then somewhere we know nothing of.
+                        local at = s.spots[#s.spots]
+                        for _, sp in ipairs({ at, { x = 1.5, y = 1.5, far = true } }) do
+                            PINS, NOW = { [m] = { { questID = x.qid, x = sp.x / 100, y = sp.y / 100 } } }, NOW + 2
+                            if sp.x > 1 and sp.x < 99 and sp.y > 1 and sp.y < 99 then
+                                provider:RefreshAllData()
+                                local near
+                                for _, p in ipairs(got.QuestCompletionGuideStepPinTemplate) do
+                                    if apart(p.section.at, sp) < 0.01 then near = p end
+                                end
+                                local others = #got.QuestCompletionGuideStepPinTemplate > 1 -- in the way, or nearer to it
+                                assert(near or others, "not where the game has it: " .. x.qid)
+                                n.pinned = n.pinned + (near and 1 or 0)
+                                if near then
+                                    GameTooltip:SetOwner(); near:OnMouseEnter()
+                                    assert(#GameTooltip.lines > 2, "an icon that doesn't say what it is: " .. x.qid)
+                                    if sp.far then n.far = n.far + 1 end
+                                end
+                            end
+                        end
+                        PINS, NOW = {}, NOW + 2
+                    end
+                end
+                play(1)
             end
         end
-        io.write("quests in the log on the map: ", n.quests, ", icons ", n.icons, ", too close ", n.close, ", with an area ", n.areas, "\n")
-        assert(n.quests > 50 and n.areas > 20 and n.close < n.icons / 20)
+        io.write("steps on the map: ", n.steps, ", where the game has them ", n.pinned, ", where only the game does ", n.far, ", places and rares ", n.errands, "\n")
+        QCG.db.show.places, QCG.db.show.rares = false, false
+        assert(n.pinned > 20 and n.far > 5 and n.errands > 0)
         provider.owningMap = real
-        QuestCompletionGuideGuide:Show()
     end
     io.write("joined on the spot: ", joined, ", left again: ", left, "\n")
     assert(right > wrong * 4, "not in level order: " .. right .. " right, " .. wrong .. " wrong")

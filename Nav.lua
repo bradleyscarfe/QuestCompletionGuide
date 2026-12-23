@@ -1,12 +1,9 @@
 --[[ Our own waypoint, and the way to it. The waypoint is a marker on the world map; the compass at the
 top of the screen (Compass.lua) points to it. The guide sets it to its next step; a click on a quest in
 the list or on a map pin sets it there instead. ]]--
-local ADDON, QCG = ...
+local _, QCG = ...
 if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
-local Widget = QCG.UI.Widget
-local COLORS = Widget.COLORS
 
-local MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
 local ARRIVED_YARDS = 10
 local atan2, sqrt, pi = math.atan2, math.sqrt, math.pi
 
@@ -216,10 +213,8 @@ function TargetPin:OnAcquired(t)
     self.target = t
     self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI", 1)
     self:SetScalingLimits(1, 1.0, 1.2)
-    self:SetSize(26, 26)
     self:SetPosition(t.x / 100, t.y / 100)
-    self.Texture:SetTexture(MEDIA .. "Waypoint")
-    Widget.SetColor(self.Texture, COLORS.accent)
+    QCG.DrawBadge(self, "goto", 24, true)
 end
 
 function TargetPin:OnMouseEnter()

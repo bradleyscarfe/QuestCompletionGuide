@@ -24,10 +24,11 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   kill, loot or gather for at the same time share a step. Those whose mobs are along the way to
   the next person are a step beside that one, "On the way" or "While you're here"; what isn't
   finished by the time the route leaves those mobs becomes a step of its own.
-- The world map and the minimap show the current step: the area to search for each of its lines, with the
-  guide's icon in a brass circle in the middle, or only the circle where one person, mob or object is. Every other
-  quest in your log has a navy circle on the world map. Point at one for what to do there and its area; click for
-  a waypoint. "Your quests" in Filters (or `/qcg area`) turns it off.
+- The world map and the minimap show the current step and nothing of the others: the area to search, with the
+  guide's icon in a tan circle, or only the circle where one person, mob or object is. The circle is where the game
+  itself has the quest. A rare or a place to discover shows only when the step has it, a rare with the way it
+  patrols, and a navy circle when it is on the way. Point at one for what to do there; click for a waypoint.
+  "Current step" in Filters (or `/qcg area`) turns it off.
 - Uncovering the zone's map and checking for its rares are steps too, "Discover Skull Rock" and "Look for
   Morgaine the Sly", put on the route where they add the least walking. A place is done when the game has it
   uncovered. A rare is done for good when you kill it, or for now once you have looked in up to three of the places
@@ -91,9 +92,6 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   master, and the step goes when you land.
   In another zone than the step's, going there is the step also when you walk.
 - The world map shows a pin on every quest giver with a quest you can take now.
-- It also shows every place still to discover and every rare you haven't killed, whatever your level or the
-  step: a flag on a peak, and a horned skull where the rare spawns (smaller ones where else it can, while you point at it), and a line along
-  the way it patrols. Point at one for its drops, click it for a waypoint. Off: Filters > Maps.
 - `/qcg map` turns the pins on or off; `/qcg status` (what the addon sees), `/qcg sync` reads your completed quests again.
 
 Quests you can't take are hidden everywhere unless you ask for them in Filters:
