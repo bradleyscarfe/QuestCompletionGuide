@@ -3462,9 +3462,10 @@ local function createFrame()
         planAgain()
     end }
     local setup = { icon = SHEET, tooltip = "Guide setup", onClick = function() if QCG.ToggleSetup then QCG:ToggleSetup() end end }
+    local options = { icon = "general", tooltip = "Options", onClick = function() if QCG.ToggleOptions then QCG:ToggleOptions() end end }
     local skipInfo = { icon = SHEET, onClick = function() QCG:SkipStep() end }
     frame = Widget.Window:New(UIParent, { name = "QuestCompletionGuideGuide", width = WIDTH, height = HEIGHT,
-        buttons = { setup, skipInfo, replan }, footer = false, art = "Quests", stayInCombat = true })
+        buttons = { setup, options, skipInfo, replan }, footer = false, art = "Quests", stayInCombat = true })
     -- It comes and goes at once, stays where you put it, and Esc leaves it open: only its close button
     -- (or /qcg guide) closes it. It never comes to the front by itself, over the buttons on its lines.
     frame.Show, frame.Hide = frame.FrameShow, frame.FrameHide

@@ -30,7 +30,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   needs, its chain, quest items and rewards. Click it for a waypoint to the giver. Its search and filters change nothing in the guide.
 - `/qcg options` opens the options: those of your guide, the kinds of quests for the guide and the maps (dungeon, raid,
   class, profession, seasonal, PvP, repeatable), and the settings of the maps, the compass and the radar.
-  Buttons at the top of each window open the others, and one at the top of the guide opens the setup.
+  Buttons at the top of each window open the others, and the first two at the top of the guide open the setup and the options.
 - The top of the guide counts its quests that are done, also those that lead there from other zones. A quest counts
   once it is handed in. Levelling only says how many are worth doing here now.
 - A step is one thing: one person to talk to, one object to use or one place to go. The name is
