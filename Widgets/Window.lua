@@ -108,10 +108,10 @@ end
 -- The right side, right to left: close, swap, the icon buttons, then the tabs.
 function Window:LayoutRight()
 	local previous
-	local function Place(region)
+	local function Place(region, gap)
 		region:ClearAllPoints()
 		if previous then
-			region:SetPoint("RIGHT", previous, "LEFT", -Widget.GAP, 0)
+			region:SetPoint("RIGHT", previous, "LEFT", -(gap or Widget.GAP), 0)
 		else
 			region:SetPoint("RIGHT", self.header, "TOPRIGHT", 0, HEADER_ROW)
 		end
@@ -119,7 +119,7 @@ function Window:LayoutRight()
 	end
 	for i = #self.rightButtons, 1, -1 do
 		if self.rightButtons[i]:IsShown() then
-			Place(self.rightButtons[i])
+			Place(self.rightButtons[i], Widget.SPACE.s4)
 		end
 	end
 	for i = #self.tabButtons, 1, -1 do
@@ -169,7 +169,7 @@ local function CreateHeader(window, opts)
 		Widget.PointChevron(window.close.icon, "left")
 	else
 		window.close = Widget.IconButton:New(header, Widget.CLOSE, function() window:Hide() end)
-			:SetIconSize(12):MakeAccent()
+			:SetIconSize(18):MakeAccent()
 	end
 	window.rightButtons[#window.rightButtons + 1] = window.close
 end

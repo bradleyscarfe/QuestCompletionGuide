@@ -2272,7 +2272,7 @@ local function drawHeader()
     setTitle(group ~= nil and mode ~= "level")
     if not group then
         header:SetText(mode == "level" and "Levelling" or mode == "dungeon" and "Dungeon quests" or "Quest guide")
-        sub:SetText(mode ~= "complete" and QCG:LegState() or "Set one up with the first button here, or /qcg")
+        sub:SetText(mode ~= "complete" and QCG:LegState() or "The first button here sets one up")
         return
     end
     header:SetText(group.name)

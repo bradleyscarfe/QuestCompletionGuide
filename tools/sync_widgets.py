@@ -2,7 +2,7 @@
 
 The two addons stay apart: this one never reads Quartermaster in game, works without it, and only
 changes when this is run. Nothing in Widgets/ is edited by hand; what is ours is in UI.lua (what the
-widgets need from their addon) and Media/.
+widgets need from their addon), Media/, and OURS below: changes made to the copy each time.
 
 Usage, from the repo's root: python3 tools/sync_widgets.py <Quartermaster's folder> [widget ...]
 With names (CheckBox) only those widgets are copied, and the rest stays as it is."""
@@ -20,6 +20,21 @@ White.tga Fonts/FiraSans-Regular.ttf Fonts/FiraSans-Medium.ttf Fonts/FiraSans-Se
 Fonts/FiraSans-OFL.txt""".split()  # not the logo: Widgets/Media/Badge.tga is ours (tools/media/make_guide_icons.py)
 NAMESPACE = "local _, QM = ..."
 
+# What we have otherwise than Quartermaster, by widget: (its text, ours). Take one out once Quartermaster has it too.
+OURS = {
+    "Widgets/Window": [
+        # the title bar's icons 4 apart instead of 12, tabs as they were
+        ("""region:SetPoint("RIGHT", previous, "LEFT", -Widget.GAP, 0)""",
+         """region:SetPoint("RIGHT", previous, "LEFT", -(gap or Widget.GAP), 0)"""),
+        ("local function Place(region)", "local function Place(region, gap)"),
+        ("Place(self.rightButtons[i])", "Place(self.rightButtons[i], Widget.SPACE.s4)"),
+        # the X as big as the icons beside it: its picture has a wide margin
+        ("""Widget.CLOSE, function() window:Hide() end)
+			:SetIconSize(12)""", """Widget.CLOSE, function() window:Hide() end)
+			:SetIconSize(18)"""),
+    ],
+}
+
 src, only = sys.argv[1], sys.argv[2:]
 os.makedirs("Widgets/Media/Fonts", exist_ok=True)
 loads = []
@@ -30,6 +45,9 @@ for name in LUA:
         continue
     text = open(os.path.join(src, name + ".lua"), encoding="utf-8").read().replace("\r\n", "\n")
     assert text.count(NAMESPACE) == 1, name + ": it gets its addon's table another way now"
+    for theirs, ours in OURS.get(name, []):
+        assert text.count(theirs) == 1, name + ": changed in Quartermaster, look at OURS again: " + theirs
+        text = text.replace(theirs, ours)
     text = text.replace(NAMESPACE, "local QM = select(2, ...).UI")
     text = text.replace("QuartermasterFont", "QuestCompletionGuideFont")
     text = text.replace("AddOns\\\\Quartermaster\\\\Media", "AddOns\\\\QuestCompletionGuide\\\\Widgets\\\\Media")
