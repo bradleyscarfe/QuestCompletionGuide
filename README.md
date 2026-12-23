@@ -25,12 +25,16 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
      level, or any zone, dungeon, class or profession from the list; for levelling the zones that give the most XP per
      hour, as reckoned; for dungeons the ones closest to your level. Levelling and dungeon guides go on to the next by themselves.
   Nothing is kept of how far a guide was: it is worked out from your quests as they are now.
+- You can have several guides open, each with a tab at the top of the guide window: as many zones as you like, and one levelling
+  and one dungeon guide. The + after the tabs starts another in the setup; choosing a zone that is open already goes to its tab.
+  Click a tab to go on with that guide: the route, the maps, the compass and the automation all go by the tab you are on.
+  The X on a tab closes it, and so does a middle-click. When they don't all fit, the arrow after the tabs lists every one.
 - `/qcg quests` opens the quest list, which is only for looking: every quest your character can ever do, completed ones too. It
   follows the zone you are in; the zone field picks another zone or "All zones". Hover a quest for where it starts, what it
   needs, its chain, quest items and rewards. Click it for a waypoint to the giver. Its search and filters change nothing in the guide.
 - `/qcg options` opens the options: those of your guide, the kinds of quests for the guide and the maps (dungeon, raid,
   class, profession, seasonal, PvP, repeatable), the automation, and the settings of the maps, the compass and the radar.
-  Buttons at the top of each window open the others, and the first two at the top of the guide open the setup and the options.
+  Buttons at the top of each window open the others, and the first icon under the tabs of the guide opens the options.
 - Automation, each its own switch in the options; hold Shift while you talk to someone to do it yourself:
   - Accept quests: those that are steps of the guide you have open, now or later on. Not one of several to choose from
     until you pick it, one that flags you for PvP, or one somebody shares with you.
@@ -39,7 +43,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
     wears, or if there is none, what sells for the most. The chat says what was taken.
   - Go through gossip: when there is only one thing to say, or only one for a quest. Not in dungeons.
   - Take flights: at a flight master, to where the guide goes next.
-- The top of the guide counts its quests that are done, also those that lead there from other zones. A quest counts
+- Under the tabs the guide counts its quests that are done, also those that lead there from other zones. A quest counts
   once it is handed in. Levelling only says how many are worth doing here now.
 - A step is one thing: one person to talk to, one object to use or one place to go. The name is
   the step's header, with a line for each quest to take or hand in there. Only objectives you
@@ -165,7 +169,7 @@ list, tooltips and map pins. `python3 tools/test/preview.py m1452 out.png` draws
 and `QuestCompletionGuideList` for the quest list) to look at without the game.
 `tools/test/formula.lua` checks the route of every guide against the rules above, `tools/test/zones.lua` plays every
 guide to the end, `tools/test/modes.lua` plays the dungeon and levelling guides from level 1 to 60,
-`tools/test/whole.lua` one character through the whole game, and `tools/test/talk.lua` tries the automation with quest
+`tools/test/whole.lua` one character through the whole game, `tools/test/tabs.lua` opens, changes between and closes several guides, and `tools/test/talk.lua` tries the automation with quest
 givers and flight masters; how to run each is at its top.
 
 ## Licence

@@ -199,8 +199,9 @@ local function createZones(page)
             if not z then return end
             row.name:SetText(z.name)
             row.detail:SetText(DETAILS[draft.mode](z))
-            local now = z.key == QCG.db.guideZone and "Your guide now" or nil
-            row.tag:SetText(z == draft.best[1] and (now and "Best for you, your guide now" or "Best for you") or now or "")
+            local open
+            for _, tab in ipairs(QCG:OpenGuides()) do open = open or tab.key == z.key end
+            row.tag:SetText(z == draft.best[1] and (open and "Best for you, already open" or "Best for you") or open and "Already open" or "")
             Widget.SetTextColor(row.tag, z == draft.best[1] and COLORS.accent or COLORS.textMuted)
             row.selected = z.key == draft.key
             row:UpdateColor()

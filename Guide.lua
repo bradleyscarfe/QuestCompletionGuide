@@ -9,8 +9,9 @@ local COLORS, SPACE = Widget.COLORS, Widget.SPACE
 
 local WIDTH, HEIGHT = 400, 560
 local EDGE = SPACE.s12 -- the margin round the steps
-local BAR_ROOM = SPACE.s12 -- what the progress bar adds to the title bar
-local TITLE = Widget.TITLE_HEIGHT + BAR_ROOM -- without it when there is no bar: see setTitle
+local TABS = SPACE.s32 -- the row of tabs at the top, one for each guide that is open
+local HEAD, BAR_ROOM = TABS + SPACE.s32, SPACE.s12 -- with the row under it, and what the progress bar adds
+local TITLE = HEAD + BAR_ROOM -- without it when there is no bar: see setTitle
 local TOP = TITLE + EDGE -- the title bar, and the room under it
 local PANE = WIDTH - 2 * EDGE
 
@@ -1564,7 +1565,8 @@ local function stepText(x)
 end
 
 ---------------------------------------------------------------------- window
-local frame, pane, view, thumb, header, sub, track, bar, band, skipButton
+local frame, pane, view, thumb, tabRow, sub, track, bar, band, skipButton
+local headButtons -- beside how much is done, right to left: re-plan, skip and the options
 local BAR_WIDTH = WIDTH - 2 * Widget.PAD
 local offset = 0 -- rows scrolled past
 
@@ -2274,10 +2276,153 @@ function QCG:GuideProgress(key)
     return done, total, skipped
 end
 
--- The top of the window: the zone, and how much of its guide is done.
+-- The top of the window: a tab for each guide that is open, then how much of the one you are on is done.
+local drawTabs, createTabs
+do
+    local TAB_MIN, TAB_MAX = 56, 150 -- how narrow a tab gets before some go into the menu, and how wide
+    local TAB_PAD, TAB_ICON, TAB_CLOSE, TAB_BOX = SPACE.s10, 14, SPACE.s16, SPACE.s24 -- TAB_BOX: a button beside them
+    local tabs, tabMenu = {}, nil
+
+    local function paintTab(tab, colors)
+        Widget.SetTextColor(tab.label, colors.label)
+        Widget.SetColor(tab.icon, colors.label)
+    end
+    local function placeTab(tab) -- its text ends at the X, where that shows
+        local x = TAB_PAD + (tab.icon:IsShown() and TAB_ICON + SPACE.s6 or 0)
+        local closing = tab.selected or tab.hovered
+        tab.close:SetShown(closing or false)
+        tab.label:SetPoint("LEFT", x, 0)
+        tab.label:SetWidth(math.max(1, tab:GetWidth() - x - (closing and TAB_CLOSE + SPACE.s6 or SPACE.s6)))
+    end
+    local function makeTab()
+        local tab = CreateFrame("Button", nil, tabRow)
+        tab:SetHeight(TABS)
+        tab:RegisterForClicks("LeftButtonUp", "MiddleButtonUp")
+        Widget.SetFlat(tab, COLORS.clear)
+        tab.edge = Widget.Line(tab, "BORDER", 0, "RIGHT", 0, COLORS.rule)
+        tab.line = Widget.CreateTexture(tab, "ARTWORK")
+        tab.line:SetHeight(Widget.TAB_LINE)
+        tab.line:SetPoint("BOTTOMLEFT")
+        tab.line:SetPoint("BOTTOMRIGHT")
+        Widget.SetAccentGradient(tab.line, "HORIZONTAL")
+        tab.icon = Widget.CreateTexture(tab, "ARTWORK")
+        tab.icon:SetSize(TAB_ICON, TAB_ICON)
+        tab.icon:SetPoint("LEFT", TAB_PAD, 0)
+        tab.label = Widget.CreateText(tab, "QuestCompletionGuideFontBody")
+        tab.close = Widget.IconButton:New(tab, Widget.CLOSE, function() QCG:CloseGuide(tab.index) end):SetIconSize(12):SetRestColor(COLORS.textMuted)
+        tab.close:SetSize(TAB_CLOSE, TAB_CLOSE)
+        tab.close:SetPoint("RIGHT", -SPACE.s4, 0)
+        function tab:Paint()
+            Widget.FadeColors(self, { label = (self.selected or self.hovered) and COLORS.text or COLORS.textMuted }, paintTab)
+            placeTab(self)
+        end
+        local function enter()
+            tab.hovered = true
+            tab:Paint()
+            GameTooltip:SetOwner(tab, "ANCHOR_TOP")
+            GameTooltip:AddLine(tab.name, 1, 1, 1)
+            if tab.kind ~= tab.name then GameTooltip:AddLine(tab.kind, 0.7, 0.7, 0.7) end
+            GameTooltip:AddLine(tab.selected and "Middle-click: close it" or "Click: go on with this guide. Middle-click: close it", 0.5, 0.5, 0.5)
+            GameTooltip:Show()
+        end
+        local function away() -- from the tab to its X is still on it
+            GameTooltip:Hide()
+            if tab:IsMouseOver() then return end
+            tab.hovered = false
+            tab:Paint()
+        end
+        tab:SetScript("OnEnter", enter)
+        tab:SetScript("OnLeave", away)
+        tab.close:HookScript("OnEnter", enter)
+        tab.close:HookScript("OnLeave", away)
+        tab:SetScript("OnClick", function(self, mouse)
+            GameTooltip:Hide()
+            if mouse == "MiddleButton" then QCG:CloseGuide(self.index) else QCG:SelectGuide(self.index) end
+        end)
+        return tab
+    end
+
+    -- Each as wide as its name while there is room. After that the others get narrower, never the one you are on; and when
+    -- that isn't enough either, all of them are in a menu too.
+    function drawTabs()
+        local guides, now = {}, nil
+        if QCG.OpenGuides then guides, now = QCG:OpenGuides() end
+        local room = tabRow:GetWidth() - 2 * TAB_BOX - Widget.PAD -- the + and the window's X
+        local widths, sum = {}, 0
+        for i, guide in ipairs(guides) do
+            local tab = tabs[i] or makeTab()
+            tabs[i] = tab
+            tab.index, tab.selected = i, i == now
+            tab.name, tab.kind = QCG:TabName(guide)
+            tab.label:SetFontObject(tab.selected and "QuestCompletionGuideFontBodyMedium" or "QuestCompletionGuideFontBody")
+            tab.label:SetText(tab.name)
+            tab.icon:SetShown(guide.mode ~= "complete")
+            QCG.SetGuideIcon(tab.icon, guide.mode)
+            widths[i] = math.min(TAB_MAX, math.ceil(tab.label:GetUnboundedStringWidth()) + TAB_PAD + (tab.icon:IsShown() and TAB_ICON + SPACE.s6 or 0)
+                + (tab.selected and TAB_CLOSE + SPACE.s8 or TAB_PAD))
+            sum = sum + widths[i]
+        end
+        local own = widths[now or 0] or 0
+        local all = #guides * TAB_MIN - TAB_MIN + own <= room
+        if not all then room = room - TAB_BOX end
+        local fits = all and #guides or 1 + math.floor((room - own) / TAB_MIN)
+        -- The widest give way first, down to one width for all of those.
+        local most, others = TAB_MAX, math.min(fits, #guides) - 1
+        local first = all and 1 or math.max(1, now - fits + 1)
+        while others > 0 and most > TAB_MIN do
+            local total = own
+            for i = first, first + others do if i ~= now then total = total + math.min(widths[i], most) end end
+            if total <= room then break end
+            most = most - 1
+        end
+        local x = 0
+        for i, tab in ipairs(tabs) do
+            local shown = guides[i] ~= nil and i >= first and i < first + fits
+            tab:SetShown(shown)
+            if shown then
+                tab:SetWidth(i == now and own or math.min(widths[i], most))
+                tab:ClearAllPoints()
+                tab:SetPoint("LEFT", x, 0)
+                x = x + tab:GetWidth()
+                tab.line:SetShown(tab.selected)
+                Widget.SetFlatColor(tab, tab.selected and COLORS.fill or COLORS.clear)
+                tab:Paint()
+            end
+        end
+        tabRow.more:SetShown(not all)
+        if not all then
+            tabRow.more:ClearAllPoints()
+            tabRow.more:SetPoint("LEFT", x, 0)
+            x = x + TAB_BOX
+        end
+        tabRow.add:ClearAllPoints()
+        tabRow.add:SetPoint("LEFT", x + SPACE.s2, 0)
+    end
+
+    function createTabs()
+        tabRow = CreateFrame("Frame", nil, frame)
+        tabRow:SetPoint("TOPLEFT", Widget.OUTLINE, -Widget.OUTLINE)
+        tabRow:SetSize(WIDTH - 2 * Widget.OUTLINE, TABS)
+        Widget.SetFlat(tabRow, COLORS.chrome)
+        Widget.AddSeparator(tabRow, "BOTTOM")
+        tabRow.add = Widget.IconButton:New(tabRow, Widget.CLOSE, function() if QCG.ToggleSetup then QCG:ToggleSetup() end end, "Start another guide")
+            :SetIconSize(18):MakeAccent()
+        tabRow.add.icon:SetRotation(math.pi / 4) -- the X, turned, is a +
+        tabRow.more = Widget.IconButton:New(tabRow, Widget.CHEVRON, function(self)
+            local items, guides, now = {}, QCG:OpenGuides()
+            for i, guide in ipairs(guides) do
+                items[i] = { text = (QCG:TabName(guide)), checked = i == now, onClick = function() QCG:SelectGuide(i) end }
+            end
+            tabMenu = tabMenu or Widget.Menu:New(frame, 180)
+            tabMenu:Toggle(self, "BOTTOMRIGHT", items)
+        end, "All open guides"):SetIconSize(12):MakeAccent()
+    end
+    QCG.GuideTabs = function() return tabs, tabRow end -- for tools/test
+end
+
 local function setTitle(withBar)
     track:SetShown(withBar)
-    local height = Widget.TITLE_HEIGHT + (withBar and BAR_ROOM or 0)
+    local height = HEAD + (withBar and BAR_ROOM or 0)
     if height == TITLE then return end
     TITLE, TOP = height, height + EDGE
     frame.titleBar:SetHeight(TITLE - Widget.OUTLINE)
@@ -2287,13 +2432,12 @@ end
 local function drawHeader()
     local key, mode = QCG.db.guideZone, QCG:GuideMode()
     local group = key and QCG:GuideGroup(key)
+    drawTabs()
     setTitle(group ~= nil and mode ~= "level")
     if not group then
-        header:SetText(mode == "level" and "Levelling" or mode == "dungeon" and "Dungeon quests" or "Quest guide")
-        sub:SetText(mode ~= "complete" and QCG:LegState() or "The first button here sets one up")
+        sub:SetText(mode ~= "complete" and QCG:LegState() or "No guide open. The + above starts one")
         return
     end
-    header:SetText(group.name)
     if mode == "level" then -- it takes what is worth it now, so there is nothing to count up to
         local quests, n = {}, 0
         for _, x in ipairs(QCG:GuideSteps()) do
@@ -3357,7 +3501,14 @@ function QCG:RefreshGuide()
     local stop = self:CurrentStop() -- first: finishing one plans the rest again
     local steps = self:GuideSteps()
     drawHeader()
+    headButtons[1]:SetShown(self.db.guideZone ~= nil)
     skipButton:SetShown(stop ~= nil)
+    local right = 0
+    for _, button in ipairs(headButtons) do
+        button:ClearAllPoints()
+        button:SetPoint("RIGHT", frame.header, "TOPRIGHT", -right, -(TABS + SPACE.s16))
+        if button:IsShown() then right = right + button:GetWidth() + SPACE.s4 end
+    end
     wipe(drawn)
     for _, s in ipairs(sections(steps, stop)) do
         -- A heading only where it says something: another zone, a trip, prep or clean-up.
@@ -3482,11 +3633,10 @@ local function createFrame()
         route.begun, route.shopped = false, nil -- from the start: what is to be bought and gathered first
         planAgain()
     end }
-    local setup = { icon = SHEET, tooltip = "Guide setup", onClick = function() if QCG.ToggleSetup then QCG:ToggleSetup() end end }
     local options = { icon = "general", tooltip = "Options", onClick = function() if QCG.ToggleOptions then QCG:ToggleOptions() end end }
     local skipInfo = { icon = SHEET, onClick = function() QCG:SkipStep() end }
     frame = Widget.Window:New(UIParent, { name = "QuestCompletionGuideGuide", width = WIDTH, height = HEIGHT,
-        buttons = { setup, options, skipInfo, replan }, footer = false, art = "Quests", stayInCombat = true })
+        buttons = { options, skipInfo, replan }, footer = false, art = "Quests", stayInCombat = true })
     -- It comes and goes at once, stays where you put it, and Esc leaves it open: only its close button
     -- (or /qcg guide) closes it. It never comes to the front by itself, over the buttons on its lines.
     frame.Show, frame.Hide = frame.FrameShow, frame.FrameHide
@@ -3525,15 +3675,17 @@ local function createFrame()
     frame:SetScript("OnDragStop", drop)
     QCG.HoldGuide = drop
 
-    -- The title bar: the zone, how much of it is done, and the buttons. The zone is picked in the quest list.
+    -- The title bar: the tabs with the window's X, then how much of the guide is done and the buttons for it.
     frame.badge:Hide()
-    header = frame.title
-    header:SetFontObject("QuestCompletionGuideFontSubtitle")
+    frame.title:Hide()
+    createTabs()
+    frame.close:SetParent(tabRow)
+    frame.close:ClearAllPoints()
+    frame.close:SetPoint("RIGHT", -(Widget.PAD - Widget.OUTLINE), 0)
+    headButtons = { replan.button, skipInfo.button, options.button }
     frame.art:SetAlpha(0.22) -- fainter than in other windows: here it is behind the lines you read in play
-    header:ClearAllPoints()
-    header:SetPoint("LEFT", frame.header, "TOPLEFT", 0, -16)
     sub = Widget.CreateText(frame.header, "QuestCompletionGuideFontSmall")
-    sub:SetPoint("LEFT", frame.header, "TOPLEFT", 0, -34)
+    sub:SetPoint("LEFT", frame.header, "TOPLEFT", 0, -(TABS + SPACE.s16))
     -- How far it is, as Quartermaster shows a profession's skill: a rounded track, tan up to there.
     frame.titleBar:SetHeight(TITLE - Widget.OUTLINE)
     local thick = Widget.BAR_THICKNESS
@@ -3567,7 +3719,6 @@ local function createFrame()
     end)
     skipButton = skipInfo.button
     setIcon(skipButton.icon, "skip")
-    setIcon(setup.button.icon, "route")
     tip(skipButton, function(tt)
         tt:AddLine("Skip this step")
         if #QCG:TravelNow() > 0 then
@@ -3578,8 +3729,7 @@ local function createFrame()
         tt:AddLine("Leaves this out of the guide, with the quests that need it. You can put it back at the bottom of the guide.", 0.7, 0.7, 0.7, true)
     end)
     QCG.guideSkipButton = skipButton -- for tools/test
-    header:SetPoint("RIGHT", setup.button, "LEFT", -SPACE.s8, 0)
-    sub:SetPoint("RIGHT", setup.button, "LEFT", -SPACE.s8, 0)
+    sub:SetPoint("RIGHT", options.button, "LEFT", -SPACE.s8, 0)
 
     -- The steps, a card each.
     pane = CreateFrame("Frame", nil, frame)

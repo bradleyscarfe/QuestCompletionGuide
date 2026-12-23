@@ -65,6 +65,7 @@ function Obj:Wrapped()
     return lines
 end
 function Obj:GetStringWidth() return textWidth(self:GetText(), self) end
+Obj.GetUnboundedStringWidth = Obj.GetStringWidth
 function Obj:GetStringHeight() return #self:Wrapped() * look(self) end
 ]==]
 local dump = [==[

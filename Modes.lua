@@ -691,15 +691,93 @@ function QCG:BestGroups(count)
     return out
 end
 
--- Starts a guide of a kind (a value of QCG.MODES), on a zone or dungeon; without one the levelling and the dungeon guide
--- choose. Nothing is kept of how far the one before was: it goes by your quests as they are now.
-function QCG:StartGuide(mode, key)
+---------------------------------------------------------------------- the guides you have open
+-- db.guides has a tab for each, { mode, key }, and db.guide is the number of the one you are on: that one is the guide,
+-- db.guideMode and db.guideZone, for everything else here. The others keep only where they were (their route, Guide.lua).
+local legs = setmetatable({}, { __mode = "k" }) -- [tab] = what is known of its leg while you are on another one
+
+-- The tabs, and which one you are on; none when there is no guide.
+function QCG:OpenGuides()
     local db = self.db
+    db.guides = db.guides or {}
+    local tab = db.guides[db.guide or 0]
+    if not tab and (db.guideZone or db.guideMode) then
+        tab = {}
+        table.insert(db.guides, tab)
+        db.guide = #db.guides
+    end
+    if tab then tab.mode, tab.key = self:GuideMode(), db.guideZone end
+    return db.guides, db.guide
+end
+
+-- What a tab is called: its zone or dungeon, or the kind of guide while it has none. Second value: the kind.
+function QCG:TabName(tab)
+    local group, kind = self:GuideGroup(tab.key), nil
+    for _, m in ipairs(QCG.MODES) do if m.value == tab.mode then kind = m.text end end
+    return group and group.name or kind, kind
+end
+
+-- Makes a tab the guide; without one there is none.
+local function turnTo(i)
+    local db = QCG.db
+    local tab = db.guides[i]
+    local leg = tab and legs[tab] or {}
     if looking then looking.stop = true end
-    db.guideZones = nil -- what an earlier version kept
-    if mode ~= self:GuideMode() then db.guideMode, db.guideZone = mode ~= "complete" and mode or nil, nil end
-    chosenFor, nothingFor, waiting, looking, leaving = nil, nil, nil, nil, nil
-    if key then go(key) else self:Invalidate() end
+    looking = nil
+    db.guide = tab and i or nil
+    db.guideMode, db.guideZone = tab and tab.mode ~= "complete" and tab.mode or nil, tab and tab.key
+    chosenFor, nothingFor, waiting, leaving = leg.chosenFor, leg.nothingFor, leg.waiting, leg.leaving
+    if QCG.GuideMoved then QCG:GuideMoved() end
+    QCG:Invalidate()
+end
+
+local function leave()
+    local tabs, now = QCG:OpenGuides()
+    if tabs[now] then legs[tabs[now]] = { chosenFor = chosenFor, nothingFor = nothingFor, waiting = waiting, leaving = leaving } end
+end
+
+-- Goes on with another of the guides you have open.
+function QCG:SelectGuide(i)
+    local tabs, now = self:OpenGuides()
+    if not tabs[i] or i == now then return end
+    leave()
+    turnTo(i)
+    self:OpenGuide()
+    self:CheckLeg()
+end
+
+-- Closes one. When it is the one you are on, the next takes its place.
+function QCG:CloseGuide(i)
+    local tabs, now = self:OpenGuides()
+    if not tabs[i] then return end
+    if i == now and self.SaveRoute then self:SaveRoute() end
+    table.remove(tabs, i)
+    if i == now then
+        turnTo(math.min(i, #tabs))
+    elseif i < now then
+        self.db.guide = now - 1
+    end
+    self:OpenGuide()
+    self:CheckLeg()
+end
+
+-- Starts a guide of a kind (a value of QCG.MODES), on a zone or dungeon, in a tab of its own; without one the levelling
+-- and the dungeon guide choose. A zone that is open already is gone back to, and there is one levelling and one dungeon
+-- guide, as they go from place to place themselves. Nothing is kept of how far one was: it goes by your quests as they are now.
+function QCG:StartGuide(mode, key)
+    self.db.guideZones = nil -- what an earlier version kept
+    leave()
+    local tabs, at = self:OpenGuides(), nil
+    for i, tab in ipairs(tabs) do
+        if tab.mode == mode and (mode ~= "complete" or tab.key == key) then at = i end
+    end
+    if not at then
+        at = #tabs + 1
+        tabs[at] = { mode = mode }
+    end
+    legs[tabs[at]] = nil
+    turnTo(at)
+    if key then go(key) end
     if self.OpenGuide then self:OpenGuide() end
     self:CheckLeg()
 end

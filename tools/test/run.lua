@@ -48,6 +48,7 @@ function Obj:GetTop() return 600 end
 function Obj:GetBottom() return 600 - (self.h or 0) end
 function Obj:GetFrameLevel() return 1 end
 function Obj:GetStringWidth() return #self:GetText() * 6 end
+Obj.GetUnboundedStringWidth = Obj.GetStringWidth
 -- Secure buttons, and what can't be done to them in a fight.
 local function locked(self) if self.secure and InCombatLockdown() then error("a secure button changed in a fight", 3) end end
 function Obj:SetAttribute(k, v) locked(self); self.attributes = self.attributes or {}; self.attributes[k] = v end
