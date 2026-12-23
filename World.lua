@@ -187,12 +187,14 @@ end
 
 -- What there is to do on a guide's map besides quests, that your level and the filters allow, as steps.
 function QCG:ErrandsIn(key)
-    local out, map = {}, tonumber(key:match("^m(%d+)$"))
-    if not map then return out end
-    local most, show = (UnitLevel("player") or 1) + HARDER, QCG.db.show
+    local map = QCG.GuideMap and QCG:GuideMap(key) or tonumber(key:match("^m(%d+)$"))
+    return map and self:ErrandsOn(map) or {}
+end
+function QCG:ErrandsOn(map)
+    local out, most = {}, (UnitLevel("player") or 1) + HARDER
     local side = UnitFactionGroup("player") == "Horde" and P.lvlH or P.lvlA
     local function open(id) return not QCG:IsSkipped(id) and not QCG:ErrandDone(id) end
-    for i, p in ipairs(show.places and QCG.Explore[map] or {}) do
+    for i, p in ipairs(self:Option("places") and QCG.Explore[map] or {}) do
         local id, level = "place" .. map .. ":" .. i, p[side] or 0
         if level <= most and open(id) then
             local name = QCG:ErrandName(id)
@@ -202,10 +204,10 @@ function QCG:ErrandsIn(key)
             end
         end
     end
-    for _, npc in ipairs(show.rares and raresOn(map) or {}) do
+    for _, npc in ipairs(self:Option("rares") and raresOn(map) or {}) do
         local r, id = QCG.Rares[npc], "rare" .. npc
         local level = r[R.level]
-        if level and level <= most and (show.elite or not r[R.elite]) and isPrey(r) and open(id) then
+        if level and level <= most and (self:Option("elite") or not r[R.elite]) and isPrey(r) and open(id) then
             local target = huntFor(npc, map)
             if target then out[#out + 1] = step(id, target, level) end
         end
@@ -271,7 +273,7 @@ function QCG:RarePrey()
 end
 QCG.RaresKilled = function() return mine().killed end -- for tools/test
 local function lookRound()
-    if not (QCG.EachNear and (QCG.db.show.rares or QCG.db.radarRares)) then return end
+    if not (QCG.EachNear and (QCG:Option("rares") or QCG.db.radarRares)) then return end
     local w = mine()
     QCG:EachNear(QCG:RarePrey(), function(id, _, unit, dead)
         local npc = tonumber(id:sub(2))
@@ -320,9 +322,12 @@ local function lookedAt(x, me, now)
 end
 
 function QCG:CheckErrands()
-    if not (self.db and self.db.show) then return end
+    if not self.db then return end
     lookRound()
-    if not self.db.guideZone or self.db.guideZone ~= "m" .. tostring(C_Map.GetBestMapForUnit("player")) then return end
+    local key = self.db.guideZone
+    if not key then return end
+    local map = self.GuideMap and self:GuideMap(key) or tonumber(key:match("^m(%d+)$")) -- none for a dungeon: its errands are along the way
+    if map and map ~= C_Map.GetBestMapForUnit("player") then return end
     if UnitOnTaxi and UnitOnTaxi("player") or not self.GuideErrands then return end
     local me, moved = {}, false
     me.cont, me.north, me.west = self:PlayerWorldPos()

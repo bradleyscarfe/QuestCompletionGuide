@@ -10,24 +10,27 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 
 ## Using it
 
-- `/qcg` opens the quest list. It follows the zone you are in; the zone field
-  picks another zone or "All zones". Hover a quest for where it starts, what it
-  needs, its chain, quest items and rewards. Click it for a waypoint to the giver.
-- The filter button (right of the search box) turns quest types (dungeon, raid, class, profession,
-  seasonal, PvP, repeatable) on or off, and chooses whether completed, not yet
-  available and missed quests are listed.
-- Pick a zone or dungeon in the quest list, then press Open guide: the guide plans every
-  quest you have left there, after the prerequisites and breadcrumbs that start
-  elsewhere, and shows the step you're on with the ones after it below.
-- The kind of guide is picked at the bottom left of the quest list:
-  - Completionist: zone by zone, every quest, no breadcrumb skipped. The one described below.
-  - Dungeon quests: dungeon by dungeon from the lowest level up, every quest of the dungeons you tick under
-    "Dungeons", with the chains that unlock them wherever those are. Other quests only where the way passes them.
-    Dungeons are ticked to begin with, raids aren't. A dungeon waits until you are the level for its quests.
-  - Levelling: quests only, picked for XP per hour. It goes to the zone where the next hour gives the most XP, the
-    way there counted in, and leaves out what isn't worth its time: far trips for one quest, long chains, mobs well
-    above you. When another zone is clearly better, it moves on. It ends at the highest level.
-  Nothing is kept of how far a guide was: switch, and it is worked out from your quests as they are now.
+- `/qcg` opens the guide setup, the one place a guide is started. Its steps:
+  1. The kind of guide:
+     - Completionist: zone by zone, every quest, no breadcrumb skipped. The one described below.
+     - Dungeon quests: every quest of the dungeons you choose, with the chains that unlock them wherever those are.
+       Other quests only where the way passes them. A dungeon waits until you are the level for its quests.
+     - Levelling: quests only, picked for XP per hour, the way there counted in. It leaves out what isn't worth its
+       time: far trips for one quest, long chains, mobs well above you. When another zone is clearly better it finishes
+       what you have taken and moves on. It ends at the highest level.
+  2. Options, kept for each kind of guide: elite and group quests, the auction house, skipping quests you have
+     outlevelled (grey ones that no other quest needs), rares, and exploring the zone.
+  3. For a dungeon guide, which dungeons. They are ticked to begin with, raids aren't.
+  4. Where to begin, with the best for your level first: for the completionist the zones with the most to do around your
+     level, or any zone, dungeon, class or profession from the list; for levelling the zones that give the most XP per
+     hour, as reckoned; for dungeons the ones closest to your level. Levelling and dungeon guides go on to the next by themselves.
+  Nothing is kept of how far a guide was: it is worked out from your quests as they are now.
+- `/qcg quests` opens the quest list, which is only for looking: every quest your character can ever do, completed ones too. It
+  follows the zone you are in; the zone field picks another zone or "All zones". Hover a quest for where it starts, what it
+  needs, its chain, quest items and rewards. Click it for a waypoint to the giver. Its search and filters change nothing in the guide.
+- `/qcg options` opens the options: those of your guide, the kinds of quests for the guide and the maps (dungeon, raid,
+  class, profession, seasonal, PvP, repeatable), and the settings of the maps, the compass and the radar.
+  Buttons at the top of each window open the others, and one at the top of the guide opens the setup.
 - The top of the guide counts its quests that are done, also those that lead there from other zones. A quest counts
   once it is handed in. Levelling only says how many are worth doing here now.
 - A step is one thing: one person to talk to, one object to use or one place to go. The name is
@@ -39,14 +42,14 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   guide's icon in a tan circle, or only the circle where one person, mob or object is. The circle is where the game
   itself has the quest. A rare or a place to discover shows only when the step has it, a rare with the way it
   patrols, and a navy circle when it is on the way. Point at one for what to do there; click for a waypoint.
-  "Current step" in Filters (or `/qcg area`) turns it off.
+  "Current step" in the options (or `/qcg area`) turns it off.
 - Uncovering the zone's map and checking for its rares are steps too, "Discover Skull Rock" and "Look for
   Morgaine the Sly", part of the route like the quests. A place is done when the game has it
   uncovered. A rare is done for good when you kill it, or for now once you have looked in up to three of the places
   it can be; Re-plan looks again for those you didn't find. Hover a rare for what it drops. Any rare that
   comes near, killed before or not, is listed first under the compass or the radar, with a silver dragon around its
-  portrait, whatever the step is (Filters > Radar > Rares near you). What is more than
-  three levels above you waits, and Filters > Also in the guide turns either off.
+  portrait, whatever the step is ("Rares near you" in the options). What is more than
+  three levels above you waits, and the guide's options turn either off.
 - Walk among the mobs of a later step and it joins the step you're on, until you leave them.
 - The steps you're shown stay as they are unless something you did opens, closes or
   drops a quest, or a new route is clearly better (shorter, or more in level order).
@@ -60,8 +63,8 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - The skip button at the top skips the step you're on. That leaves its quests, and those that need them,
   out of the guide; put them back at the bottom of the guide, or just take them in the game. Skipping a
   trip only drops the trip. When an elite or group quest shares a step with others it has a skip button of
-  its own. An elite the data doesn't know is remembered once you target it. "Elite and group quests" in
-  Filters leaves them all out at once.
+  its own. An elite the data doesn't know is remembered once you target it. Without "Elite and group
+  quests" in the options they are all left out.
 - Where quests close each other (the same quest from several people, or two ways to go on),
   the step says "Choose one" with who gives each. Click one to have the route use it, or
   just take one in the game. When one of them leads to more quests, the step says how many,
@@ -70,8 +73,8 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   accept, turn in, travel, buy, destroy. Objectives start with a summary of who to
   kill and what to loot, then a line each with the game's own count, like the
   quest tracker. A finished line goes; one of several kills or items to collect keeps a tick until the rest are done. Hover a line for the quest.
-- Every guide, zone or dungeon, is made by the same rules, for what is switched on in Filters:
-  1. The auction house first, when something the quests need can be bought there. The step's tooltip has the list.
+- Every guide, zone or dungeon, is made by the same rules, for what is switched on in the options:
+  1. The auction house first, when something the quests need can be bought there and the option is on. The step's tooltip has the list.
      Skip it, or close the auction house, and it is gone.
   2. Then what other zones have for this one: quests given out there that lead here or take place here, and
      breadcrumbs. As many as the quest log holds.
@@ -91,7 +94,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   maps show it becomes a radar. What the step is after that comes near you is listed under it with its
   portrait: anything with a nameplate, what you target or point at, things you can interact with, and
   rares the game marks on the minimap. It finds mobs by their nameplates, so it keeps enemy
-  nameplates on, as far as the game lets them reach, from when you log in (Filters > Radar; turning it off puts them
+  nameplates on, as far as the game lets them reach, from when you log in (in the options; turning it off puts them
   back as you had them). The five nearest are listed, nearest first, until they are dead or out of
   range, and a click on one targets it. Out of a fight a click on the radar looks for the step's mobs by
   name, without a nameplate or the mouse on them: it targets one of each kind that is near and lists it. Clicking a quest, a map pin or a line of the guide that names
@@ -111,7 +114,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - The world map shows a pin on every quest giver with a quest you can take now.
 - `/qcg map` turns the pins on or off; `/qcg status` (what the addon sees), `/qcg sync` reads your completed quests again.
 
-Quests you can't take are hidden everywhere unless you ask for them in Filters:
+Quests you can't take are hidden on the maps and in the guide:
 other classes and races, professions you haven't learned (or not at the skill
 needed), quests above your level, quests that ask for reputation, Legacy Points
 or riding you don't have, and holiday quests while their holiday isn't
@@ -119,7 +122,7 @@ on the calendar. When you talk to a quest giver and a quest isn't on offer, it i
 hidden too, until it is offered, your next level or `/qcg sync`. In the guide, a quest whose prerequisite you can't take yet is
 left out too; it shows up once you can.
 
-Quest status: available (yellow), in your log (blue), not yet (grey: a
+Quest status: available (tan), in your log (white), not yet (grey: a
 prerequisite or level is missing), missed (red: a breadcrumb you skipped, or a
 quest closed by another one you took), completed (green).
 
@@ -138,7 +141,7 @@ See `docs/data-sources.md` for where the data comes from and
 The windows are built with Quartermaster's widgets and look, but the two addons stay apart: `Widgets/` is this
 addon's own copy, and it never reads Quartermaster in game. To bring over a newer version:
 
-    python3 tools/sync_widgets.py <Quartermaster's folder>
+    python3 tools/sync_widgets.py <Quartermaster's folder> [widget ...]
 
 Don't edit `Widgets/*.lua` by hand. `UI.lua` holds the little the widgets need from their addon. The badge and the
 picture behind the windows are this addon's own: `tools/media/make_guide_icons.py`, `tools/media/make_window_art.py`; so is the

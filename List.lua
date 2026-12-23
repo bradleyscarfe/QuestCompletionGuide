@@ -1,5 +1,6 @@
 --[[ The quest list window: one zone (or every zone) at a time, with each quest's status for this
-character. Hover a row for the full details; click it to put a waypoint on its quest giver. ]]--
+character. It is only for looking at quests: its search and filters change nothing in the guide, and a guide is
+started in the guide setup (Setup.lua). Hover a row for the full details; click it to put a waypoint on its quest giver. ]]--
 local _, QCG = ...
 if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
 local Widget = QCG.UI.Widget
@@ -13,8 +14,7 @@ local CLASS_SORTS = { [-61] = 1, [-81] = 1, [-82] = 1, [-141] = 1, [-161] = 1, [
 local PROF_SORTS = { [-24] = 1, [-101] = 1, [-121] = 1, [-181] = 1, [-182] = 1, [-201] = 1, [-264] = 1, [-304] = 1, [-324] = 1 }
 local KALIMDOR, EASTERN_KINGDOMS = 1414, 1415
 
-local frame, list, searchBox, zoneField, picker, progressText, statusText
-local modeField, dungeonButton, dungeonMenu, actions
+local frame, list, searchBox, zoneField, progressText, statusText
 local groups             -- zone key -> { name, section, quests = {ids} }
 
 ---------------------------------------------------------------------- zone groups
@@ -66,8 +66,7 @@ local function currentKey()
     end
 end
 
--- Shared with the guide window.
-QCG.SECTIONS = SECTIONS
+-- Shared with the guide and its setup.
 function QCG:GetGroups()
     if not groups then buildGroups() end
     return groups
@@ -77,18 +76,19 @@ function QCG:CurrentZoneKey()
     return currentKey()
 end
 
--- The zone picked in the list; "here" and "all zones" mean where you are now.
-function QCG:PickedZoneKey()
-    local key = self.db.listZone
-    if not key or key == "auto" or key == "all" then key = self:CurrentZoneKey() end
-    return key
+---------------------------------------------------------------------- building the view
+-- Whether the filters let the kind of quest show.
+local function kindShown(qid)
+    for _, cat in ipairs(QCG.CATEGORIES) do
+        if not QCG.db.listShow[cat.key] and QCG:InCategory(qid, cat) then return false end
+    end
+    return true
 end
 
----------------------------------------------------------------------- building the view
 local function visible(qid, search)
     local status = QCG:Status(qid)
     if status == "other" or status == "unavailable" or status == "unknown" then return false, status end
-    if not QCG:CategoryShown(qid) then return false, status end
+    if not kindShown(qid) then return false, status end
     local db = QCG.db
     local shown = not ((status == "done" and not db.listDone) or (status == "locked" and not db.listLocked)
         or (status == "missed" and not db.listMissed) or (QCG.CANT_TAKE[status] and not db.listCantTake))
@@ -115,7 +115,7 @@ local function addGroup(entries, g, search, oneCard)
     for _, qid in ipairs(g.quests) do
         local ok, status = visible(qid, search)
         if status ~= "other" and status ~= "unavailable" and status ~= "unknown" and not QCG.CANT_TAKE[status]
-            and status ~= "missed" and QCG:CategoryShown(qid) then
+            and status ~= "missed" and kindShown(qid) then
             total = total + 1
             if status == "done" then done = done + 1 end
         end
@@ -177,28 +177,34 @@ end
 local function showZone(key)
     QCG.db.listZone = key
     list.offset = 0
-    picker:Hide()
     QCG:RefreshList()
 end
 
 ---------------------------------------------------------------------- the zone picker
--- Two columns: where you are, everywhere and the kinds of zones; and the zones of the kind the mouse is on.
+-- Two columns under a field: the kinds of zones, and the zones of the kind the mouse is on.
 local KIND_WIDTH, ZONE_WIDTH, PICKER_ROWS = 176, 240, 14
 
-local function createPicker()
-    picker = CreateFrame("Frame", nil, frame)
+-- `chosen()` gives the key that is ticked, `pick(key)` is told which one was clicked. `more`: what can be picked besides
+-- the zones, { { text, key } }. Used by the guide setup too.
+function QCG:CreateZonePicker(field, chosen, pick, more)
+    if not groups then buildGroups() end
+    local popup = CreateFrame("Frame", nil, field:GetParent())
     local pad, height = Widget.MENU_PAD, PICKER_ROWS * Widget.MENU_ROW
-    picker:SetSize(KIND_WIDTH + ZONE_WIDTH + 4 * pad, height + 2 * pad)
-    picker:SetFrameStrata("DIALOG")
-    picker:EnableMouse(true)
-    Widget.SetPopup(picker)
-    picker:SetPoint("TOPLEFT", zoneField, "BOTTOMLEFT", 0, -pad)
-    local rule = Widget.CreateTexture(picker, "ARTWORK")
+    popup:SetSize(KIND_WIDTH + ZONE_WIDTH + 4 * pad, height + 2 * pad)
+    popup:SetFrameStrata("DIALOG")
+    popup:EnableMouse(true)
+    Widget.SetPopup(popup)
+    popup:SetPoint("TOPLEFT", field, "BOTTOMLEFT", 0, -pad)
+    local rule = Widget.CreateTexture(popup, "ARTWORK")
     Widget.SetColor(rule, COLORS.rule)
     rule:SetSize(Widget.LINE, height + 2 * pad - 2 * Widget.OUTLINE)
     rule:SetPoint("TOPLEFT", KIND_WIDTH + 2 * pad, -Widget.OUTLINE)
 
-    local zones = Widget.List:New(picker, { width = ZONE_WIDTH, height = height, rowHeight = Widget.MENU_ROW,
+    local function choose(key)
+        popup:Hide()
+        pick(key)
+    end
+    local zones = Widget.List:New(popup, { width = ZONE_WIDTH, height = height, rowHeight = Widget.MENU_ROW,
         createRow = function(row)
             Widget.AddRowHighlight(row)
             row.text = Widget.CreateText(row, "QuestCompletionGuideFontBody")
@@ -208,12 +214,12 @@ local function createPicker()
             row.tick:SetSize(12, 12)
             row.tick:SetPoint("RIGHT", -SPACE.s10, 0)
             Widget.SetColor(row.tick, COLORS.accent)
-            row:SetScript("OnClick", function(self) showZone(self.entry.key) end)
+            row:SetScript("OnClick", function(self) choose(self.entry.key) end)
         end,
         updateRow = function(row, entry)
             if not entry then return end
             row.text:SetText(entry.name)
-            row.tick:SetShown(entry.key == QCG.db.listZone)
+            row.tick:SetShown(entry.key == chosen())
         end })
     zones:SetPoint("TOPLEFT", KIND_WIDTH + 3 * pad, -pad)
 
@@ -226,12 +232,12 @@ local function createPicker()
         local entries, at = {}, nil
         for _, g in pairs(groups) do if g.section == section then entries[#entries + 1] = g end end
         table.sort(entries, function(a, b) return a.name < b.name end)
-        for i, g in ipairs(entries) do if g.key == QCG.db.listZone then at = i end end
+        for i, g in ipairs(entries) do if g.key == chosen() then at = i end end
         zones.offset = math.max(0, (at or 0) - PICKER_ROWS)
         zones:SetEntries(entries)
     end
     local function kind(text, section, key)
-        local item = Widget.CreateMenuItem(picker)
+        local item = Widget.CreateMenuItem(popup)
         item:SetPoint("TOPLEFT", pad, -pad - #kinds * Widget.MENU_ROW)
         item:SetWidth(KIND_WIDTH)
         item.text:SetText(text)
@@ -246,115 +252,27 @@ local function createPicker()
             chevron:SetPoint("RIGHT", -SPACE.s8, 0)
             item.OnHover = function() open(section) end
         end
-        item:SetScript("OnClick", function() if key then showZone(key) else open(section) end end)
+        item:SetScript("OnClick", function() if key then choose(key) else open(section) end end)
         kinds[#kinds + 1] = item
     end
-    kind("Where I am", nil, "auto")
-    kind("All zones", nil, "all")
+    for _, other in ipairs(more or {}) do kind(other.text, nil, other.key) end
     for _, section in ipairs(SECTIONS) do kind(section, section) end
 
-    picker:SetScript("OnShow", function()
-        for _, item in ipairs(kinds) do item.tick:SetShown(item.key ~= nil and item.key == (QCG.db.listZone or "auto")) end
-        local g = groups[QCG.db.listZone] or groups[currentKey() or ""]
+    popup:SetScript("OnShow", function()
+        for _, item in ipairs(kinds) do item.tick:SetShown(item.key ~= nil and item.key == chosen()) end
+        local g = groups[chosen()] or groups[currentKey() or ""]
         open(g and g.section or SECTIONS[1])
-        Widget.PointChevron(zoneField.chevron, "up")
-        Widget.SetWellState(zoneField, "focus")
+        Widget.PointChevron(field.chevron, "up")
+        Widget.SetWellState(field, "focus")
     end)
-    picker:SetScript("OnHide", function()
-        Widget.PointChevron(zoneField.chevron, "down")
-        Widget.SetWellState(zoneField, "normal")
+    popup:SetScript("OnHide", function()
+        Widget.PointChevron(field.chevron, "down")
+        Widget.SetWellState(field, "normal")
     end)
-    picker:Hide()
-    Widget.HideOnClickOutside(picker, { zoneField })
-end
-
----------------------------------------------------------------------- the dungeons of the dungeon guide
--- One line each with a tick: the level the guide goes there, the name, and how many of its quests are done.
-local DUNGEON_WIDTH, DUNGEON_ROWS = 320, 16
-
-local function createDungeonMenu()
-    local pad, row = Widget.MENU_PAD, Widget.MENU_ROW
-    dungeonMenu = CreateFrame("Frame", nil, frame)
-    dungeonMenu:SetSize(DUNGEON_WIDTH + 2 * pad, (DUNGEON_ROWS + 1) * row + 4 * pad)
-    dungeonMenu:SetFrameStrata("DIALOG")
-    dungeonMenu:EnableMouse(true)
-    Widget.SetPopup(dungeonMenu)
-    dungeonMenu:SetPoint("BOTTOMLEFT", dungeonButton, "TOPLEFT", 0, pad)
-
-    local dungeons
-    local function refresh()
-        local entries, raids = { { title = "Dungeons" } }, false
-        for _, d in ipairs(QCG:DungeonList()) do
-            if d.raid and not raids then raids, entries[#entries + 1] = true, { title = "Raids" } end
-            entries[#entries + 1] = d
-        end
-        dungeons:SetEntries(entries)
-    end
-    dungeons = Widget.List:New(dungeonMenu, { width = DUNGEON_WIDTH, height = DUNGEON_ROWS * row, rowHeight = row,
-        createRow = function(line)
-            Widget.AddRowHighlight(line)
-            line.level = Widget.CreateText(line, "QuestCompletionGuideFontSmall", "RIGHT")
-            line.level:SetPoint("LEFT", SPACE.s6, 0)
-            line.level:SetWidth(SPACE.s20)
-            line.tick = Widget.CreateTexture(line, "OVERLAY", 0, Widget.CHECK)
-            line.tick:SetSize(12, 12)
-            line.tick:SetPoint("RIGHT", -SPACE.s10, 0)
-            Widget.SetColor(line.tick, COLORS.accent)
-            line.count = Widget.CreateText(line, "QuestCompletionGuideFontSmall", "RIGHT")
-            line.count:SetPoint("RIGHT", -SPACE.s32, 0)
-            line.count:SetWidth(40)
-            line.text = Widget.CreateText(line, "QuestCompletionGuideFontBody")
-            line:SetScript("OnClick", function(self)
-                if not self.entry or self.entry.title then return end
-                QCG:ChooseDungeon(self.entry.area, not self.entry.chosen)
-                refresh()
-            end)
-        end,
-        updateRow = function(line, d)
-            if not d then return end
-            line:EnableMouse(not d.title)
-            line.text:SetFontObject(d.title and "QuestCompletionGuideFontH2" or "QuestCompletionGuideFontBody")
-            line.text:ClearAllPoints()
-            line.text:SetPoint("LEFT", d.title and SPACE.s10 or SPACE.s32, 0)
-            line.text:SetPoint("RIGHT", line.count, "LEFT", -SPACE.s6, 0)
-            line.text:SetText(d.title or d.name)
-            Widget.SetTextColor(line.text, d.title and COLORS.accent or d.chosen and COLORS.text or COLORS.textMuted)
-            line.level:SetText(d.level or "")
-            line.count:SetText(d.title and "" or d.done .. "/" .. d.quests)
-            line.tick:SetShown(d.chosen == true)
-        end })
-    dungeons:SetPoint("TOPLEFT", pad, -pad)
-
-    local rule = Widget.CreateTexture(dungeonMenu, "ARTWORK")
-    Widget.SetColor(rule, COLORS.rule)
-    rule:SetHeight(Widget.LINE)
-    rule:SetPoint("BOTTOMLEFT", pad, 2 * pad + row)
-    rule:SetPoint("BOTTOMRIGHT", -pad, 2 * pad + row)
-    for i, text in ipairs({ "All dungeons", "None" }) do
-        local item = Widget.CreateMenuItem(dungeonMenu)
-        item:SetPoint("BOTTOMLEFT", pad + (i - 1) * DUNGEON_WIDTH / 2, pad)
-        item:SetWidth(DUNGEON_WIDTH / 2)
-        item.text:SetText(text)
-        item:SetScript("OnClick", function()
-            for _, d in ipairs(QCG:DungeonList()) do
-                if i == 2 or not d.raid then QCG:ChooseDungeon(d.area, i == 1) end
-            end
-            refresh()
-        end)
-    end
-    dungeonMenu:SetScript("OnShow", refresh)
-    dungeonMenu:Hide()
-    Widget.HideOnClickOutside(dungeonMenu, { dungeonButton })
-end
-
--- The kind of guide, and what goes with it.
-local function showMode()
-    if not modeField then return end
-    local mode = QCG:GuideMode()
-    modeField:SetValue(mode)
-    dungeonButton:SetShown(mode == "dungeon")
-    if mode ~= "dungeon" then dungeonMenu:Hide() end
-    actions:Layout()
+    popup:Hide()
+    Widget.HideOnClickOutside(popup, { field })
+    field:SetScript("OnClick", function() popup:SetShown(not popup:IsShown()) end)
+    return popup
 end
 
 ---------------------------------------------------------------------- the filters
@@ -364,30 +282,18 @@ local function filterItems()
         items[#items + 1] = { text = text, checked = where[key], keepOpen = true, onClick = function(info)
             where[key] = not where[key]
             info.checked = where[key]
-            QCG:Invalidate()
+            list.offset = 0
+            QCG:RefreshList()
         end }
     end
     items[1] = { title = "Quest types" }
-    for _, cat in ipairs(QCG.CATEGORIES) do toggle(cat.label, db.show, cat.key) end
+    for _, cat in ipairs(QCG.CATEGORIES) do toggle(cat.label, db.listShow, cat.key) end
     items[#items + 1] = { separator = true }
-    items[#items + 1] = { title = "Also in the guide" }
-    toggle("Discovering the map", db.show, "places")
-    toggle("Looking for rares", db.show, "rares")
-    items[#items + 1] = { separator = true }
-    items[#items + 1] = { title = "List" }
+    items[#items + 1] = { title = "Also show" }
     toggle("Completed", db, "listDone")
     toggle("Waiting on another quest", db, "listLocked")
     toggle("Can't be taken yet", db, "listCantTake")
     toggle("Can no longer be done", db, "listMissed")
-    items[#items + 1] = { separator = true }
-    items[#items + 1] = { title = "Maps" }
-    toggle("Quest givers", db, "mapPins")
-    toggle("Quests that aren't open yet", db, "mapLocked")
-    toggle("Current step", db, "areas")
-    items[#items + 1] = { separator = true }
-    items[#items + 1] = { title = "Radar" }
-    toggle("Enemy nameplates always on", db, "radarPlates")
-    toggle("Rares near you", db, "radarRares")
     return items
 end
 
@@ -441,12 +347,15 @@ end
 
 local function createFrame()
     if not groups then buildGroups() end
+    local links = QCG.WindowLinks and QCG:WindowLinks("quests") -- a new file: missing until the game is restarted
     frame = Widget.Window:New(UIParent, { name = "QuestCompletionGuideList", title = "Quests",
+        buttons = links,
         width = Widget.MAIN_WIDTH, height = Widget.MAIN_HEIGHT, stayInCombat = true, art = "Quests" })
     -- It opens in the middle and stays where you drag it: not in the row of Quartermaster's windows.
     frame:SetPoint("CENTER")
     frame.dragged = true
     frame:HookScript("OnHide", function(self) self.dragged = true end)
+    if links then QCG:DrawLinks(links) end
     progressText = frame.footer:AddText("LEFT")
     statusText = frame.footer:AddText("RIGHT")
     Widget.SetTextColor(statusText, COLORS.textMuted)
@@ -457,8 +366,8 @@ local function createFrame()
     bar:SetPoint("TOPLEFT")
     zoneField = Widget.Dropdown:New(bar, { width = 240, maxRows = 1 })
     zoneField:SetPoint("LEFT")
-    zoneField:SetScript("OnClick", function() picker:SetShown(not picker:IsShown()) end)
-    createPicker()
+    QCG:CreateZonePicker(zoneField, function() return QCG.db.listZone or "auto" end, showZone,
+        { { text = "Where I am", key = "auto" }, { text = "All zones", key = "all" } })
     local filters
     local button = bar:AddButton("columns", "Filters", function(self) filters:Toggle(self, "BOTTOMRIGHT", filterItems()) end)
     filters = Widget.Menu:New(frame, 260, { button })
@@ -471,30 +380,12 @@ local function createFrame()
 
     local top = Widget.TOOLBAR_HEIGHT + Widget.CARD_GAP
     list = Widget.List:New(content, { width = width, height = Widget.MAIN_HEIGHT - Widget.TITLE_HEIGHT - Widget.STATUS_HEIGHT
-        - 2 * Widget.CONTENT_PAD - top - Widget.ACTIONS_SPACE,
+        - 2 * Widget.CONTENT_PAD - top,
         rowHeight = Widget.TABLE_ROW_HEIGHT, cards = true, headings = true, createRow = createRow, updateRow = updateRow })
     list:SetPoint("TOPLEFT", 0, -top)
 
-    actions = Widget.PlaceActions(Widget.ActionRow:New(content), content)
-    if QCG.MODES then -- a new file: missing until the game is restarted
-        modeField = Widget.Dropdown:New(actions, { width = 160, maxRows = #QCG.MODES, onPick = function(mode)
-            QCG:SetGuideMode(mode)
-            showMode()
-        end })
-        modeField:SetOptions(QCG.MODES)
-        actions:Add(modeField, "LEFT")
-        dungeonButton = actions:Add(Widget.Button:New(actions, "Dungeons", nil, nil, function()
-            dungeonMenu:SetShown(not dungeonMenu:IsShown())
-        end), "LEFT")
-        createDungeonMenu()
-        showMode()
-    end
-    actions:Add(Widget.Button:New(actions, "Open guide", nil, nil, function()
-        QCG:OpenGuide(QCG:PickedZoneKey())
-    end):MakeMain(), "RIGHT")
     frame:HookScript("OnShow", function()
         statusText:SetText("")
-        showMode()
         QCG:RefreshList()
     end)
 end

@@ -12,7 +12,11 @@ if not QCG.UI then return end -- new files: missing until the game is restarted 
 local F, FLAG = QCG.QuestFields, QCG.FLAG
 local band = bit.band
 
-QCG.MODES = { { value = "complete", text = "Completionist" }, { value = "dungeon", text = "Dungeon quests" }, { value = "level", text = "Levelling" } }
+QCG.MODES = {
+    { value = "complete", text = "Completionist", tip = "Every quest in the game, one zone at a time. No breadcrumb is missed and every chain is finished." },
+    { value = "dungeon", text = "Dungeon quests", tip = "All quests of the dungeons you choose, with every chain that unlocks them. Other quests only on the way." },
+    { value = "level", text = "Levelling", tip = "The quests that give the most experience for your time. Goes on to the next zone when that is quicker." },
+}
 
 -- What the levelling guide reckons with: seconds, and experience as Classic gives it.
 QCG.PACE = {
@@ -22,6 +26,8 @@ QCG.PACE = {
     drops = 2.5,       -- mobs killed for each item looted
     object = 12,       -- to find and use one object
     talk = 8,          -- to take a quest or hand one in
+    group = 2,         -- that many times longer for a quest that asks for a group
+    errand = 60,       -- to buy what is needed at an auction house
     unknown = 180,     -- to find out what a quest wants, or where, when that isn't known
     above = 3,         -- quests up to so many levels above yours
     worth = 0.7,       -- a quest stays when it gives at least this share of the guide's experience an hour
@@ -144,10 +150,15 @@ end
 ---------------------------------------------------------------------- what a guide takes in
 local function harder(qid) return (QCG:Get(qid, "level") or 0) - (UnitLevel("player") or 1) end
 
--- A quest for one player that isn't too hard, for the levelling guide. What needs a group is slow.
-local function soloable(qid)
-    return not QCG:GroupKind(qid) and not QCG:Get(qid, "inst") and QCG:CategoryShown(qid) and harder(qid) <= QCG.PACE.above
+-- A quest outside dungeons that isn't too hard, for the levelling guide. Those for a group only with that option on.
+local function suits(qid)
+    local kind = QCG:GroupKind(qid)
+    return kind ~= "dungeon" and kind ~= "raid" and not QCG:Get(qid, "inst") and QCG:CategoryShown(qid) and harder(qid) <= QCG.PACE.above
 end
+local function worthIt(qid) return suits(qid) and not QCG:OutLevelled(qid) end
+-- The leg you are about to leave for a better zone: what you have taken there is finished first, and nothing new taken.
+local leaving
+function QCG:LeavingLeg() return leaving end
 
 -- The quests to hand in on each map. Built once.
 local endingOn
@@ -175,13 +186,16 @@ local RULES = {}
 --[[ The rules of a leg, for BuildGuide:
 allows(qid, reason)  whether a quest may be in it (reason: what it is needed for, or nil)
 targets(key)         the quests it is for
+errands(key, in)     what else there is to do on the way (World.lua); without it that is what its map has
 more(key, in, open)  others that go with them: called again until it finds none. in[qid] = in the guide (true) or left
                      out (false); open(qid) = whether what comes before it is in the guide or done ]]--
 RULES.level = {
-    allows = function(qid) return soloable(qid) end,
+    allows = suits,
     targets = function(key)
         local out = {}
-        for _, qid in ipairs(legGroup(key).quests) do if soloable(qid) then out[#out + 1] = qid end end
+        for _, qid in ipairs(legGroup(key).quests) do
+            if worthIt(qid) and (key ~= leaving or QCG:Status(qid) == "active") then out[#out + 1] = qid end
+        end
         return out
     end,
     -- What takes place in the zone or ends there: errands and breadcrumbs into it, and what you carry.
@@ -189,7 +203,7 @@ RULES.level = {
         local out, map = {}, idOf(key)
         for _, list in ipairs({ QCG:QuestsTakingPlaceOn(map), handedInOn(map) }) do
             for _, qid in ipairs(list) do
-                if has[qid] == nil and soloable(qid) and (QCG:Status(qid) == "active" or giverOf(qid) and takerOf(qid)
+                if has[qid] == nil and worthIt(qid) and (QCG:Status(qid) == "active" or key ~= leaving and giverOf(qid) and takerOf(qid)
                     and (openTo(qid) or QCG:Status(qid) == "locked" and open(qid))) then out[#out + 1] = qid end
             end
         end
@@ -203,34 +217,60 @@ local function close(sp, places)
     for _, p in ipairs(places) do if p.cont == sp.cont and apart(p, sp) <= NEAR then return true end end
     return false
 end
+-- Where a dungeon's guide goes: the way in, and for each quest who gives it, who takes it and the nearest place it is done.
+local function placesOf(key, has)
+    local places = { doorOf(idOf(key)) }
+    for qid, on in pairs(has) do
+        if on then
+            local from, to = giverOf(qid), takerOf(qid)
+            places[#places + 1] = from
+            places[#places + 1] = to
+            for _, t in ipairs(QCG:ObjectiveTargets(qid)) do
+                local best, bestD
+                for _, sp in ipairs(t.spots) do
+                    local d = from and apart(from, sp) or 0
+                    if not best or d < bestD then best, bestD = sp, d end
+                end
+                places[#places + 1] = best
+            end
+        end
+    end
+    return places
+end
 RULES.dungeon = {
     allows = function() return true end, -- it is in a chain that leads to a dungeon quest, or on the way
     targets = function(key)
         local out = {}
-        for _, qid in ipairs(legGroup(key).quests) do if wanted(qid) then out[#out + 1] = qid end end
+        for _, qid in ipairs(legGroup(key).quests) do if wanted(qid) and not QCG:OutLevelled(qid) then out[#out + 1] = qid end end
         return out
     end,
-    more = function(key, has, open)
-        local out, places = {}, { doorOf(idOf(key)) }
-        for qid, on in pairs(has) do
-            if on then
-                local from, to = giverOf(qid), takerOf(qid)
-                places[#places + 1] = from
-                places[#places + 1] = to
-                for _, t in ipairs(QCG:ObjectiveTargets(qid)) do
-                    local best, bestD
-                    for _, sp in ipairs(t.spots) do
-                        local d = from and apart(from, sp) or 0
-                        if not best or d < bestD then best, bestD = sp, d end
+    errands = function(key, has)
+        local out, maps = {}, {}
+        if not (QCG.ErrandsOn and (QCG:Option("rares") or QCG:Option("places"))) then return out end
+        local places = placesOf(key, has)
+        for _, p in pairs(places) do if p.map then maps[#maps + 1] = p.map end end
+        table.sort(maps)
+        for i, map in ipairs(maps) do
+            if map ~= maps[i - 1] then
+                for _, x in ipairs(QCG:ErrandsOn(map)) do
+                    for _, sp in ipairs(x.target.spots) do
+                        if close(sp, places) then out[#out + 1] = x; break end
                     end
-                    places[#places + 1] = best
                 end
             end
         end
+        return out
+    end,
+    more = function(key, has, open)
+        local out, places = {}, placesOf(key, has)
+        -- What you took on the way is finished, also once nothing else leads past it.
+        for qid in pairs(QCG:InRoute(key)) do
+            if has[qid] == nil and QCG:Status(qid) == "active" then out[#out + 1] = qid end
+        end
         for qid in pairs(QCG.Quests) do
-            if has[qid] == nil and close(giverOf(qid), places) and close(takerOf(qid), places) and not QCG:Get(qid, "inst")
+            if has[qid] == nil and QCG:Status(qid) ~= "active" and close(giverOf(qid), places) and close(takerOf(qid), places) and not QCG:Get(qid, "inst")
                 and QCG:GroupKind(qid) ~= "dungeon" and QCG:GroupKind(qid) ~= "raid" and QCG:CategoryShown(qid) and harder(qid) <= QCG.PACE.above
-                and (openTo(qid) or QCG:Status(qid) == "locked" and open(qid)) then
+                and not QCG:OutLevelled(qid) and (openTo(qid) or QCG:Status(qid) == "locked" and open(qid)) then
                 local all = true
                 for _, t in ipairs(QCG:ObjectiveTargets(qid)) do
                     local one = #t.spots == 0
@@ -264,6 +304,7 @@ function QCG:QuestXP(qid) return (self:Get(qid, "xp") or 0) * share(qid) end
 -- Seconds a step takes once you are there, and the experience it gives.
 local function effort(x)
     local P, qid = QCG.PACE, x.qid
+    if x.errand then return x.errand == "auction" and P.errand or x.errand == "rare" and P.kill or P.talk, 0 end
     if x.kind == "turnin" then return P.talk, QCG:QuestXP(qid) end
     local t = x.kind == "do" and x.target or x.starter
     if not t then return P.talk, 0 end
@@ -279,7 +320,8 @@ local function effort(x)
         kills = n * P.drops
     end
     local lvl = QCG:Get(qid, "level") or 1
-    return kills * P.kill * (1 + P.harder * math.max(0, harder(qid))), kills * (45 + 5 * lvl) * share(qid) * (#t.spots > 0 and 1 or 0)
+    local kind = QCG:GroupKind(qid)
+    return kills * P.kill * (1 + P.harder * math.max(0, harder(qid))) * (kind and P.group or 1), kills * (45 + 5 * lvl) * share(qid) * (#t.spots > 0 and 1 or 0)
         , #t.spots == 0
 end
 
@@ -303,8 +345,10 @@ function QCG:TrimRoute(steps, from, needs, breathe)
         seconds, xp = seconds + s + way(prev.spot, x.spot) / P.speed, xp + e
         before[x], after[prev] = prev, x
         prev = x
-        if not mine[x.qid] then mine[x.qid] = {}; quests[#quests + 1] = x.qid end
-        table.insert(mine[x.qid], x)
+        if not x.errand then -- what isn't a quest was asked for: it stays, whatever it takes
+            if not mine[x.qid] then mine[x.qid] = {}; quests[#quests + 1] = x.qid end
+            table.insert(mine[x.qid], x)
+        end
     end
     for _, qid in ipairs(quests) do
         for _, p in ipairs(needs[qid] or {}) do
@@ -430,6 +474,7 @@ events:SetScript("OnEvent", function() handedIn = handedIn + 1 end)
 local function signature(state)
     local parts = { QCG:GuideMode(), UnitLevel("player") or 0 }
     for _, cat in ipairs(QCG.CATEGORIES) do parts[#parts + 1] = QCG.db.show[cat.key] and 1 or 0 end
+    for _, option in ipairs(QCG.OPTIONS) do parts[#parts + 1] = QCG:Option(option.key) and 1 or 0 end
     if QCG:GuideMode() == "dungeon" then
         for _, d in ipairs(QCG:DungeonList()) do parts[#parts + 1] = d.chosen and d.area or "" end
     end
@@ -439,8 +484,9 @@ end
 
 local chosenFor, nothingFor -- the signatures the leg was chosen for, and for which there was none
 local waiting -- in words, why there is no leg
-local looking -- the search going on
+local looking -- the search for a zone going on
 local function go(key, why)
+    leaving = nil
     if key then
         nothingFor, waiting = nil, nil
         chosenFor = signature()
@@ -448,7 +494,7 @@ local function go(key, why)
         nothingFor, waiting = signature(true), why
     end
     if key ~= QCG.db.guideZone then
-        if key then QCG:ForgetRoute(key) end -- one from an earlier time there started somewhere else
+        if key and modeOf(key) ~= "complete" then QCG:ForgetRoute(key) end -- one from an earlier time there started somewhere else
         QCG.db.guideZone = key
         if QCG.GuideMoved then QCG:GuideMoved() end
     end
@@ -458,17 +504,33 @@ function QCG:LegState() return looking and "Looking for the quickest zone" or wa
 
 local function hasSteps(key) return #QCG:BuildGuide(key, nil, nil, "list") > 0 end
 
-local function nextDungeon()
-    local level, later, any = UnitLevel("player") or 1, nil, false
-    for _, d in ipairs(QCG:DungeonList()) do
+-- The dungeons you ticked that have something for you now, the one closest to your level first; at most `count`. And in
+-- words, why there are none.
+function QCG:BestDungeons(count)
+    local level, open, out, later, any = UnitLevel("player") or 1, {}, {}, nil, false
+    for _, d in ipairs(self:DungeonList()) do
         if d.chosen then
             any = true
-            if d.level > level then later = later or d
-            elseif d.done < d.quests and hasSteps("d" .. d.area) then return go("d" .. d.area) end
+            if d.level > level then later = later or d elseif d.done < d.quests then open[#open + 1] = d end
         end
     end
-    go(nil, later and string.format("Next is %s, at level %d", later.name, later.level)
-        or any and "Every quest of the dungeons you picked is done, or can't be done now" or "Tick a dungeon in the quest list: /qcg")
+    table.sort(open, function(a, b)
+        if a.level ~= b.level then return a.level > b.level end
+        if a.middle ~= b.middle then return a.middle > b.middle end
+        return a.name < b.name
+    end)
+    for _, d in ipairs(open) do
+        if #out == count then break end
+        d.key = "d" .. d.area
+        if hasSteps(d.key) then out[#out + 1] = d end
+    end
+    return out, later and string.format("Next is %s, at level %d", later.name, later.level)
+        or any and "Every quest of the dungeons you chose is done, or can't be done now" or "Choose a dungeon in the guide setup: /qcg"
+end
+
+local function nextDungeon()
+    local best, why = QCG:BestDungeons(1)
+    go(best[1] and best[1].key, why)
 end
 
 -- The experience a second of a zone's quests, by a rule of thumb: the quests you could take there now.
@@ -476,7 +538,7 @@ local function promise(zone, here)
     local P, xp, seconds, near = QCG.PACE, 0, QCG.PACE.start, nil
     for _, qid in ipairs(zone.quests) do
         local st = QCG:Status(qid)
-        if (st == "available" or st == "active" or st == "locked" and QCG:CanStillDo(qid)) and soloable(qid) and not QCG:IsSkipped(qid) then
+        if (st == "available" or st == "active" or st == "locked" and QCG:CanStillDo(qid)) and worthIt(qid) and not QCG:IsSkipped(qid) then
             local from = st == "active" and takerOf(qid) or giverOf(qid)
             if from and here.cont and st ~= "locked" then
                 local d = way(here, from)
@@ -495,13 +557,15 @@ local function promise(zone, here)
     return xp / (seconds + near / P.speed)
 end
 
--- The zone where quests give the most experience for the time they take, the way there included.
+--[[ Looks for the zones where quests give the most experience for the time they take, the way there included. It goes on
+over many frames, and works whatever guide you have. each(list, done) is told each time one is found: { { key, name, rate,
+weight, quests } }, the best first; rate is the experience an hour reckoned. `current`: the zone you are in with a guide,
+which has to be beaten by PACE.change. Returns the search; search.stop = true ends it. ]]--
 local SLICE = 6 -- milliseconds a frame
 local function clock() return debugprofilestop and debugprofilestop() or 0 end
 local finished = {} -- [leg] = the signature it had nothing to do with
-local function bestZone()
-    if looking then return end
-    local current, till = QCG.db.guideZone, 0
+local function findZones(each, current)
+    local till, found = 0, {}
     local function breathe() if clock() > till then coroutine.yield() end end
     local function search()
         local here, list = {}, {}
@@ -515,35 +579,67 @@ local function bestZone()
             end
         end
         table.sort(list, function(a, b) if a.rate ~= b.rate then return a.rate > b.rate end return a.key < b.key end)
-        local best, bestRate, seen
+        local seen
         local function look(key)
             if finished[key] == signature(true) then return end
             local steps, _, pace = QCG:BuildGuide(key, nil, nil, { trial = true, breathe = breathe })
-            local rate = #steps > 0 and pace and pace.xp > 0 and pace.xp / (pace.seconds + QCG.PACE.start) or nil
-            if rate and key == current then rate = rate * QCG.PACE.change end
-            if rate and (not best or rate > bestRate) then best, bestRate = key, rate end
+            if #steps == 0 or not pace or pace.xp <= 0 then return end
+            local z = { key = key, name = legGroup(key).name, rate = pace.xp / (pace.seconds + QCG.PACE.start) * 3600, quests = 0 }
+            z.weight = z.rate * (key == current and QCG.PACE.change or 1)
+            for _, x in ipairs(steps) do if x.kind == "turnin" then z.quests = z.quests + 1 end end
+            found[#found + 1] = z
+            table.sort(found, function(a, b) if a.weight ~= b.weight then return a.weight > b.weight end return a.key < b.key end)
+            each(found, false)
         end
         for i = 1, #list do
-            if i > QCG.PACE.zones and best then break end
+            if i > QCG.PACE.zones and found[1] then break end
             look(list[i].key)
             seen = seen or list[i].key == current
         end
         if current and not seen and modeOf(current) == "level" and legGroup(current) then look(current) end
-        return best
     end
-    local run = coroutine.create(search)
-    looking = run
+    local run, co = {}, coroutine.create(search)
+    local assumed, travel -- BuildGuide's notes on the guide it made: those of the guide you have are put back
     local function goOn()
-        if looking ~= run then return end
-        if QCG:GuideMode() ~= "level" then looking = nil; return end
+        if run.stop then return end
         till = clock() + SLICE
-        local ok, best = coroutine.resume(run)
-        if not ok then looking = nil; error(best, 0) end
-        if coroutine.status(run) ~= "dead" then C_Timer.After(0, goOn); return end
-        looking = nil
-        go(best, not best and "No quests left for your level. Try again a level up, or with more kinds of quests in the filters" or nil)
+        local ok, err = QCG:AsMode("level", function()
+            local mine, far = QCG.planAssumed, QCG.lastTravel
+            QCG.planAssumed, QCG.lastTravel = assumed, travel
+            local a, b = coroutine.resume(co)
+            assumed, travel = QCG.planAssumed, QCG.lastTravel
+            QCG.planAssumed, QCG.lastTravel = mine, far
+            return a, b
+        end)
+        if not ok then run.stop = true; each(found, true); error(err, 0) end
+        if coroutine.status(co) ~= "dead" then C_Timer.After(0, goOn); return end
+        run.stop = true
+        each(found, true)
     end
     C_Timer.After(0, goOn)
+    return run
+end
+QCG.FindZones = function(_, each) return findZones(each) end -- for the guide setup
+
+local NO_ZONE = "No quests left for your level. Try again a level up, or turn on more kinds of quests: /qcg options"
+QCG.NO_ZONE = NO_ZONE
+local function bestZone()
+    local now = QCG.db.guideZone
+    looking = findZones(function(list, done)
+        if not done then return end
+        looking = nil
+        local best = list[1] and list[1].key
+        if now and best ~= now and leaving ~= now and now == QCG.db.guideZone then
+            for _, x in ipairs(QCG:GuideSteps()) do
+                if not x.errand and QCG:Status(x.qid) == "active" then
+                    leaving, chosenFor = now, signature()
+                    QCG:Invalidate()
+                    return
+                end
+            end
+        end
+        go(best, NO_ZONE)
+    end, now)
 end
 
 -- Chooses the next leg when there is none, this one is finished, or something changed that matters for it.
@@ -554,7 +650,7 @@ function QCG:CheckLeg()
     if modeOf(key) ~= mode then key = nil; self.db.guideZone = nil end
     local over = not key or not legGroup(key)
     if not over and chosenFor and chosenFor ~= signature() then
-        over = mode == "level"
+        over = mode == "level" and leaving ~= key
         for _, d in ipairs(mode == "dungeon" and self:DungeonList() or {}) do over = over or key == "d" .. d.area and not d.chosen end
         if not over then chosenFor = signature() end
     end
@@ -568,24 +664,44 @@ function QCG:CheckLeg()
     if mode == "dungeon" then nextDungeon() else bestZone() end
 end
 
--- Goes over to another kind of guide. Nothing is kept of how far it was: it starts from your quests as they are now,
--- the completionist's with the zone picked in the quest list (or the one you are in), the others where they choose.
-function QCG:SetGuideMode(mode)
-    local db = self.db
-    if mode == self:GuideMode() then return end
-    db.guideZones = nil -- what an earlier version kept
-    db.guideMode, db.guideZone = mode ~= "complete" and mode or nil, mode == "complete" and self:PickedZoneKey() or nil
-    chosenFor, nothingFor, waiting, looking = nil, nil, nil, nil
-    self:Invalidate()
-    if self.GuideMoved then self:GuideMoved() end
+-- The zones with the most quests around your level that are still to do, for the completionist guide: at most `count` of
+-- { key, name, near, done, total }, the best first.
+local AROUND = 5 -- levels
+function QCG:BestGroups(count)
+    local own, out = UnitLevel("player") or 1, {}
+    for key, zone in pairs(self:GetGroups()) do
+        if key:sub(1, 1) == "m" then
+            local g = { key = key, name = zone.name, near = 0, done = 0, total = 0, score = 0 }
+            for _, qid in ipairs(zone.quests) do
+                local st = self:Status(qid)
+                local todo = (st == "available" or st == "active" or st == "locked" and self:CanStillDo(qid)) and self:CategoryShown(qid)
+                    and not self:IsSkipped(qid) and not self:OutLevelled(qid)
+                if todo or st == "done" then g.total = g.total + 1 end
+                if st == "done" then g.done = g.done + 1 end
+                local off = math.abs((self:Get(qid, "level") or 0) - own)
+                if todo and off <= AROUND then
+                    g.near, g.score = g.near + 1, g.score + 1 - off / (AROUND + 1)
+                end
+            end
+            if g.near > 0 then out[#out + 1] = g end
+        end
+    end
+    table.sort(out, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.name < b.name end)
+    for i = #out, count + 1, -1 do out[i] = nil end
+    return out
 end
 
--- The guide for a dungeon picked in the quest list, whatever its turn.
-function QCG:GoToDungeon(area)
-    if not self.Dungeons[area] then return false end
-    self:ChooseDungeon(area, true)
-    go("d" .. area)
-    return true
+-- Starts a guide of a kind (a value of QCG.MODES), on a zone or dungeon; without one the levelling and the dungeon guide
+-- choose. Nothing is kept of how far the one before was: it goes by your quests as they are now.
+function QCG:StartGuide(mode, key)
+    local db = self.db
+    if looking then looking.stop = true end
+    db.guideZones = nil -- what an earlier version kept
+    if mode ~= self:GuideMode() then db.guideMode, db.guideZone = mode ~= "complete" and mode or nil, nil end
+    chosenFor, nothingFor, waiting, looking, leaving = nil, nil, nil, nil, nil
+    if key then go(key) else self:Invalidate() end
+    if self.OpenGuide then self:OpenGuide() end
+    self:CheckLeg()
 end
 
 QCG:OnRefresh(function() QCG:CheckLeg() end)

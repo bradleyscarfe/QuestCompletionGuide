@@ -248,7 +248,7 @@ function QCG:BuildGuide(key, from, order, how)
 
     local targets = rules and rules.targets(key) or {}
     for _, qid in ipairs(rules and {} or group.quests) do
-        if self:CategoryShown(qid) then targets[#targets + 1] = qid end
+        if self:CategoryShown(qid) and not self:OutLevelled(qid) then targets[#targets + 1] = qid end
     end
     table.sort(targets, function(a, b)
         local la, lb = self:Get(a, "level") or 0, self:Get(b, "level") or 0
@@ -284,7 +284,7 @@ function QCG:BuildGuide(key, from, order, how)
         more = false
         for _, qid in ipairs(self:QuestsTakingPlaceOn(map)) do
             local st = self:Status(qid)
-            if not inGroup[qid] and chosen[qid] == nil and self:CategoryShown(qid)
+            if not inGroup[qid] and chosen[qid] == nil and self:CategoryShown(qid) and not self:OutLevelled(qid)
                 and (st == "active" or self:IsFailed(qid) or canVisit(qid) and (st == "available" or st == "locked" and opensUp(qid)))
                 and want(qid, "Takes place in this zone") then more = true end
         end
@@ -389,7 +389,8 @@ function QCG:BuildGuide(key, from, order, how)
     local home = map or id > 0 or nil -- a zone's map, or a dungeon; not a class or a profession
     local begun = self:GuideBegun(key)
     local o = { from = from, home = home, begun = begun and home == map,
-        errands = self.ErrandsIn and self:ErrandsIn(key), prepare = not begun and self.AuctionStep ~= nil and not (rules and map),
+        errands = rules and rules.errands and rules.errands(key, chosen) or self.ErrandsIn and self:ErrandsIn(key),
+        prepare = not begun and self.AuctionStep ~= nil and self:Option("auction"),
         list = how == "list", think = options.rounds and how, breathe = options.breathe,
         doors = rules ~= nil, dungeon = rules and home == true and id or nil }
     local steps = self:OrderActions(plan, deps, why, inGroup, unfinished, o)
@@ -1801,7 +1802,7 @@ function nextStop(steps, last)
         local sp = spot(anchor.map, giver.x, giver.y)
         if near(sp, PICKUP_AREA) then
             for _, qid in ipairs(giver.quests) do
-                if not inPlan[qid] and QCG:Status(qid) == "available" and QCG:CategoryShown(qid)
+                if not inPlan[qid] and QCG:Status(qid) == "available" and QCG:CategoryShown(qid) and not QCG:OutLevelled(qid)
                     and not (QCG:Fetch(qid) and (giver.kind == "obj" or QCG:FetchLeft(qid)))
                     and not closesPlanned(qid) and not QCG:NameInLog(qid) and not QCG:IsSkipped(qid) then
                     inPlan[qid] = true
@@ -1939,6 +1940,20 @@ function QCG:SaveRoute()
     savedRoute(planCache.key).order, savedRoute(planCache.key).made = order, FORMULA
 end
 
+-- The quests of a guide's route as it is now, or was when you left it: { [quest] = true }.
+function QCG:InRoute(key)
+    local out = {}
+    if planCache.key == key and planCache.steps then
+        for _, x in ipairs(planCache.steps) do if not x.errand then out[x.qid] = true end end
+        return out
+    end
+    for _, entry in ipairs(savedRoute(key).order or {}) do
+        local qid = tonumber(entry:match("^%l+(%d+):"))
+        if qid then out[qid] = true end
+    end
+    return out
+end
+
 -- Whether you are past preparing and gathering in a guide: once you did something in its own zone.
 function QCG:GuideBegun(key)
     local r = savedRoute(key)
@@ -2005,7 +2020,8 @@ end
 local function planSignature()
     local parts = { UnitLevel("player") or 0 }
     for _, cat in ipairs(QCG.CATEGORIES) do parts[#parts + 1] = QCG.db.show[cat.key] and 1 or 0 end
-    for _, key in ipairs({ "places", "rares" }) do parts[#parts + 1] = QCG.db.show[key] and 1 or 0 end
+    for _, option in ipairs(QCG.OPTIONS) do parts[#parts + 1] = QCG:Option(option.key) and 1 or 0 end
+    parts[#parts + 1] = QCG.LeavingLeg and QCG:LeavingLeg() or ""
     return table.concat(parts, ",")
 end
 
@@ -2220,7 +2236,9 @@ function QCG:GuideProgress(key)
         if open[qid] == "skipped" then skipped = skipped + 1 elseif not open[qid] then done = done + 1 end
     end
     for _, qid in ipairs(group.quests) do
-        if open[qid] or (group.counts or function(id) return self:CategoryShown(id) end)(qid) then add(qid) end
+        local counts
+        if group.counts then counts = group.counts(qid) else counts = self:CategoryShown(qid) end
+        if open[qid] or counts then add(qid) end
     end
     for _, qid in ipairs(map and self:QuestsTakingPlaceOn(map) or {}) do
         if open[qid] or self:CategoryShown(qid) then add(qid) end
@@ -2254,7 +2272,7 @@ local function drawHeader()
     setTitle(group ~= nil and mode ~= "level")
     if not group then
         header:SetText(mode == "level" and "Levelling" or mode == "dungeon" and "Dungeon quests" or "Quest guide")
-        sub:SetText(mode ~= "complete" and QCG:LegState() or "Pick a zone in the quest list: /qcg")
+        sub:SetText(mode ~= "complete" and QCG:LegState() or "Set one up with the first button here, or /qcg")
         return
     end
     header:SetText(group.name)
@@ -2601,7 +2619,7 @@ end
 
 -- Items the steps need that can be bought instead of found: what an objective wants, what a quest starts from
 -- and what else it needs. { prep = itemID, count (nil when not known), quests = {names}, vendor }. Left out
--- once your bags hold enough.
+-- once your bags hold enough. Without the auction house, only what a vendor sells.
 function QCG:PrepItems(steps)
     local need, order, seen = {}, {}, {}
     local function add(id, count, qid)
@@ -2627,7 +2645,7 @@ function QCG:PrepItems(steps)
     end
     local out = {}
     for _, e in ipairs(order) do
-        if QCG:ItemCount(e.prep) < e.count then out[#out + 1] = e end
+        if QCG:ItemCount(e.prep) < e.count and (e.vendor or QCG:Option("auction")) then out[#out + 1] = e end
     end
     return out
 end
@@ -3027,7 +3045,8 @@ end
 -- Cells of Media/GuideIcons.tga (tools/media/make_guide_icons.py draws it), and each icon's colour.
 local ICONS = {}
 for i, name in ipairs({ "talk", "accept", "turnin", "kill", "loot", "use", "explore", "fly",
-    "boat", "zeppelin", "tram", "goto", "buy", "destroy", "tick", "cross", "replan", "skip", "place", "rare" }) do
+    "boat", "zeppelin", "tram", "goto", "buy", "destroy", "tick", "cross", "replan", "skip", "place", "rare",
+    "route", "complete", "dungeon", "level" }) do
     local col, row = (i - 1) % 8, math.floor((i - 1) / 8)
     ICONS[name] = { col / 8, (col + 1) / 8, row / 4, (row + 1) / 4 }
 end
@@ -3037,7 +3056,7 @@ local function setIcon(tex, name)
     tex:SetTexture(SHEET)
     tex:SetTexCoord(unpack(ICONS[name] or ICONS["goto"]))
 end
-QCG.SetGuideIcon = setIcon -- for the maps and the radar
+QCG.SetGuideIcon, QCG.GUIDE_SHEET = setIcon, SHEET -- for the maps, the radar and the guide setup
 
 local ACTIVE_WORDS = Widget.MixColors(COLORS.textMuted, COLORS.text, 0.45) -- readable on the lit lines
 local HEAD_HEIGHT, LINE_MIN, SKIP_HEIGHT = Widget.BAND_HEIGHT, SPACE.s28, 24
@@ -3442,9 +3461,10 @@ local function createFrame()
         route.begun, route.shopped = false, nil -- from the start: what is to be bought and gathered first
         planAgain()
     end }
+    local setup = { icon = SHEET, tooltip = "Guide setup", onClick = function() if QCG.ToggleSetup then QCG:ToggleSetup() end end }
     local skipInfo = { icon = SHEET, onClick = function() QCG:SkipStep() end }
     frame = Widget.Window:New(UIParent, { name = "QuestCompletionGuideGuide", width = WIDTH, height = HEIGHT,
-        buttons = { skipInfo, replan }, footer = false, art = "Quests", stayInCombat = true })
+        buttons = { setup, skipInfo, replan }, footer = false, art = "Quests", stayInCombat = true })
     -- It comes and goes at once, stays where you put it, and Esc leaves it open: only its close button
     -- (or /qcg guide) closes it. It never comes to the front by itself, over the buttons on its lines.
     frame.Show, frame.Hide = frame.FrameShow, frame.FrameHide
@@ -3525,6 +3545,7 @@ local function createFrame()
     end)
     skipButton = skipInfo.button
     setIcon(skipButton.icon, "skip")
+    setIcon(setup.button.icon, "route")
     tip(skipButton, function(tt)
         tt:AddLine("Skip this step")
         if #QCG:TravelNow() > 0 then
@@ -3535,8 +3556,8 @@ local function createFrame()
         tt:AddLine("Leaves this out of the guide, with the quests that need it. You can put it back at the bottom of the guide.", 0.7, 0.7, 0.7, true)
     end)
     QCG.guideSkipButton = skipButton -- for tools/test
-    header:SetPoint("RIGHT", skipButton, "LEFT", -SPACE.s8, 0)
-    sub:SetPoint("RIGHT", skipButton, "LEFT", -SPACE.s8, 0)
+    header:SetPoint("RIGHT", setup.button, "LEFT", -SPACE.s8, 0)
+    sub:SetPoint("RIGHT", setup.button, "LEFT", -SPACE.s8, 0)
 
     -- The steps, a card each.
     pane = CreateFrame("Frame", nil, frame)
@@ -3560,7 +3581,6 @@ local function createFrame()
 
     frame:SetScript("OnShow", function()
         if QCG.CheckLeg then QCG:CheckLeg() end
-        if not QCG.db.guideZone and QCG:GuideMode() == "complete" then QCG.db.guideZone = QCG:CurrentZoneKey() end
         QCG:RefreshGuide()
         QCG:UpdateGuideTarget()
     end)
@@ -3581,16 +3601,9 @@ function QCG:GuideMoved()
     prepOpen, skippedOpen, offset = false, false, 0
 end
 
--- Opens the guide on a zone or dungeon (a key from the quest list's groups). The levelling and the dungeon guide
--- choose for themselves, but for a dungeon you picked.
+-- Opens the window, on another guide if a key is given (see StartGuide in Modes.lua, which is what starts one).
 function QCG:OpenGuide(key)
     if not frame then createFrame() end
-    key = key or self:CurrentZoneKey()
-    if self:GuideMode() ~= "complete" then
-        local area = self:GuideMode() == "dungeon" and key and tonumber(key:match("^z(%d+)$"))
-        if not (area and self:GoToDungeon(area)) then self:CheckLeg() end
-        key = nil
-    end
     if key and key ~= self.db.guideZone then
         prepOpen, skippedOpen = false, false
         self.db.guideZone = key

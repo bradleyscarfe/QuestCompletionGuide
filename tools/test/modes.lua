@@ -1,6 +1,6 @@
 -- Plays one character through the levelling guide, or the dungeon guide, in a world where the zones lie as they do
 -- in the game, and checks the rules of each. Run from the repo's root:
---   lua5.1 tools/test/modes.lua <level|dungeon> <Alliance|Horde> [PACE="worth=0.5": other numbers to reckon with; LIST=1: every leg; STEPS=1: every step]
+--   lua5.1 tools/test/modes.lua <level|dungeon> <Alliance|Horde> [PACE="worth=0.5": other numbers to reckon with; OPTIONS="auction=on rares=on": other than its own; LIST=1: every leg; STEPS=1: every step]
 local mode, side = arg[1], arg[2]
 local src = io.open("tools/test/run.lua"):read("*a")
 local i = src:find("\nlocal function fire%(")
@@ -34,6 +34,9 @@ local failed = 0
 io.stdout:setvbuf("line")
 local function check(ok, ...) if not ok then failed = failed + 1; io.write("FAIL ", table.concat({ ... }, " "), "\n") end end
 local function spotHere() local c, n, w = QCG:PlayerWorldPos(); return { cont = c, north = n, west = w } end
+local been, errands = {}, 0
+local errandDone = QCG.ErrandDone
+function QCG:ErrandDone(id) return id ~= "auction" and been[id] or errandDone(self, id) end
 local xp, seconds, legs, steps, quests = 0, 0, 0, 0, 0
 local function toLevel(n) LEVEL = n; fire("PLAYER_LEVEL_UP", n); QCG:Resync(); runTimers() end
 local function act(x)
@@ -43,14 +46,19 @@ local function act(x)
         here = { x.spot.map, x.spot.x, x.spot.y }
     end
     steps = steps + 1
-    if x.errand then fire("AUCTION_HOUSE_CLOSED"); runTimers(); return end
+    if x.errand then
+        been[x.qid], seconds = true, seconds + QCG:StepEffort(x)
+        if x.errand == "auction" then fire("AUCTION_HOUSE_CLOSED") else errands = errands + 1; QCG:Invalidate() end
+        runTimers()
+        return
+    end
     local s, e = QCG:StepEffort(x)
     seconds, xp = seconds + s, xp + e
     if os.getenv("STEPS") then io.write(("    %-7s %d %s [%d]\n"):format(x.kind, x.qid, QCG:Name(x.qid), QCG:Get(x.qid, "level") or 0)) end
     if x.kind == "accept" then
         check(QCG:Status(x.qid) == "available", "taken when it isn't open:", x.qid, QCG:Name(x.qid), QCG:Status(x.qid))
         if mode == "level" then
-            check(not QCG:GroupKind(x.qid), "for a group:", x.qid, QCG:Name(x.qid))
+            check(QCG:Option("elite") or not QCG:GroupKind(x.qid), "for a group:", x.qid, QCG:Name(x.qid))
             check((QCG:Get(x.qid, "level") or 0) <= LEVEL + QCG.PACE.above, "too hard:", x.qid, QCG:Name(x.qid))
         end
         LOG[#LOG + 1] = x.qid
@@ -81,7 +89,8 @@ local done = QCG.StepDone
 function QCG:StepDone(x) return x.done or SOME and SOME[x] or done(self, x) end
 
 toLevel(1)
-QCG:SetGuideMode(mode); runTimers()
+for k, v in (os.getenv("OPTIONS") or ""):gmatch("(%w+)=(%w+)") do QCG.db.options[mode][k] = v == "on" end
+QCG:StartGuide(mode); runTimers()
 local last, at, idle, seen = nil, 0, 0, {}
 while steps < 20000 do
     QCG:CheckLeg(); runTimers()
@@ -110,6 +119,6 @@ if mode == "dungeon" then
 end
 local most = 0
 for _, n in pairs(seen) do most = math.max(most, n) end
-io.write(("%s %s: level %d, %d legs (one of them %d times), %d steps, %d quests, %.0f hours, %d failed\n"):format(mode, side, LEVEL, legs, most, steps, quests, seconds / 3600, failed))
+io.write(("%s %s: level %d, %d legs (one of them %d times), %d steps, %d of them rares and places, %d quests, %.0f hours, %d failed\n"):format(mode, side, LEVEL, legs, most, steps, errands, quests, seconds / 3600, failed))
 os.exit(failed == 0 and 0 or 1)
 ]==]))(mode, side)

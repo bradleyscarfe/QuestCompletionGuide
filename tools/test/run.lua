@@ -268,7 +268,7 @@ fire("PLAYER_LOGIN")
 runTimers()
 
 local QCG = ns
-QCG.db.show.places, QCG.db.show.rares = false, false -- the quests first; the last test turns them on
+QCG.db.options.complete.places, QCG.db.options.complete.rares = false, false -- the quests first; the last test turns them on
 local counts = {}
 for qid in pairs(QCG.Quests) do local s = QCG:Status(qid); counts[s] = (counts[s] or 0) + 1 end
 local parts = {}
@@ -277,7 +277,7 @@ table.sort(parts)
 io.write("statuses: ", table.concat(parts, " "), "\n")
 
 -- The list on "where I am".
-SlashCmdList.QUESTCOMPLETIONGUIDE("")
+SlashCmdList.QUESTCOMPLETIONGUIDE("quests")
 runTimers()
 local list = _G.QuestCompletionGuideList
 assert(list and list.shown, "list did not open")
@@ -1281,13 +1281,13 @@ do
     TAGGED = {}
     -- The filter leaves them all out, but not dungeon quests; an elite you target is remembered.
     local n, mob = 0, nil
-    QCG.db.show.elite = false
+    QCG.db.options.complete.elite = false
     for qid, q in pairs(QCG.Quests) do
         local kind = QCG:GroupKind(qid)
         if kind == "elite" then n = n + 1; assert(not QCG:CategoryShown(qid)) end
         if not kind and q[F.obj_kill] and QCG.Npcs[q[F.obj_kill][1]] then mob = mob or { qid, q[F.obj_kill][1] } end
     end
-    QCG.db.show.elite = true
+    QCG.db.options.complete.elite = true
     TALKING, CLASSIFICATION = mob[2], "elite"
     fire("PLAYER_TARGET_CHANGED"); runTimers()
     assert(QCG:GroupKind(mob[1]) == "elite", "an elite you targeted isn't remembered")
@@ -1606,7 +1606,7 @@ do
         local function apart(a, b) return math.abs(a.x - b.x) + math.abs(a.y - b.y) end
         for _, key in ipairs({ "m1413", "m1434", "m1444", "m1452" }) do
             LOG, READY, FLAGGED, PINS = {}, {}, {}, {}
-            QCG.db.show.places, QCG.db.show.rares = key == "m1452", key == "m1452"
+            QCG.db.options.complete.places, QCG.db.options.complete.rares = key == "m1452", key == "m1452"
             QCG:OpenGuide(key); QCG:GuidePlan(key, true)
             for _ = 1, key == "m1452" and 120 or 40 do -- far enough to come to rares and places
                 NOW = NOW + 2
@@ -1670,7 +1670,7 @@ do
             end
         end
         io.write("steps on the map: ", n.steps, ", where the game has them ", n.pinned, ", where only the game does ", n.far, ", places and rares ", n.errands, "\n")
-        QCG.db.show.places, QCG.db.show.rares = false, false
+        QCG.db.options.complete.places, QCG.db.options.complete.rares = false, false
         io.write("side by side: ", n.beside or 0, "\n")
         assert((n.beside or 0) > 0 and n.pinned > 20 and n.far > 5 and n.errands > 0)
         provider.owningMap = real
@@ -1709,7 +1709,7 @@ do -- places to discover and rares to look for
         QCG:GuidePlan(key, true)
         local none = count()
         assert(none.place + none.rare == 0, "turned off, but in the guide")
-        QCG.db.show.places, QCG.db.show.rares = true, true
+        QCG.db.options.complete.places, QCG.db.options.complete.rares = true, true
         QCG:GuidePlan(key)
         local all = count()
         assert(all.quest == none.quest and all.place > 0 and all.rare > 0, "no places or rares in " .. key)
@@ -1722,11 +1722,11 @@ do -- places to discover and rares to look for
                 assert(x.spot and x.spot.map == map and x.target.reach, "nowhere to look for " .. r[1])
             end
         end
-        QCG.db.show.elite = false; QCG:GuidePlan(key)
+        QCG.db.options.complete.elite = false; QCG:GuidePlan(key)
         for _, x in ipairs(QCG:GuideSteps()) do
             assert(x.errand ~= "rare" or not QCG.Rares[x.target.ents[1][2]][R.elite], "a rare elite, with those turned off")
         end
-        QCG.db.show.elite = true; QCG:GuidePlan(key)
+        QCG.db.options.complete.elite = true; QCG:GuidePlan(key)
         -- The saved order keeps them where they were.
         local before = {}
         for i, x in ipairs(QCG:GuideSteps()) do before[i] = QCG.StepKey(x) end
@@ -1763,10 +1763,10 @@ do -- places to discover and rares to look for
         io.write("besides quests in ", key, ": ", places, " places, ", rares, " rares in ", looks, " places to look\n")
         QCG:LookAgain(); QCG:GuidePlan(key, true)
         assert(count().rare == all.rare, "not looked for again")
-        QCG.db.show.places, QCG.db.show.rares = false, false
+        QCG.db.options.complete.places, QCG.db.options.complete.rares = false, false
     end
     -- A rare that turns up: the radar, a line of its own to kill it, and done for good once it is dead.
-    QCG.db.show.rares = true
+    QCG.db.options.complete.rares = true
     LOG, READY, FLAGGED = {}, {}, {}
     QCG:Resync(); runTimers()
     local begun = QCG.GuideBegun
@@ -1803,7 +1803,7 @@ do -- places to discover and rares to look for
     assert(#QCG:SkippedIn("m1429") > 0, "skipped, but not at the bottom to put back")
     QCG:RefreshGuide()
     QCG:UnskipQuest(rare.qid)
-    QCG.db.show.rares = false
+    QCG.db.options.complete.rares = false
     C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = best, position
 end
 
@@ -1867,13 +1867,13 @@ do -- how a guide begins: the auction house, then other zones, then the zone; an
             assert(QCG:GuideBegun(key), key .. " played into the zone, but not begun")
         end
         -- Taken off in the settings: gone at once.
-        QCG.db.show.elite = false; QCG:GuidePlan(key)
+        QCG.db.options.complete.elite = false; QCG:GuidePlan(key)
         for _, x in ipairs(QCG:GuideSteps()) do
             local why = x.why or ""
             assert(x.kind ~= "accept" or QCG:CategoryShown(x.qid) or why:find("^Breadcrumb") or why:find("^Closed by") or why:find("^Only while"),
                 "switched off, but in the guide: " .. tostring(x.qid))
         end
-        QCG.db.show.elite = true
+        QCG.db.options.complete.elite = true
         LOG, READY, FLAGGED, BAGS, here = {}, {}, {}, {}, { 1453, 55, 55 }
         QCG:Resync(); runTimers()
     end
@@ -1924,48 +1924,113 @@ do -- how a guide begins: the auction house, then other zones, then the zone; an
     C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = best, position
 end
 
-do -- the kinds of guide: picked in the quest list, with the dungeons of the dungeon guide
+do -- the guide setup: the kind of guide, its options, the dungeons, and where to begin
+    local function visible(f)
+        while f do
+            if not f.shown then return false end
+            f = f.GetParent and f:GetParent()
+        end
+        return true
+    end
     local function press(what, match)
-        for _, f in ipairs(FRAMES) do if match(f) and f.scripts.OnClick then f.scripts.OnClick(f, "LeftButton"); runTimers(); return f end end
+        for _, f in ipairs(FRAMES) do if match(f) and f.scripts.OnClick and visible(f) then f.scripts.OnClick(f, "LeftButton"); runTimers(); return f end end
         error("nothing to press: " .. what)
     end
-    local function pick(mode)
-        press(mode, function(f) return f.option and f.option.value == mode end)
-        assert(QCG:GuideMode() == mode, "picking the kind of guide did nothing")
+    local function button(label)
+        return press(label, function(f) return type(f.label) == "table" and f.label.GetText and f.label:GetText() == label end)
     end
-    local function entry(area) return function(f) return f.entry and f.entry.area == area end end
-    local level = LEVEL
-    QCG:ToggleList(); if not list.shown then QCG:ToggleList() end
-    press("the kinds", function(f) return f.options == QCG.MODES end); press("the kinds", function(f) return f.options == QCG.MODES end)
-    for _, f in ipairs(FRAMES) do if f.options == QCG.MODES then f.scripts.OnClick(f); f:UpdateMenu() end end
+    local function open()
+        QCG:ToggleSetup(); if not QuestCompletionGuideSetup.shown then QCG:ToggleSetup() end
+        runTimers()
+    end
+    local function kind(mode) -- the cards are in the order of QCG.MODES
+        local n = 0
+        for _, f in ipairs(FRAMES) do
+            if f.wash and f.cardRing then n = n + 1; if QCG.MODES[n].value == mode then f.scripts.OnClick(f); runTimers(); return end end
+        end
+        error("no card for " .. mode)
+    end
+    local function start(mode, ...)
+        open(); kind(mode); button("Next")
+        for _, f in ipairs({ ... }) do f() end
+        button("Next")
+    end
+    local function option(key)
+        for _, o in ipairs(QCG.OPTIONS) do if o.key == key then button(o.label) end end
+    end
+    local function rowOf(area) return function(f) return f.entry and f.entry.area == area and f.box end end
+    local level, options = LEVEL, QCG.db.options
     LEVEL = 25; fire("PLAYER_LEVEL_UP", 25); runTimers()
-    pick("dungeon")
-    QCG:CheckLeg(); runTimers()
-    local first = QCG.db.guideZone
-    assert(first and first:find("^d"), "the dungeon guide goes to no dungeon: " .. tostring(QCG:LegState()))
-    local steps = QCG:GuideSteps()
-    assert(#steps > 0, "a dungeon without steps")
-    press("Dungeons", function(f) return f.label and f.label.GetText and f.label:GetText() == "Dungeons" end)
-    local area = tonumber(first:sub(2))
-    press("a dungeon", entry(area))
-    QCG:CheckLeg(); runTimers()
-    assert(QCG.db.guideZone ~= first, "a dungeon that isn't ticked is still guided to")
-    press("None", function(f) return f.text and type(f.text) == "table" and f.text.GetText and f.text:GetText() == "None" end)
-    QCG:CheckLeg(); runTimers()
-    assert(not QCG.db.guideZone and QCG:LegState():find("Tick a dungeon"), "no dungeon ticked, yet a guide")
-    press("All", function(f) return f.text and type(f.text) == "table" and f.text.GetText and f.text:GetText() == "All dungeons" end)
-    QCG:CheckLeg(); runTimers()
-    assert(QCG.db.guideZone == first, "all dungeons ticked, but not back to the first")
-    pick("level")
-    QCG:CheckLeg(); runTimers()
-    assert((QCG.db.guideZone or ""):find("^l"), "the levelling guide goes to no zone")
+
+    -- Nothing changes in the guide until it is started; then it is what was picked.
+    local was, elite, plan = QCG.db.guideZone, options.dungeon.elite, QCG:GuidePlan(QCG.db.guideZone)
+    start("dungeon", function() option("elite") end)
+    assert(options.dungeon.elite ~= elite, "an option isn't kept"); options.dungeon.elite = elite
+    button("Next")
+    local best = QCG:AsMode("dungeon", function() return QCG:BestDungeons(4) end)
+    assert(#best > 1 and best[1].level >= best[2].level and best[1].level <= 25, "the dungeons recommended aren't the closest to your level")
+    assert(QCG:GuideMode() == "complete" and QCG.db.guideZone == was and QCG:GuidePlan(was) == plan, "setting up a guide changes the one you have")
+    press("the second", function(f) return f.entry and f.entry.key == best[2].key end)
+    button("Start guide")
+    assert(QCG:GuideMode() == "dungeon" and QCG.db.guideZone == best[2].key, "not the dungeon that was picked")
+    assert(QuestCompletionGuideGuide.shown and not QuestCompletionGuideSetup.shown and #QCG:GuideSteps() > 0, "the guide didn't start")
+    local steps = #QCG:GuideSteps()
+    -- Unticked, it goes on to the best of the others.
+    start("dungeon"); press("a dungeon", rowOf(best[2].area)); QCG:CheckLeg(); runTimers()
+    assert(QCG.db.guideZone == best[1].key, "a dungeon that isn't ticked is still guided to")
+    button("Clear all"); QCG:CheckLeg(); runTimers()
+    assert(not QCG.db.guideZone and QCG:LegState():find("Choose a dungeon"), "no dungeon ticked, yet a guide")
+    button("All dungeons"); button("Next"); button("Start guide")
+    assert(QCG.db.guideZone == best[1].key, "it doesn't start with the best")
+
+    -- Levelling: the zones are looked at while the dungeon guide goes on, the quickest first.
+    start("level")
+    local shown, last = 0, nil
+    for _, f in ipairs(FRAMES) do
+        if f.entry and f.entry.rate and f.detail and visible(f) then
+            assert(not last or f.entry.weight <= last, "the quickest zone isn't first"); shown, last = shown + 1, f.entry.weight
+        end
+    end
+    assert(shown > 1 and QCG:GuideMode() == "dungeon", "no zones recommended for levelling")
+    button("Start guide")
+    assert(QCG:GuideMode() == "level" and (QCG.db.guideZone or ""):find("^l"), "the levelling guide goes to no zone")
+    local low = 0
+    assert(QCG:OutLevelled(6) == false, "outlevelled quests are left out without being asked to")
+    options.level.skipLow = true; QCG:Invalidate(); runTimers()
+    for qid in pairs(QCG.Quests) do if QCG:OutLevelled(qid) then low = low + 1; assert(QCG:Get(qid, "level") < 20) end end
+    assert(low > 0, "nothing is too low for you")
+    for _, x in ipairs(QCG:GuideSteps()) do assert(not QCG:GroupKind(x.qid), "for a group: " .. x.qid) end
+    options.level.skipLow = false; QCG:Invalidate(); runTimers()
     LEVEL = 60; fire("PLAYER_LEVEL_UP", 60); runTimers()
     QCG:CheckLeg(); runTimers()
     assert(not QCG.db.guideZone and QCG:LegState():find("highest level"), "levelling goes on at the highest level")
-    pick("complete")
-    assert(QCG.db.guideZone == QCG:PickedZoneKey(), "the completionist guide isn't for the zone in the list")
+
+    -- Completionist: what is recommended, or any zone from the list. The auction house and outlevelled quests as chosen.
+    LEVEL = 25; fire("PLAYER_LEVEL_UP", 25); runTimers()
+    start("complete")
+    press("the zones", function(f) return f.chevron and f.menu and f:GetParent().pad end)
+    press("Kalimdor", function(f) return f.section == "Kalimdor" end)
+    local zone = press("a zone", function(f) return f.entry and f.entry.section == "Kalimdor" end).entry
+    button("Start guide")
+    assert(QCG:GuideMode() == "complete" and QCG.db.guideZone == zone.key, "not the zone that was picked")
+    start("complete")
+    local first = QCG:BestGroups(1)[1]
+    button("Start guide")
+    assert(first and QCG.db.guideZone == first.key and first.near > 0, "it doesn't start with the best zone for your level")
+    options.complete.skipLow = true; QCG:Invalidate(); runTimers()
+    for _, x in ipairs(QCG:GuidePlan(first.key)) do
+        assert(x.errand or not QCG:OutLevelled(x.qid) or x.why, "outlevelled, and nothing needs it: " .. x.qid)
+    end
+    options.complete.skipLow = false; QCG:Invalidate(); runTimers()
+
+    -- The options window has them all, and shows those of the guide you have.
+    QCG:ToggleOptions()
+    button("Quest givers"); assert(QCG.db.mapPins == false, "an option doesn't switch"); button("Quest givers")
+    button("Use the auction house"); assert(options.complete.auction == false); button("Use the auction house")
+    QCG:ToggleOptions()
     LEVEL = level; fire("PLAYER_LEVEL_UP", level); runTimers()
-    io.write("kinds of guide: dungeon guide starts with ", first, ", ", #steps, " steps\n")
+    io.write("guide setup: dungeons from ", best[1].name, " (level ", best[1].level, "), ", steps, " steps in the second; ", shown, " zones to level in; ",
+        first.name, " for the completionist; ", low, " quests outlevelled at 25\n")
 end
 
 do -- how far a guide is: what is done of it moves from one side of the count to the other, and it ends full

@@ -15,7 +15,7 @@ local part, parts = ...
 local QCG = ns
 QCG.THINK_ROUNDS=false -- looking for better routes in the background takes longer than playing them
 if not QuestCompletionGuideGuide or not QuestCompletionGuideGuide:IsShown() then QCG:ToggleGuide() end
-local besides=not (os.getenv("MODE") or os.getenv("QUESTS")) QCG.db.show.places,QCG.db.show.rares=besides,besides -- QUESTS=1: only quests
+local besides=not (os.getenv("MODE") or os.getenv("QUESTS")) QCG.db.options.complete.places,QCG.db.options.complete.rares=besides,besides -- QUESTS=1: only quests
 local keys={} for k in pairs(QCG:GetGroups()) do keys[#keys+1]=k end table.sort(keys)
 -- You walk from step to step. MODE=fixed keeps the first plan, MODE=always plans anew after each stop;
 -- without it the guide decides, as in the game. For comparing how far each way walks.

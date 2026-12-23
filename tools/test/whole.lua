@@ -14,7 +14,8 @@ local side, race, class, seed = ...
 local QCG, F, FLAG = ns, ns.QuestFields, ns.FLAG
 LOG, READY, FLAGGED, FAILED = {}, {}, {}, {}
 QCG.THINK_ROUNDS = false
-local NOT = { repeatable = true, seasonal = true, rares = true, places = true }
+local NOT = { repeatable = true, seasonal = true }
+QCG.db.options.complete.rares, QCG.db.options.complete.places = false, false
 for key in pairs(QCG.db.show) do QCG.db.show[key] = not NOT[key] end
 if QuestCompletionGuideGuide then QuestCompletionGuideGuide:Hide() end -- only the planning is of interest
 math.randomseed(seed)

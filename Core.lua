@@ -15,7 +15,7 @@ QCG.FLAG = {
 }
 local FLAG = QCG.FLAG
 
--- The categories the player can turn on or off, in the order the filter menu shows them.
+-- The kinds of quests the player can turn on or off, in the order the windows show them.
 QCG.CATEGORIES = {
     { key = "dungeon", flag = FLAG.DUNGEON, label = "Dungeon quests" },
     { key = "raid", flag = FLAG.RAID, label = "Raid quests" },
@@ -27,13 +27,28 @@ QCG.CATEGORIES = {
     { key = "elite", label = "Elite and group quests" }, -- outside dungeons and raids: see GroupKind
 }
 
+-- What a guide does and takes in besides its own quests, chosen when it is set up (Setup.lua) for each kind of guide.
+QCG.OPTIONS = {
+    { key = "elite", label = "Elite and group quests", tip = "Quests that ask for more than one player. Those that lead to another quest of the guide stay in." },
+    { key = "auction", label = "Use the auction house", tip = "Buys what quests ask for first, where it can be sold between players." },
+    { key = "skipLow", label = "Skip quests you have outlevelled", tip = "Leaves out quests that are grey to you, unless another quest needs them." },
+    { key = "rares", label = "Check for rares", tip = "Looks for rare mobs of your level on the way." },
+    { key = "places", label = "Explore the zone", tip = "Uncovers the parts of the map you haven't been to." },
+}
+
 local DEFAULTS = {
-    show = { dungeon = true, raid = true, class = true, profession = true, seasonal = false, pvp = false, repeatable = false, elite = true,
-        places = true, rares = true }, -- what isn't a quest: World.lua
-    listDone = false,      -- list shows completed quests
-    listLocked = false,    -- list shows quests whose prerequisites are not met yet
-    listCantTake = false,  -- list shows quests you can't take now: level too low, no profession, holiday not on
-    listMissed = true,     -- list shows quests that can no longer be done (skipped breadcrumbs, other branch)
+    show = { dungeon = true, raid = true, class = true, profession = true, seasonal = false, pvp = false, repeatable = false }, -- the guide and the maps
+    options = {
+        complete = { elite = true, auction = true, skipLow = false, rares = true, places = true },
+        dungeon = { elite = false, auction = true, skipLow = false, rares = false, places = false },
+        level = { elite = false, auction = false, skipLow = false, rares = false, places = false },
+    },
+    -- the quest list, which is only for looking: the kinds of quests, and how far you are with them
+    listShow = { dungeon = true, raid = true, class = true, profession = true, seasonal = true, pvp = true, repeatable = true, elite = true },
+    listDone = true,
+    listLocked = true,     -- waiting on another quest
+    listCantTake = true,   -- level too low, no profession, holiday not on
+    listMissed = true,     -- can no longer be done (skipped breadcrumbs, other branch)
     mapPins = true,
     areas = true,          -- the world map and the minimap show the current step: its icon, and the area to search
     arrow = true,          -- the compass to the guide's next step, and the radar where it is done
@@ -102,6 +117,7 @@ local logNames = {}    -- quest title -> true, for variants of a quest under ano
 local logComplete = {} -- questID -> true when its objectives are done
 local statusCache = {} -- questID -> status
 local reasonCache = {} -- questID -> reason text or false
+local aside = { status = {}, reason = {} } -- the same for another kind of guide (AsMode)
 local player = {}
 local skillRanks = {}  -- skill line -> rank (0 = not learned)
 local activeHolidays = 0
@@ -321,12 +337,36 @@ function QCG:ZoneKey(qid)
     return "z" .. zone
 end
 
--- Whether the category toggles let a quest show at all.
+-- One of QCG.OPTIONS, for the kind of guide you have.
+function QCG:Option(key)
+    local all = self.db.options
+    return (all[self.db.guideMode or "complete"] or all.complete)[key]
+end
+
+-- Whether the guide and the maps take in the kinds of quests it is of.
 function QCG:CategoryShown(qid)
     for _, cat in ipairs(QCG.CATEGORIES) do
-        if not self.db.show[cat.key] and self:InCategory(qid, cat) then return false end
+        local on
+        if cat.key == "elite" then on = self:Option("elite") else on = self.db.show[cat.key] end
+        if not on and self:InCategory(qid, cat) then return false end
     end
     return true
+end
+-- How many levels below yours a quest can be before it is grey.
+local function greenRange(level)
+    for _, name in ipairs({ "UnitQuestTrivialLevelRange", "GetQuestGreenRange" }) do
+        local ask = _G[name]
+        local ok, range = pcall(ask or error, "player")
+        if ok and type(range) == "number" then return range end
+    end
+    if level <= 5 then return level end
+    return (level <= 39 and 5 + floor(level / 10) or level <= 59 and 1 + floor(level / 5) or 9) - 1
+end
+-- Whether the guide leaves a quest out as too low for you. One you have stays.
+function QCG:OutLevelled(qid)
+    if not self:Option("skipLow") then return false end
+    local level, own = self:Get(qid, "level") or 0, UnitLevel("player") or 1
+    return level > 0 and level < own - greenRange(own) and self:Status(qid) ~= "active"
 end
 function QCG:InCategory(qid, cat)
     if cat.flag then return band(self:Flags(qid), cat.flag) ~= 0 end
@@ -1075,10 +1115,30 @@ local function try(what, fn, ...)
 end
 
 local pending, logChanged = false, false
-function QCG:Invalidate()
+local function forget()
     wipe(statusCache)
     wipe(canDo)
     wipe(reasonCache)
+    wipe(aside.status)
+    wipe(aside.reason)
+end
+
+-- Runs a function as if you had another kind of guide, to see what that would be like (Setup.lua). Returns what it does.
+function QCG:AsMode(mode, fn)
+    local db = self.db
+    local was, status, reason = db.guideMode, statusCache, reasonCache
+    if mode == "complete" then mode = nil end
+    if mode == was then return fn() end
+    if aside.mode ~= mode then aside.mode = mode; wipe(aside.status); wipe(aside.reason) end
+    db.guideMode, statusCache, reasonCache = mode, aside.status, aside.reason
+    local ok, a, b, c = pcall(fn)
+    db.guideMode, statusCache, reasonCache = was, status, reason
+    if not ok then error(a, 0) end
+    return a, b, c
+end
+
+function QCG:Invalidate()
+    forget()
     if pending then return end
     pending = true
     C_Timer.After(0.3, function()
@@ -1087,9 +1147,7 @@ function QCG:Invalidate()
             logChanged = false
             try("reading the quest log", readLog)
         end
-        wipe(statusCache)
-        wipe(canDo)
-        wipe(reasonCache)
+        forget()
         for i, fn in ipairs(listeners) do try("redrawing " .. i, fn) end
     end)
 end
@@ -1157,19 +1215,25 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON then
         QuestCompletionGuideDB = QuestCompletionGuideDB or {}
         local db = QuestCompletionGuideDB
-        for k, v in pairs(DEFAULTS) do
-            if db[k] == nil then
+        local function fill(into, from)
+            for k, v in pairs(from) do
                 if type(v) == "table" then
-                    db[k] = {}
-                    for k2, v2 in pairs(v) do db[k][k2] = v2 end
-                else
-                    db[k] = v
+                    if type(into[k]) ~= "table" then into[k] = {} end
+                    fill(into[k], v)
+                elseif into[k] == nil then
+                    into[k] = v
                 end
-            elseif type(v) == "table" then
-                for k2, v2 in pairs(v) do if db[k][k2] == nil then db[k][k2] = v2 end end
             end
         end
-        if (db.version or 0) < 2 then db.listLocked = false; db.version = 2 end
+        fill(db, DEFAULTS)
+        if (db.version or 0) < 3 then
+            -- These were filters of the list and the guide together.
+            for _, k in ipairs({ "elite", "rares", "places" }) do
+                if db.show[k] ~= nil then db.options.complete[k] = db.show[k]; db.show[k] = nil end
+            end
+            db.listDone, db.listLocked, db.listCantTake, db.listMissed = true, true, true, true
+            db.version = 3
+        end
         QCG.db = db
     elseif event == "PLAYER_LOGIN" then
         -- Events first, so nothing that goes wrong below can leave us deaf to them.
@@ -1188,7 +1252,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if C_Calendar and C_Calendar.OpenCalendar then pcall(C_Calendar.OpenCalendar) end
         try("reading holidays", readHolidays)
         if QCG.OnLogin then try("map pins", QCG.OnLogin, QCG) end
-        if not QCG.UI then
+        if not (QCG.UI and QCG.ToggleSetup) then
             print("|cffffd100QuestCompletionGuide|r has new files. Close the game and start it again: a /reload doesn't load them.")
         end
         QCG:Invalidate()
@@ -1247,6 +1311,10 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
         QCG:Invalidate()
     elseif msg == "guide" then
         if QCG.ToggleGuide then QCG:ToggleGuide() end
+    elseif msg == "quests" or msg == "list" then
+        if QCG.ToggleList then QCG:ToggleList() end
+    elseif msg == "options" or msg == "settings" then
+        if QCG.ToggleOptions then QCG:ToggleOptions() end
     elseif msg == "compass" or msg == "arrow" then
         QCG:ToggleCompass()
     elseif msg == "area" then
@@ -1271,8 +1339,8 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
         QCG:Resync()
         print("|cffffd100QuestCompletionGuide|r completed quests read again")
     elseif msg == "help" then
-        print("|cffffd100QuestCompletionGuide|r /qcg: open the quest list. /qcg guide: open the guide. /qcg map: map pins on or off. /qcg compass: the compass and radar on or off. /qcg area: the current step on the maps on or off. /qcg sync: read completed quests again.")
-    elseif QCG.ToggleList then
-        QCG:ToggleList()
+        print("|cffffd100QuestCompletionGuide|r /qcg: set up a guide. /qcg guide: open the guide. /qcg quests: look at all quests. /qcg options: the settings. /qcg map: map pins on or off. /qcg compass: the compass and radar on or off. /qcg area: the current step on the maps on or off. /qcg sync: read completed quests again.")
+    elseif QCG.ToggleSetup then
+        QCG:ToggleSetup()
     end
 end

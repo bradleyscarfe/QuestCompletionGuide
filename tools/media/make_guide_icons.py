@@ -178,9 +178,40 @@ def rare(p):  # a horned skull
         p.box(x - 2, 80, x + 2, 95, 0, 0)
 
 
+def route(p):  # a way to a flag
+    p.dot(22, 82, 12)
+    p.dot(22, 82, 5, 0)
+    p.line([(34, 82), (62, 82), (70, 76), (70, 66), (62, 60), (40, 60)], 7)
+    p.line([(40, 60), (32, 54), (32, 46), (40, 40), (54, 40)], 7)
+    p.line([(62, 46), (62, 8)], 7)
+    p.poly([(62, 5), (94, 17), (62, 30)])
+
+
+def complete(p):  # a list, all of it ticked
+    for y in (22, 50, 78):
+        p.line([(8, y), (17, y + 9), (32, y - 9)], 7)
+        p.box(43, y - 4.5, 94, y + 4.5, 4.5)
+
+
+def dungeon(p):  # a gate with its grating
+    p.dot(50, 48, 42)
+    p.box(8, 48, 92, 94)
+    p.dot(50, 50, 30, 0)
+    p.box(20, 50, 80, 100, 0, 0)
+    for x in (35, 50, 65):
+        p.box(x - 3, 22, x + 3, 88, 3)
+    for y in (46, 68):
+        p.box(20, y - 3, 80, y + 3)
+
+
+def level(p):  # upwards
+    for y in (12, 42):
+        p.line([(18, y + 36), (50, y + 4), (82, y + 36)], 13)
+
+
 ICONS = [talk, accept, turnin, kill, loot, use, explore, fly,
          boat, zeppelin, tram, goto, buy, destroy, tick, cross,
-         replan, skip, place, rare]
+         replan, skip, place, rare, route, complete, dungeon, level]
 
 sheet = Image.new("L", (CELL * COLS, CELL * ROWS), 0)
 for i, draw in enumerate(ICONS):

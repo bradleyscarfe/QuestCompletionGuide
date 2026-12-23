@@ -29,6 +29,7 @@ Widgets\Container.lua
 Widgets\Card.lua
 Widgets\EmptyState.lua
 Widgets\Button.lua
+Widgets\CheckBox.lua
 Widgets\TextButton.lua
 Widgets\Tab.lua
 Widgets\IconButton.lua
@@ -56,4 +57,6 @@ Modes.lua
 Map.lua
 Buttons.lua
 Guide.lua
+Setup.lua
+Options.lua
 QuestCompletionGuide.xml
