@@ -135,15 +135,36 @@ end
 local seenAt = {}
 local STILL_HERE = 10 -- seconds
 function QCG:RareSeen(npc) return seenAt[npc] ~= nil and GetTime() - seenAt[npc] <= STILL_HERE end
--- Adds the rares seen near you to a set of what the radar looks for (WantedNear in Guide.lua).
-function QCG:RaresNear(out)
-    for npc in pairs(seenAt) do if self:RareSeen(npc) then out["n" .. npc] = true end end
+-- Whether any is, for the radar to come up without anywhere to go.
+function QCG:RareAbout()
+    if not self.db.radarRares then return false end
+    for npc in pairs(seenAt) do if self:RareSeen(npc) then return true end end
+    return false
 end
--- Whether one of them only just turned up.
-local ALERT, firstSeen = 15, {} -- seconds the radar shows it for, when you're on your way elsewhere
-function QCG:NewRareNear()
-    for npc, at in pairs(firstSeen) do
-        if self:RareSeen(npc) and GetTime() - at <= ALERT then return true end
+
+-- Whether a rare you haven't killed can be near here, for Compass.lua to turn nameplates on to see it by.
+local PLATES_FROM = 100 -- yards from a place it has been seen: they walk about, and you walk on
+local haunts, hauntsOf -- { spot, npc = } for each place on the map you're on
+function QCG:RareCanBeNear()
+    local map = C_Map.GetBestMapForUnit("player")
+    local cont, north, west = self:PlayerWorldPos()
+    if not (map and cont and self.db.radarRares) then return false end
+    if hauntsOf ~= map then
+        haunts, hauntsOf = {}, map
+        for npc, r in pairs(QCG.Rares) do
+            for _, places in ipairs(self:RarePrey()["n" .. npc] and { r[R.places] or false, SEEN[npc] and SEEN[npc][S.places] or false } or {}) do
+                local points = places and places[map] or {}
+                for i = 1, #points - 1, 2 do
+                    local at = spot(map, points[i], points[i + 1])
+                    if at then at.npc = npc; haunts[#haunts + 1] = at end
+                end
+            end
+        end
+    end
+    if #haunts == 0 then hauntsOf = nil end -- asked again: the game may not have the map yet
+    local killed = self:RaresKilled()
+    for _, at in ipairs(haunts) do
+        if not killed[at.npc] and (self:Yards(cont, north, west, at.cont, at.north, at.west) or math.huge) <= PLATES_FROM then return true end
     end
     return false
 end
@@ -360,21 +381,24 @@ local function changed() QCG:Invalidate() end
 
 -- Rares near you, alive or dead: Compass.lua looks at everything that has a name plate or a mark.
 local prey -- the ids to look for, as WantedNear in Guide.lua has them
-local function lookRound()
+function QCG:RarePrey()
     if not prey then
         prey = {}
         for id, r in pairs(QCG.Rares) do if isPrey(r) then prey["n" .. id] = true end end
     end
-    if not (QCG.EachNear and QCG.db.show.rares) then return end
+    return prey
+end
+function QCG:RaresKilled() return mine().killed end
+local function lookRound()
+    if not (QCG.EachNear and (QCG.db.show.rares or QCG.db.radarRares)) then return end
     local w = mine()
-    QCG:EachNear(prey, function(id, _, unit, dead)
+    QCG:EachNear(QCG:RarePrey(), function(id, _, unit, dead)
         local npc = tonumber(id:sub(2))
-        if w.killed[npc] then return end
         if not dead then
-            if not QCG:RareSeen(npc) then firstSeen[npc] = GetTime() end
             seenAt[npc] = GetTime()
             return
         end
+        if w.killed[npc] then seenAt[npc] = nil; return end
         -- Its body, and the loot is yours: you killed it, alone or with others.
         if unit and readable(UnitIsTapDenied and UnitIsTapDenied(unit) or false) == false then
             w.killed[npc], seenAt[npc] = true, nil

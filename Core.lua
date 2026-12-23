@@ -39,7 +39,8 @@ local DEFAULTS = {
     arrow = true,          -- the compass to the guide's next step, and the radar where it is done
     mapPlaces = true,      -- the world map shows the places still to discover
     mapRares = true,       -- and the rares you haven't killed, with the way they patrol
-    radarPlates = true,    -- enemy nameplates are on while the radar is up, as it finds mobs by them
+    radarPlates = true,    -- enemy nameplates are on while the radar is up or a rare can be near, as mobs are found by them
+    radarRares = true,     -- a rare near you is listed at the top of the screen, whatever the step is
     guideOpen = true,      -- the guide window stays open until its close button is pressed
     mapLocked = false,     -- map shows givers of locked quests too, greyed
 }

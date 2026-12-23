@@ -2162,7 +2162,6 @@ function QCG:WantedNear()
             for _, e in ipairs(target.ents or {}) do out[e[1] .. e[2]] = true end
         end
     end
-    if self.RaresNear then self:RaresNear(out) end -- a rare that turned up, whatever the step is
     return out
 end
 

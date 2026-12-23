@@ -1,7 +1,7 @@
 --[[ The compass and the radar, at the top of the screen. The compass's needle points the way to the
 waypoint (Nav.lua) and its card turns with you, so straight ahead is up. Where you search for what the
 guide's step wants it becomes a radar, and what the step is after that shows up near you is listed under it
-with its portrait. Only the mobs in that list take the mouse, where a click targets them, and the radar, where a
+with its portrait. A rare is listed whatever the step is, under the compass too. Only the mobs in that list take the mouse, where a click targets them, and the radar, where a
 click looks for them by name. ]]--
 local ADDON, QCG = ...
 if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
@@ -91,7 +91,6 @@ local function create()
     Widget.SetAccentGradient(picture(rim, "CompassRim"), "VERTICAL")
 
     list = CreateFrame("Frame", nil, hud)
-    list:SetPoint("TOP", face, "BOTTOM", 0, -SPACE.s8)
     list:SetSize(1, 1)
     list:EnableMouse(false)
     for _, event in ipairs({ "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do hud:RegisterEvent(event) end
@@ -160,7 +159,32 @@ local known, seen = {}, 0 -- and how many there have been
 -- list since the fight began, slide = yet to go to its new place }; and the ones to use again.
 local rows, spare = {}, {}
 local function isMob(u) return u.id:sub(1, 1) == "n" end
+local function isRare(u) return isMob(u) and QCG.Rares ~= nil and QCG.Rares[tonumber(u.id:sub(2))] ~= nil end
 local width = 0 -- of the widest
+
+-- How far under the face the list starts: under what the compass says, when it is that.
+local function dropGoal()
+    if mode ~= "compass" then return SPACE.s8 end
+    local name = compass.name:GetText()
+    return SPACE.s8 + (compass.words:GetStringHeight() or 0) + (name and name ~= "" and 2 + (compass.name:GetStringHeight() or 0) or 0) + SPACE.s10
+end
+local function dropTo(y)
+    list.drop = y
+    list:ClearAllPoints()
+    list:SetPoint("TOP", face, "BOTTOM", 0, -y)
+end
+local function dropping(l, t) dropTo(l.dropFrom + (l.goal - l.dropFrom) * t) end
+local function hang()
+    local goal = dropGoal()
+    if fight or goal == list.goal then return end
+    list.goal, list.dropFrom = goal, list.drop or goal
+    if #rows == 0 then
+        Anim.Stop(list, "drop")
+        dropTo(goal)
+    else
+        Anim.Tween(list, "drop", Anim.MOVE, dropping)
+    end
+end
 
 -- Puts the rows under each other, as far open as each is, in the middle under the radar.
 local function arrange()
@@ -175,6 +199,25 @@ local function arrange()
         r:SetAlpha(r.strength)
         y = y + ROW * r.open
     end
+end
+
+-- The silver dragon the game puts around a rare elite's portrait on the target frame, in the same place on ours:
+-- there the portrait is 58 across, its middle 55 left of and 48 under the corner the dragon is 11 and 8 from.
+local DRAGON, WHOLE, INNER = "ui-hud-unitframe-target-portraiton-boss-rare-silver", 58, PORTRAIT - 4
+local SILVER = { 0.75, 0.78, 0.82, 1 }
+local function setRare(r, rare)
+    if rare and not r.dragon then
+        r.dragon = r:CreateTexture(nil, "OVERLAY")
+        local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(DRAGON)
+        if info then
+            local scale = INNER / WHOLE
+            r.dragon:SetAtlas(DRAGON)
+            r.dragon:SetSize(info.width * scale, info.height * scale)
+            r.dragon:SetPoint("CENTER", r.ring, "CENTER", (44 - info.width / 2) * scale, (40 - info.height / 2) * scale)
+        end
+    end
+    if r.dragon then r.dragon:SetShown(rare) end
+    if rare then Widget.SetColor(r.ring, SILVER) else Widget.SetAccentGradient(r.ring, "VERTICAL") end
 end
 
 local function newRow()
@@ -269,8 +312,10 @@ local function found(id, guid, unit, mark)
     if not u then
         seen = seen + 1
         u = { id = id, guid = guid, order = seen }
+        u.rare = isRare(u)
         known[guid] = u
     end
+    u.mark = mark or u.mark
     u.cont, u.north, u.west = QCG:PlayerWorldPos()
     u.at, u.moved, u.unit = GetTime(), 0, unit or u.unit
     u.yards = unit and yardsTo(unit) or mark and yardsToMark(mark) or u.yards
@@ -295,7 +340,8 @@ local function enlist(u)
         local number = tonumber(u.id:sub(2))
         r.text:SetText(isMob(u) and QCG:NpcName(number) or QCG:ObjectName(number))
         r.portrait:Hide()
-        QCG.SetGuideIcon(r.icon, isMob(u) and "kill" or "use")
+        QCG.SetGuideIcon(r.icon, u.rare and "rare" or isMob(u) and "kill" or "use")
+        setRare(r, u.rare)
         r.icon:Show()
     end
     if u.unit and isMob(u) and not r.drawn then
@@ -340,7 +386,7 @@ end
 local function cover(starting)
     if fight or not QCG.CoverRadar then return end
     local over = {}
-    for _, r in ipairs(mode == "radar" and rows or {}) do
+    for _, r in ipairs(mode and list.drop == list.goal and rows or {}) do
         local left, top = r:GetLeft(), r:GetTop()
         if left and top and not r.leaving and r.open == 1 and r.slide == 0 and isMob(r) then
             over[#over + 1] = { row = r, unit = known[r.guid] and known[r.guid].plate, name = QCG:NpcName(tonumber(r.id:sub(2))), left = left - SPACE.s8, top = top + (ROW - PORTRAIT) / 2,
@@ -358,13 +404,15 @@ local function cover(starting)
     if left and top then QCG:CoverScan(names, left, top, SIZE) end
 end
 
--- A click that found nobody: it is not there any more, or not near enough to target.
+-- A click that found nobody: it is not there any more, or not near enough to target. One the game still marks on
+-- the minimap stays.
 function QCG.RadarMissed(r)
+    if known[r.guid] and known[r.guid].mark then return end
     known[r.guid] = nil
     leave(r)
 end
 
--- Everything about, nearest first, those as near as each other in the order they came.
+-- Everything about, rares before the rest and then nearest first, those as near as each other in the order they came.
 local function nearest()
     local out = {}
     for _, u in pairs(known) do
@@ -372,16 +420,23 @@ local function nearest()
         out[#out + 1] = u
     end
     table.sort(out, function(a, b)
+        if a.rare ~= b.rare then return a.rare end
         if a.far ~= b.far then return a.far < b.far end
         return a.order < b.order
     end)
     return out
 end
 
+-- What to list: what the step is after under the radar, and any rare.
+local function wantedNow()
+    local wanted = mode == "radar" and QCG:WantedNear() or {}
+    return setmetatable(wanted, { __index = QCG.db.radarRares and QCG.RarePrey and QCG:RarePrey() or nil })
+end
+
 -- `keep`: leave the buttons as they are.
 local function scan(keep)
-    local wanted = mode == "radar" and QCG:WantedNear() or nil
-    for _, u in pairs(known) do u.unit, u.plate = nil, nil end -- a unit can be another one by now
+    local wanted = mode and wantedNow() or nil
+    for _, u in pairs(known) do u.unit, u.plate, u.mark = nil, nil, nil end -- a unit can be another one by now
     if wanted then
         QCG:EachNear(wanted, function(id, guid, unit, dead, mark) if dead then known[guid] = nil else found(id, guid, unit, mark) end end)
     end
@@ -423,11 +478,12 @@ end
 
 ---------------------------------------------------------------------- nameplates
 -- A mob without a nameplate is only there for an addon once you point at it, and the game may be set to give
--- them one only in a fight, or never. So while the radar is up they are on, and as you had them again after. Not in
+-- them one only in a fight, or never. So while the radar is up, and where a rare can be, they are on, and as you had them again after. Not in
 -- a fight, when the game doesn't let an addon set this.
 local PLATES = { nameplateShowEnemies = 1, nameplateShowAll = 1, nameplateMaxDistance = 41 } -- at least this
 local PLATES_STAY = 5 -- seconds after the radar, so walking along the edge of an area doesn't make them blink
 local radarAt -- when it was last up
+local ASK, askedAt, canBeNear = 1, 0, false -- seconds between looks at whether a rare can be near
 local platesAsked = false -- set since the radar came up, or since the last fight: what you change after that stays
 
 local function giveBackPlates()
@@ -441,7 +497,10 @@ end
 
 local function tendPlates()
     if not (C_CVar and C_CVar.SetCVar and QCG.db) or InCombatLockdown() then return end
-    if mode == "radar" and QCG.db.radarPlates then
+    if QCG.db.radarPlates and QCG.db.arrow and QCG.RareCanBeNear and GetTime() - askedAt >= ASK then
+        askedAt, canBeNear = GetTime(), QCG:RareCanBeNear()
+    end
+    if (mode == "radar" or canBeNear and QCG.db.arrow) and QCG.db.radarPlates then
         radarAt = GetTime()
         if platesAsked then return end
         platesAsked = true
@@ -462,9 +521,11 @@ end
 
 -- A fight: whatever is moving is put where it was going, and the buttons over it.
 local function fightStarts()
-    if mode ~= "radar" then return end
+    if not mode then return end
     Anim.Stop(hud, "move")
     place(0)
+    Anim.Stop(list, "drop")
+    dropTo(list.goal)
     for i = #rows, 1, -1 do
         local r = rows[i]
         Anim.Stop(r, "open")
@@ -514,13 +575,15 @@ events:SetScript("OnEvent", function(_, event, ...) on[event](...) end)
 -- Asks Nav.lua where to go, and shows that: the compass, the radar, or nothing.
 local function look()
     local want, yards, way, words, name = QCG:Heading()
-    -- A rare that turns up is worth a look wherever you are going: the radar shows it for a while.
-    if QCG.db.arrow and QCG.NewRareNear and QCG:NewRareNear() then want = "radar" end
-    -- It stays for the mobs in its list, until they are dead or out of range, and through a fight: the buttons
-    -- over them can't be taken away in one.
-    if mode == "radar" and want ~= "radar" then
-        local listed = fight
-        for _, r in ipairs(want and rows or {}) do listed = listed or not r.leaving and isMob(r) end
+    if fight then
+        want = mode -- the buttons over the list can't be moved or taken away in one
+    elseif want ~= "radar" and QCG.db.arrow then
+        -- The radar stays for the mobs in its list, until they are dead or out of range. The compass has room for a
+        -- rare, but without anywhere to go it takes the radar to show one.
+        local listed = not want and QCG.RareAbout and QCG:RareAbout()
+        for _, r in ipairs(mode == "radar" and rows or {}) do
+            if not r.leaving and isMob(r) then listed = listed or isRare(r) ~= (want ~= nil) end
+        end
         if listed then want = "radar" end
     end
     if want ~= mode then
@@ -545,13 +608,15 @@ local function look()
             Anim.Move(hud, 0, SLIDE, FADE)
         end
         mode = want
+        if want ~= "compass" then hang() end
         scan()
     end
-    if want ~= "compass" then return end
+    if want ~= "compass" or not (yards or words) then return end
     bearing = way
     compass.needle:SetShown(way ~= nil)
     compass.words:SetText(words or string.format("%d yd", yards))
     compass.name:SetText(name or "")
+    hang()
 end
 function QCG:UpdateCompass() look() end
 

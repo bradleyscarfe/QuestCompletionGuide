@@ -1157,8 +1157,35 @@ do
     look()
     assert(said == 1 and #rows == 0, "a mob that isn't there stays listed")
     fire("NAME_PLATE_UNIT_ADDED", "nameplate1"); look()
+    -- A rare: listed first whatever the step is, with its dragon; under the compass too, and with nowhere to go.
+    local rareNpc
+    for id, r in pairs(QCG.Rares) do if not r[QCG.RaresFields.react] and QCG:NpcName(id) then rareNpc = id; break end end
+    UNITS.nameplate8 = { guid = "Creature-0-1-2-3-" .. rareNpc .. "-0000EEE8", yards = 33 }
+    UNITS.nameplate1.yards = 4
+    fire("NAME_PLATE_UNIT_ADDED", "nameplate8"); QCG:CheckErrands()
+    assert(look(1) == "radar" and #rows == 2 and rows[1].id == "n" .. rareNpc and rows[1].dragon.shown and not (rows[2].dragon and rows[2].dragon.shown), "a rare isn't listed first with its dragon")
+    x = here[2]; here = { spotNow.map, x + 30, spotNow.y }
+    fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+    look(1)
+    assert(look(1) == "compass" and #rows == 1 and rows[1].id == "n" .. rareNpc and #clickable() == 1 and not scanner.shown, "a rare isn't listed under the compass")
+    assert(rows[1].strength == 1 and clickable()[1].name == QCG:NpcName(rareNpc))
+    fire("PLAYER_REGEN_DISABLED"); combat = true
+    here = { spotNow.map, x, spotNow.y }
+    assert(look(1) == "compass" and #rows == 1, "the list moved in a fight")
+    combat = false; fire("PLAYER_REGEN_ENABLED"); fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+    look(1)
+    assert(look(1) == "radar" and #rows == 2)
+    QCG.db.radarRares = false
+    assert(look(1) == "radar" and #rows == 1, "a rare is listed with that turned off")
+    QCG.db.radarRares = true
     QuestCompletionGuideGuide:Hide()
     QCG:ClearTarget()
+    QCG:CheckErrands()
+    assert(look(1) == "radar" and rows[1].id == "n" .. rareNpc, "a rare isn't shown with nowhere to go")
+    UNITS.nameplate8.dead = true; QCG:CheckErrands(); fire("NAME_PLATE_UNIT_REMOVED", "nameplate8"); UNITS.nameplate8 = nil
+    QCG:RaresKilled()[rareNpc] = nil
+    NOW = NOW + 11
+    look(1)
     assert(look() == nil and #rows == 0 and not hud.shown, "still there with nowhere to go")
     assert(CVARS.nameplateShowAll == "1")
     look(6)
@@ -1684,7 +1711,7 @@ do -- places to discover and rares to look for
     UNITS.nameplate9 = { guid = "Creature-0-1-2-3-" .. npc .. "-0000ABCD" }
     fire("NAME_PLATE_UNIT_ADDED", "nameplate9")
     QCG:CheckErrands()
-    assert(QCG:RareSeen(npc) and QCG:NewRareNear() and QCG:WantedNear()["n" .. npc], "a rare beside you, and nothing says so")
+    assert(QCG:RareSeen(npc) and QCG:RareAbout(), "a rare beside you, and nothing says so")
     QCG:JoinHere()
     local stop, line = QCG:CurrentStop(), nil
     for _, l in ipairs(QCG:StopLines(stop, true)) do if l.x and l.x.qid == rare.qid then line = l.text end end

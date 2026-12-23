@@ -30,7 +30,8 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   Morgaine the Sly", put on the route where they add the least walking. A place is done when the game has it
   uncovered. A rare is done for good when you kill it, or for now once you have looked in up to three of the places
   it can be; Re-plan looks again for those you didn't find. Hover a rare for what it drops. Any rare that
-  comes near turns the compass into the radar and is listed there, whatever the step is. What is more than
+  comes near, killed before or not, is listed first under the compass or the radar, with a silver dragon around its
+  portrait, whatever the step is (Filters > Radar > Rares near you). What is more than
   three levels above you waits, and Filters > Also in the guide turns either off.
 - Walk among the mobs of a later step and it joins the step you're on, until you leave them.
 - The steps you're shown stay as they are unless something you did opens, closes or
@@ -70,7 +71,8 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   maps show it becomes a radar. What the step is after that comes near you is listed under it with its
   portrait: anything with a nameplate, what you target or point at, things you can interact with, and
   rares the game marks on the minimap. It finds mobs by their nameplates, and as far as those reach (about
-  40 yards), so while the radar is up it turns enemy nameplates on, and puts them back as you had them
+  40 yards), so while the radar is up, and within 100 yards of where a rare
+  you haven't killed has been seen, it turns enemy nameplates on, and puts them back as you had them
   after (Filters > Radar). The five nearest are listed, nearest first, until they are dead or out of
   range, and a click on one targets it. Out of a fight a click on the radar looks for the step's mobs by
   name, without a nameplate or the mouse on them: it targets one of each kind that is near and lists it. Clicking a quest, a map pin or a line of the guide that names
