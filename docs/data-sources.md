@@ -11,7 +11,7 @@ other addons at run time.
 | AllTheThings (Forever data) | Extra quest givers, breadcrumb and lockout flags, quest items (`qis`), turn-in costs, prerequisites QuestieDB lacks, rewards when Wowhead has none | MIT |
 | QuestCompletist (Forever) | Holiday, profession and dungeon/raid tags, unavailable-quest list, prerequisites when no one else has them | Facts only |
 | GearQuestForever | Dungeon quest list (built from Wowhead Forever) | Facts only |
-| OpenMap, by way of Forever Explorer | The places that uncover each zone's map, and the pieces of map art that show it | MIT |
+| OpenMap, by way of Forever Explorer and ExplorersMap | The places that uncover each zone's map, and the pieces of map art that show it | MIT |
 | RareScanner (Forever) | Where players saw each rare, drop chances, how long it takes to come back. Which mobs are rare, their spawns and most drops come from QuestieDB | All rights reserved: `Data/RaresSeen.lua` is built from it for your own copy only and is in `.gitignore`. The addon works without it |
 
 ## Precedence

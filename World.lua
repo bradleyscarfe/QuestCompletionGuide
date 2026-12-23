@@ -44,17 +44,19 @@ local function readMap(map)
     local api = C_MapExplorationInfo
     if not (places and api) then return known end
     local art = {}
-    for _, piece in ipairs(api.GetExploredMapTextures and readable(api.GetExploredMapTextures(map)) or {}) do
-        for _, file in ipairs(piece.fileDataIDs or {}) do art[file] = true end
-        if piece.offsetX then art[piece.offsetX .. ":" .. piece.offsetY] = true end
+    for _, m in ipairs({ map, unpack(QCG.ExploreAlso and QCG.ExploreAlso[map] or {}) }) do
+        for _, piece in ipairs(api.GetExploredMapTextures and readable(api.GetExploredMapTextures(m)) or {}) do
+            for _, file in ipairs(piece.fileDataIDs or {}) do art[file] = true end
+            if piece.offsetX then art[piece.offsetX .. ":" .. piece.offsetY] = true end
+        end
     end
     for i, p in ipairs(places) do
         if not known[i] then
             known[i] = art[(p[P.ox] or 0) .. ":" .. (p[P.oy] or 0)] or nil
-            for _, file in ipairs(p[P.files]) do known[i] = known[i] or art[file] end
+            for _, file in ipairs(p[P.files] or {}) do known[i] = known[i] or art[file] end
             local at = not known[i] and api.GetExploredAreaIDsAtPosition
             for _, area in ipairs(at and readable(at(map, CreateVector2D(p[P.x] / 100, p[P.y] / 100))) or {}) do
-                for _, own in ipairs(p[P.areas]) do known[i] = known[i] or area == own or nil end
+                for _, own in ipairs(p[P.areas] or {}) do known[i] = known[i] or area == own or nil end
             end
         end
     end
@@ -81,7 +83,8 @@ function QCG:ErrandName(id)
     if kind == "rare" then return self:NpcName(n) end
     local p = self.Explore[n] and self.Explore[n][i]
     if not p then return "?" end
-    local name = C_Map.GetAreaInfo and C_Map.GetAreaInfo(p[P.areas][1])
+    local area = p[P.areas] and p[P.areas][1]
+    local name = area and C_Map.GetAreaInfo and C_Map.GetAreaInfo(area)
     return name and name ~= "" and name or p[P.name]
 end
 
