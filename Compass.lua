@@ -152,10 +152,12 @@ local function yardsToMark(mark)
     return cont and QCG:Yards(pc, pn, pw, cont, north, west)
 end
 
--- On the screen, nearest first: { id, units = { [guid] = where, when and how far off you last saw it }, strength =
--- 0 to 1, open = 0 to 1 of its height, leaving, fixed = in the list since the fight began, slide = yet to go to
--- its new place }; and the ones to use again.
+-- What is about: [guid] = { id, guid, where, when and how far off you last saw it, plate = its nameplate now }.
+local known, seen = {}, 0 -- and how many there have been
+-- On the screen, nearest first: { id, guid, strength = 0 to 1, open = 0 to 1 of its height, leaving, fixed = in the
+-- list since the fight began, slide = yet to go to its new place }; and the ones to use again.
 local rows, spare = {}, {}
+local function isMob(u) return u.id:sub(1, 1) == "n" end
 local width = 0 -- of the widest
 
 -- Puts the rows under each other, as far open as each is, in the middle under the radar.
@@ -214,24 +216,22 @@ local function sliding(r, t)
     arrange()
 end
 
--- Puts the nearest first, those as near as each other in the order they have. Not in a fight, as the buttons
--- can't move along, and not under the mouse, or you would click another one than you meant to.
-local function far(r)
-    local least = math.huge
-    for _, u in pairs(r.units) do least = math.min(least, math.max(u.yards or BEYOND, u.moved)) end
-    return least
-end
-local function sort()
-    if fight or QCG.OnRadarButton and QCG.OnRadarButton() then return end
+-- Whether the rows have to stay as they are: in a fight the buttons can't move along, and under the mouse you would
+-- click another one than you meant to.
+local function held() return fight or QCG.OnRadarButton and QCG.OnRadarButton() or false end
+
+-- Puts the nearest first. `place`: [guid] = its place among what is about.
+local function sort(place)
+    if held() then return end
     local was, y = {}, 0
     for i, r in ipairs(rows) do
         -- One on its way out stays where it is: behind the one before it.
-        r.far = r.leaving and (i > 1 and rows[i - 1].far or 0) or far(r)
+        r.place = r.leaving and (i > 1 and rows[i - 1].place or 0) or place[r.guid]
         r.order, was[r] = i, y + r.slide
         y = y + ROW * r.open
     end
     table.sort(rows, function(a, b)
-        if a.far ~= b.far then return a.far < b.far end
+        if a.place ~= b.place then return a.place < b.place end
         return a.order < b.order
     end)
     y = 0
@@ -261,31 +261,43 @@ local function leave(r)
     Anim.Tween(r, "open", Anim.MOVE, opening, nil, gone)
 end
 
--- `unit`: to draw its portrait from. Without one it has the guide's icon for what it is, and maybe a `mark`.
+-- `unit`: to tell how far it is by, or a `mark` on the minimap.
 local function found(id, guid, unit, mark)
+    local u = known[guid]
+    if not u then
+        seen = seen + 1
+        u = { id = id, guid = guid, order = seen }
+        known[guid] = u
+    end
+    u.cont, u.north, u.west = QCG:PlayerWorldPos()
+    u.at, u.moved, u.unit = GetTime(), 0, unit or u.unit
+    u.yards = unit and yardsTo(unit) or mark and yardsToMark(mark) or u.yards
+    if unit and plates[unit] then u.plate = unit end
+end
+
+-- Its row: the one it has, or a new one. Its portrait needs a unit; until there is one it has the guide's icon.
+local function enlist(u)
     local r
-    local listed = 0
-    for _, other in ipairs(rows) do
-        if other.id == id then r = other end
-        if not other.leaving then listed = listed + 1 end
+    for _, other in ipairs(rows) do if other.guid == u.guid then r = other end end
+    if not r and fight then -- in the place, and under the button, of one of its kind that died
+        for _, other in ipairs(rows) do if not r and other.fixed and other.leaving and other.id == u.id then r = other end end
     end
     if not r then
-        if listed >= MOST then return end
         r = table.remove(spare) or newRow()
-        r.id, r.units, r.drawn, r.strength, r.open, r.from, r.leaving, r.fixed, r.slide = id, {}, nil, 0, 0, 0, true, nil, 0
-        local number = tonumber(id:sub(2))
-        r.text:SetText(id:sub(1, 1) == "n" and QCG:NpcName(number) or QCG:ObjectName(number))
-        r.portrait:Hide()
-        QCG.SetGuideIcon(r.icon, id:sub(1, 1) == "n" and "kill" or "use")
-        r.icon:Show()
+        r.strength, r.open, r.from, r.leaving, r.fixed, r.slide = 0, 0, 0, true, nil, 0
         rows[#rows + 1] = r
         r:Show()
     end
-    local cont, north, west = QCG:PlayerWorldPos()
-    local yards = unit and yardsTo(unit) or mark and yardsToMark(mark) or r.units[guid] and r.units[guid].yards
-    r.units[guid] = { cont = cont, north = north, west = west, at = GetTime(), yards = yards, moved = 0 }
-    if unit and id:sub(1, 1) == "n" and not r.drawn then
-        SetPortraitTexture(r.portrait, unit)
+    if r.guid ~= u.guid then
+        r.id, r.guid, r.drawn = u.id, u.guid, nil
+        local number = tonumber(u.id:sub(2))
+        r.text:SetText(isMob(u) and QCG:NpcName(number) or QCG:ObjectName(number))
+        r.portrait:Hide()
+        QCG.SetGuideIcon(r.icon, isMob(u) and "kill" or "use")
+        r.icon:Show()
+    end
+    if u.unit and isMob(u) and not r.drawn then
+        SetPortraitTexture(r.portrait, u.unit)
         r.portrait:Show()
         r.icon:Hide()
         r.drawn = true
@@ -311,26 +323,14 @@ function QCG:EachNear(wanted, fn)
     end
 end
 
-local function died(guid)
-    for _, r in ipairs(rows) do r.units[guid] = nil end
-end
-
--- Whether any of a row's kind is still about. The game doesn't say when a mob you only looked at walks off or
--- goes out of sight, so it counts as there until it is dead or you have gone some way from where you saw it.
-local function about(r)
+-- Whether one is still about. The game doesn't say when a mob you only looked at walks off or goes out of sight, so
+-- it counts as there until it is dead or you have gone some way from where you saw it.
+local function about(u)
     local cont, north, west = QCG:PlayerWorldPos()
-    for guid, u in pairs(r.units) do
-        local there
-        if r.id:sub(1, 1) == "n" and cont and u.cont then
-            local yards = QCG:Yards(cont, north, west, u.cont, u.north, u.west)
-            there = yards and yards <= RANGE
-            u.moved = yards or 0 -- at least about as far off as you have gone since
-        else
-            there = GetTime() - u.at <= LINGER
-        end
-        if not there then r.units[guid] = nil end
-    end
-    return next(r.units) ~= nil
+    if not (isMob(u) and cont and u.cont) then return GetTime() - u.at <= LINGER end
+    local yards = QCG:Yards(cont, north, west, u.cont, u.north, u.west)
+    u.moved = yards or 0 -- at least about as far off as you have gone since
+    return yards ~= nil and yards <= RANGE
 end
 
 -- Lays the buttons that target (Buttons.lua) over the mobs in the list, once they are in their places.
@@ -339,8 +339,8 @@ local function cover()
     local over = {}
     for _, r in ipairs(mode == "radar" and rows or {}) do
         local left, top = r:GetLeft(), r:GetTop()
-        if left and top and not r.leaving and r.open == 1 and r.slide == 0 and r.id:sub(1, 1) == "n" then
-            over[#over + 1] = { row = r, name = QCG:NpcName(tonumber(r.id:sub(2))), left = left - SPACE.s8, top = top + (ROW - PORTRAIT) / 2,
+        if left and top and not r.leaving and r.open == 1 and r.slide == 0 and isMob(r) then
+            over[#over + 1] = { row = r, unit = known[r.guid] and known[r.guid].plate, name = QCG:NpcName(tonumber(r.id:sub(2))), left = left - SPACE.s8, top = top + (ROW - PORTRAIT) / 2,
                 width = PORTRAIT + SPACE.s10 + r.text:GetStringWidth() + 2 * SPACE.s8, height = ROW }
         end
     end
@@ -349,22 +349,89 @@ end
 
 -- A click that found nobody: it is not there any more, or not near enough to target.
 function QCG.RadarMissed(r)
-    wipe(r.units)
+    known[r.guid] = nil
     leave(r)
+end
+
+-- Everything about, nearest first, those as near as each other in the order they came.
+local function nearest()
+    local out = {}
+    for _, u in pairs(known) do
+        u.far = math.max(u.yards or BEYOND, u.moved)
+        out[#out + 1] = u
+    end
+    table.sort(out, function(a, b)
+        if a.far ~= b.far then return a.far < b.far end
+        return a.order < b.order
+    end)
+    return out
 end
 
 local function scan()
     local wanted = mode == "radar" and QCG:WantedNear() or nil
+    for _, u in pairs(known) do u.unit, u.plate = nil, nil end -- a unit can be another one by now
     if wanted then
-        QCG:EachNear(wanted, function(id, guid, unit, dead, mark) if dead then died(guid) else found(id, guid, unit, mark) end end)
+        QCG:EachNear(wanted, function(id, guid, unit, dead, mark) if dead then known[guid] = nil else found(id, guid, unit, mark) end end)
     end
-    radar.hint:SetShown(#rows == 0 and C_CVar and C_CVar.GetCVar("nameplateShowEnemies") == "0" or false)
+    for guid, u in pairs(known) do
+        if not (wanted and wanted[u.id] and about(u)) then known[guid] = nil end
+    end
+    -- The nearest few are listed; the ones that are, stay while the rows have to.
+    local near, place, listed, n = nearest(), {}, {}, 0
+    for i, u in ipairs(near) do place[u.guid] = i end
+    for _, r in ipairs(held() and rows or {}) do
+        if known[r.guid] and not r.leaving then listed[r.guid], n = true, n + 1 end
+    end
+    for _, u in ipairs(near) do
+        if n < MOST and not listed[u.guid] then listed[u.guid], n = true, n + 1 end
+    end
     for i = #rows, 1, -1 do
-        local r = rows[i]
-        if not (wanted and wanted[r.id] and about(r)) then leave(r) end
+        if not listed[rows[i].guid] then leave(rows[i]) end
     end
-    sort()
+    for _, u in ipairs(near) do if listed[u.guid] then enlist(u) end end
+    sort(place)
+    local off = C_CVar and (C_CVar.GetCVar("nameplateShowEnemies") == "0" or C_CVar.GetCVar("nameplateShowAll") == "0")
+    radar.hint:SetShown(#rows == 0 and off or false)
     cover()
+end
+
+---------------------------------------------------------------------- nameplates
+-- A mob without a nameplate is only there for an addon once you point at it, and the game may be set to give
+-- them one only in a fight, or never. So while the radar is up they are on, and as you had them again after. Not in
+-- a fight, when the game doesn't let an addon set this.
+local PLATES = { nameplateShowEnemies = 1, nameplateShowAll = 1, nameplateMaxDistance = 41 } -- at least this
+local PLATES_STAY = 5 -- seconds after the radar, so walking along the edge of an area doesn't make them blink
+local radarAt -- when it was last up
+local platesAsked = false -- set since the radar came up, or since the last fight: what you change after that stays
+
+local function giveBackPlates()
+    local were = QCG.db and QCG.db.platesWere
+    if not were or InCombatLockdown() then return end
+    for name, was in pairs(were) do
+        if tonumber(C_CVar.GetCVar(name)) == PLATES[name] then C_CVar.SetCVar(name, was) end
+    end
+    QCG.db.platesWere = nil
+end
+
+local function tendPlates()
+    if not (C_CVar and C_CVar.SetCVar and QCG.db) or InCombatLockdown() then return end
+    if mode == "radar" and QCG.db.radarPlates then
+        radarAt = GetTime()
+        if platesAsked then return end
+        platesAsked = true
+        local were = QCG.db.platesWere or {}
+        for name, want in pairs(PLATES) do
+            local now = C_CVar.GetCVar(name)
+            if tonumber(now) and tonumber(now) < want then
+                were[name] = were[name] or now
+                C_CVar.SetCVar(name, tostring(want))
+            end
+        end
+        QCG.db.platesWere = next(were) and were or nil -- kept with the settings: you may leave the game with them on
+    elseif not (radarAt and GetTime() - radarAt < PLATES_STAY and QCG.db.radarPlates) then
+        platesAsked = false
+        giveBackPlates()
+    end
 end
 
 -- A fight: whatever is moving is put where it was going, and the buttons over it.
@@ -405,10 +472,14 @@ local on = {
     NAME_PLATE_UNIT_REMOVED = function(unit)
         plates[unit] = nil
         local id, guid = whatIs(UnitGUID(unit))
-        if id and readable(UnitIsDead(unit)) then died(guid) end
+        if id and readable(UnitIsDead(unit)) then known[guid] = nil end
     end,
     PLAYER_REGEN_DISABLED = fightStarts,
-    PLAYER_REGEN_ENABLED = fightEnds,
+    PLAYER_REGEN_ENABLED = function()
+        platesAsked = false -- other addons change nameplates after a fight
+        fightEnds()
+    end,
+    PLAYER_LOGOUT = giveBackPlates,
 }
 for event in pairs(on) do events:RegisterEvent(event) end
 events:SetScript("OnEvent", function(_, event, ...) on[event](...) end)
@@ -423,7 +494,7 @@ local function look()
     -- over them can't be taken away in one.
     if mode == "radar" and want ~= "radar" then
         local listed = fight
-        for _, r in ipairs(want and rows or {}) do listed = listed or not r.leaving and r.id:sub(1, 1) == "n" end
+        for _, r in ipairs(want and rows or {}) do listed = listed or not r.leaving and isMob(r) end
         if listed then want = "radar" end
     end
     if want ~= mode then
@@ -468,11 +539,13 @@ events:SetScript("OnUpdate", function(_, elapsed)
         sinceLook = 0
         look()
     end
-    if not (hud and hud:IsShown()) then return end
-    if sinceScan >= SCAN then
+    local due = sinceScan >= SCAN
+    if due then
         sinceScan = 0
-        scan()
+        tendPlates()
     end
+    if not (hud and hud:IsShown()) then return end
+    if due then scan() end
     -- Bearing and facing both count anticlockwise from north, as a texture's rotation does.
     local facing = GetPlayerFacing() or 0
     if compass:IsShown() then

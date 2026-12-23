@@ -139,6 +139,12 @@ C_QuestLog = {
     GetQuestObjectives = function(q) return OBJECTIVES[q] or { { text = "Something: 0/1", numFulfilled = 0, numRequired = 1, finished = false } } end,
     GetMaxNumQuestsCanAccept = function() return 40 end,
 }
+CVARS = { nameplateShowEnemies = "1", nameplateShowAll = "0", nameplateMaxDistance = "20", rotateMinimap = "0" }
+C_CVar = { GetCVar = function(name) return CVARS[name] end, SetCVar = function(name, value)
+    assert(CVARS[name] and type(value) == "string")
+    if name:find("^nameplate") then assert(not InCombatLockdown(), "nameplates set in a fight") end
+    CVARS[name] = value
+end }
 local ITEM_REACH = { [8149] = 5, [17626] = 10, [10645] = 20, [13289] = 25, [835] = 30, [18904] = 35, [18640] = 40 }
 C_Item = { IsItemInRange = function(id, unit)
     assert(UnitCanAttack("player", unit), "asked for the range to something you can't attack")
@@ -940,6 +946,7 @@ do
     fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
     assert(look() == "compass", "no compass on the way to the area")
     local _, rows, hud, compass, radar = QCG.CompassForTest()
+    assert(CVARS.nameplateShowAll == "0")
     assert(hud.shown and compass.shown and not radar.shown and compass.words:GetText():find("^%d+ yd$") and #rows == 0)
     here = { spotNow.map, spotNow.x, spotNow.y }
     assert(look() == "radar" and radar.shown and not compass.shown, "no radar inside the area")
@@ -949,20 +956,24 @@ do
     UNITS.softinteract = { guid = "GameObject-0-1-2-3-55-0000DDDD" }
     fire("NAME_PLATE_UNIT_ADDED", "nameplate2"); fire("NAME_PLATE_UNIT_ADDED", "nameplate3")
     look()
-    assert(#rows == 2 and rows[2].icon.shown and not rows[2].portrait.shown, "two of a kind are listed twice, or a thing to use isn't")
+    assert(#rows == 3 and rows[2].id == rows[1].id and rows[3].icon.shown and not rows[3].portrait.shown, "the second of a kind isn't listed, or a thing to use")
+    assert(CVARS.nameplateShowAll == "1" and CVARS.nameplateMaxDistance == "41", "no nameplates for the radar")
     -- A click on a mob targets it; a thing to use can't be targeted.
     local function clickable()
         local out = {}
         for _, b in ipairs(QCG.RadarFrames) do if b.shown then out[#out + 1] = b end end
         return out
     end
-    local b = clickable()[1]
-    assert(#clickable() == 1 and b.row == rows[1] and b.attributes.macrotext1:find("/targetexact [noexists][dead] " .. QCG:NpcName(mob), 1, true), "no button over the mob")
+    assert(#clickable() == 2, "no button over each mob")
+    for i, b in ipairs(clickable()) do
+        assert(b.row == rows[i] and b.attributes.macrotext1:find("/target [@nameplate" .. i .. ",exists,nodead] nameplate" .. i, 1, true)
+            and b.attributes.macrotext1:find("/targetexact [noexists][dead] " .. QCG:NpcName(mob), 1, true), "a button doesn't target its own mob")
+    end
     -- It stays until it is dead or out of range, seen or not; what you only looked at too.
     UNITS.softinteract, UNITS.nameplate1.dead = nil, true
     fire("NAME_PLATE_UNIT_REMOVED", "nameplate2"); UNITS.nameplate2 = nil
     look(6)
-    assert(#rows == 1 and rows[1].strength == 1, "gone while one of them is still in range")
+    assert(#rows == 1 and rows[1].strength == 1 and rows[1].guid:find("BBBB"), "gone while it is still in range, or the dead one stays")
     local x = here[2]
     here = { spotNow.map, x + 30, spotNow.y }
     look()
@@ -971,6 +982,8 @@ do
     look()
     assert(#rows == 1 and #clickable() == 1)
     -- In a fight it keeps its place, and goes when it dies; the button goes with it afterwards.
+    CVARS.nameplateShowAll = "0"; look(1)
+    assert(CVARS.nameplateShowAll == "0", "turned on again against your wish")
     combat = true; fire("PLAYER_REGEN_DISABLED")
     targetNow = true; clickable()[1].scripts.PostClick(clickable()[1], "LeftButton", false); look()
     assert(#rows == 1 and not rows[1].leaving, "gone when it was targeted")
@@ -994,7 +1007,7 @@ do
     local function near(...)
         for i, yards in ipairs({ ... }) do
             local unit = "nameplate" .. i
-            UNITS[unit] = { guid = "Creature-0-1-2-3-" .. mobs[i] .. "-0000AAA" .. i, yards = yards or nil, friend = yards == false }
+            UNITS[unit] = { guid = "Creature-0-1-2-3-" .. mobs[i] .. "-0000AAA" .. (i == 1 and "A" or i), yards = yards or nil, friend = yards == false }
             fire("NAME_PLATE_UNIT_ADDED", unit)
         end
         look(1)
@@ -1017,6 +1030,19 @@ do
     for i = 2, 4 do UNITS["nameplate" .. i].dead = true; look(1); fire("NAME_PLATE_UNIT_REMOVED", "nameplate" .. i); UNITS["nameplate" .. i] = nil end
     look(1)
     assert(#rows == 1 and rows[1].id == "n" .. mob)
+    -- Many of one kind: the nearest five.
+    for i = 2, 8 do
+        UNITS["nameplate" .. i] = { guid = "Creature-0-1-2-3-" .. mob .. "-0000FFF" .. i, yards = 42 - i * 5 }
+        fire("NAME_PLATE_UNIT_ADDED", "nameplate" .. i)
+    end
+    look(1)
+    assert(#rows == 5 and #clickable() == 5)
+    for i, want in ipairs({ "FFF8", "AAAA", "FFF7", "FFF6", "FFF5" }) do -- 2, 4, 7, 12, 17 yards; the first two within 5
+        assert(rows[i].guid:find(want) or i < 3 and rows[3 - i].guid:find(want), "not the nearest five: " .. i .. " " .. rows[i].guid)
+    end
+    for i = 2, 8 do UNITS["nameplate" .. i].dead = true; fire("NAME_PLATE_UNIT_REMOVED", "nameplate" .. i); UNITS["nameplate" .. i] = nil end
+    look(1)
+    assert(#rows == 1)
     -- Nobody there: it says so, and the row goes.
     fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
     targetNow, said = false, 0
@@ -1027,6 +1053,9 @@ do
     QuestCompletionGuideGuide:Hide()
     QCG:ClearTarget()
     assert(look() == nil and #rows == 0 and not hud.shown, "still there with nowhere to go")
+    assert(CVARS.nameplateShowAll == "1")
+    look(6)
+    assert(CVARS.nameplateShowAll == "0" and CVARS.nameplateMaxDistance == "20" and CVARS.nameplateShowEnemies == "1" and not QCG.db.platesWere, "nameplates not as they were")
     here = { 1429, 20, 20 }
     QCG:SetWaypoint(1429, 50, 50, "Mine", "")
     assert(look() == "compass" and compass.name:GetText() == "Mine", "no compass for your own waypoint")

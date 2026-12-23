@@ -37,6 +37,7 @@ local DEFAULTS = {
     mapPins = true,
     areas = true,          -- the world map and the minimap show where the current step is done
     arrow = true,          -- the compass to the guide's next step, and the radar where it is done
+    radarPlates = true,    -- enemy nameplates are on while the radar is up, as it finds mobs by them
     guideOpen = true,      -- the guide window stays open until its close button is pressed
     mapLocked = false,     -- map shows givers of locked quests too, greyed
 }

@@ -172,9 +172,10 @@ function QCG:HideButtons()
 end
 
 ---------------------------------------------------------------------- targeting from the lines
--- "/targetexact" for the first of these names that is about and alive.
-local function targetMacro(names)
+-- "/targetexact" for the first of these names that is about and alive; before that the `unit`, when it is known.
+local function targetMacro(names, unit)
     local text = "/cleartarget"
+    if unit then text = text .. "\n/target [@" .. unit .. ",exists,nodead] " .. unit end
     for _, name in ipairs(names) do
         local more = text .. "\n/targetexact [noexists][dead] " .. name
         if #more > MACRO_LIMIT then break end
@@ -274,15 +275,16 @@ local function makeMark(i)
     return b
 end
 
--- `over`: { row, name, left, top, width, height } for each.
+-- `over`: { row, name, unit = its nameplate if it has one, left, top, width, height } for each.
 function QCG:CoverRadar(over)
     if InCombatLockdown() then return end
     for i, o in ipairs(over) do
         local b = marks[i] or makeMark(i)
-        b.row = o.row
-        if b.name ~= o.name then
-            b.name = o.name
-            b:SetAttribute("macrotext1", targetMacro({ o.name }))
+        b.row, b.name = o.row, o.name
+        local macro = targetMacro({ o.name }, o.unit)
+        if b.macro ~= macro then
+            b.macro = macro
+            b:SetAttribute("macrotext1", macro)
         end
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", o.left, o.top)

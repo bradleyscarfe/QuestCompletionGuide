@@ -287,6 +287,9 @@ local function filterItems()
     toggle("Quest givers", db, "mapPins")
     toggle("Quests that aren't open yet", db, "mapLocked")
     toggle("Current step", db, "areas")
+    items[#items + 1] = { separator = true }
+    items[#items + 1] = { title = "Radar" }
+    toggle("Turn on enemy nameplates", db, "radarPlates")
     return items
 end
 
