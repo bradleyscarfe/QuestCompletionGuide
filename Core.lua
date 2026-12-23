@@ -39,7 +39,7 @@ local DEFAULTS = {
     arrow = true,          -- the compass to the guide's next step, and the radar where it is done
     mapPlaces = true,      -- the world map shows the places still to discover
     mapRares = true,       -- and the rares you haven't killed, with the way they patrol
-    radarPlates = true,    -- enemy nameplates are on while the radar is up or a rare can be near, as mobs are found by them
+    radarPlates = true,    -- enemy nameplates are always on, as far as they reach, as mobs are found by them
     radarRares = true,     -- a rare near you is listed at the top of the screen, whatever the step is
     guideOpen = true,      -- the guide window stays open until its close button is pressed
     mapLocked = false,     -- map shows givers of locked quests too, greyed
@@ -1261,6 +1261,8 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
         local step = QCG.CurrentStep and QCG:CurrentStep()
         if step then print("   current step: " .. step.kind .. " " .. QCG:Name(step.qid) .. " (" .. step.qid .. "), " .. QCG:Status(step.qid)) end
         if QCG.planWhy then print("   route last changed: " .. QCG.planWhy) end
+        print("   enemy nameplates: " .. (C_CVar.GetCVar("nameplateShowEnemies") == "1" and C_CVar.GetCVar("nameplateShowAll") == "1" and "always on" or "NOT always on")
+            .. ", up to " .. tostring(C_CVar.GetCVar("nameplateMaxDistance")) .. " yards")
         for what, err in pairs(errors) do print("   |cffff5555error " .. what .. ":|r " .. err) end
     elseif msg == "sync" then
         wipe(refusals())

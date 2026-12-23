@@ -291,7 +291,7 @@ local function filterItems()
     toggle("Rares and their patrols", db, "mapRares")
     items[#items + 1] = { separator = true }
     items[#items + 1] = { title = "Radar" }
-    toggle("Turn on enemy nameplates", db, "radarPlates")
+    toggle("Enemy nameplates always on", db, "radarPlates")
     toggle("Rares near you", db, "radarRares")
     return items
 end

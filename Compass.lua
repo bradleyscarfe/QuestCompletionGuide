@@ -201,23 +201,18 @@ local function arrange()
     end
 end
 
--- The silver dragon the game puts around a rare elite's portrait on the target frame, in the same place on ours:
--- there the portrait is 58 across, its middle 55 left of and 48 under the corner the dragon is 11 and 8 from.
-local DRAGON, WHOLE, INNER = "ui-hud-unitframe-target-portraiton-boss-rare-silver", 58, PORTRAIT - 4
-local SILVER = { 0.75, 0.78, 0.82, 1 }
+-- A rare has a silver dragon curled around its portrait (tools/media/make_dragon.py) instead of the ring. The hole
+-- in the picture is 58 of its 100 across.
+local DRAGON = (PORTRAIT - 4) / 0.58
+local DARK = { 0.03, 0.06, 0.13, 1 } -- the line around the dragon
 local function setRare(r, rare)
     if rare and not r.dragon then
-        r.dragon = r:CreateTexture(nil, "OVERLAY")
-        local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(DRAGON)
-        if info then
-            local scale = INNER / WHOLE
-            r.dragon:SetAtlas(DRAGON)
-            r.dragon:SetSize(info.width * scale, info.height * scale)
-            r.dragon:SetPoint("CENTER", r.ring, "CENTER", (44 - info.width / 2) * scale, (40 - info.height / 2) * scale)
-        end
+        r.dragon = Widget.CreateTexture(r, "OVERLAY", 0, MEDIA .. "RareDragon")
+        r.dragon:SetSize(DRAGON, DRAGON)
+        r.dragon:SetPoint("CENTER", r.ring)
     end
     if r.dragon then r.dragon:SetShown(rare) end
-    if rare then Widget.SetColor(r.ring, SILVER) else Widget.SetAccentGradient(r.ring, "VERTICAL") end
+    if rare then Widget.SetColor(r.ring, DARK) else Widget.SetAccentGradient(r.ring, "VERTICAL") end
 end
 
 local function newRow()
@@ -478,44 +473,37 @@ end
 
 ---------------------------------------------------------------------- nameplates
 -- A mob without a nameplate is only there for an addon once you point at it, and the game may be set to give
--- them one only in a fight, or never. So while the radar is up, and where a rare can be, they are on, and as you had them again after. Not in
--- a fight, when the game doesn't let an addon set this.
-local PLATES = { nameplateShowEnemies = 1, nameplateShowAll = 1, nameplateMaxDistance = 41 } -- at least this
-local PLATES_STAY = 5 -- seconds after the radar, so walking along the edge of an area doesn't make them blink
-local radarAt -- when it was last up
-local ASK, askedAt, canBeNear = 1, 0, false -- seconds between looks at whether a rare can be near
-local platesAsked = false -- set since the radar came up, or since the last fight: what you change after that stays
+-- them one only in a fight, or never. So they are kept on, and as far as the game lets them reach: from when you log
+-- in, and again when something turns them off. Not in a fight, when the game doesn't let an addon set this.
+local PLATES, REACH = { "nameplateShowEnemies", "nameplateShowAll" }, "nameplateMaxDistance"
+local FURTHEST = { 100, 60, 41 } -- yards to try: what the game allows differs, and it doesn't say
+local KEEP = 1 -- seconds between looks at whether they are still on
+local reach -- how far they turned out to go
 
-local function giveBackPlates()
-    local were = QCG.db and QCG.db.platesWere
-    if not were or InCombatLockdown() then return end
-    for name, was in pairs(were) do
-        if tonumber(C_CVar.GetCVar(name)) == PLATES[name] then C_CVar.SetCVar(name, was) end
-    end
-    QCG.db.platesWere = nil
-end
-
+local function yardsNow() return tonumber(C_CVar.GetCVar(REACH)) end
 local function tendPlates()
-    if not (C_CVar and C_CVar.SetCVar and QCG.db) or InCombatLockdown() then return end
-    if QCG.db.radarPlates and QCG.db.arrow and QCG.RareCanBeNear and GetTime() - askedAt >= ASK then
-        askedAt, canBeNear = GetTime(), QCG:RareCanBeNear()
+    local db = QCG.db
+    if not (C_CVar and C_CVar.SetCVar and db) or InCombatLockdown() then return end
+    if not db.radarPlates then -- turned off: as you had them before
+        for name, was in pairs(db.platesWere or {}) do C_CVar.SetCVar(name, was) end
+        db.platesWere, reach = nil, nil
+        return
     end
-    if (mode == "radar" or canBeNear and QCG.db.arrow) and QCG.db.radarPlates then
-        radarAt = GetTime()
-        if platesAsked then return end
-        platesAsked = true
-        local were = QCG.db.platesWere or {}
-        for name, want in pairs(PLATES) do
-            local now = C_CVar.GetCVar(name)
-            if tonumber(now) and tonumber(now) < want then
-                were[name] = were[name] or now
-                C_CVar.SetCVar(name, tostring(want))
-            end
+    local were = db.platesWere or {}
+    local function set(name, value)
+        were[name] = were[name] or C_CVar.GetCVar(name)
+        db.platesWere = were
+        pcall(C_CVar.SetCVar, name, tostring(value))
+    end
+    for _, name in ipairs(PLATES) do
+        if C_CVar.GetCVar(name) == "0" then set(name, 1) end
+    end
+    if yardsNow() and (not reach or yardsNow() < reach) then
+        for _, yards in ipairs(FURTHEST) do
+            if yardsNow() < yards then set(REACH, yards) end
+            if yardsNow() >= yards then break end
         end
-        QCG.db.platesWere = next(were) and were or nil -- kept with the settings: you may leave the game with them on
-    elseif not (radarAt and GetTime() - radarAt < PLATES_STAY and QCG.db.radarPlates) then
-        platesAsked = false
-        giveBackPlates()
+        reach = yardsNow()
     end
 end
 
@@ -563,10 +551,8 @@ local on = {
     end,
     PLAYER_REGEN_DISABLED = fightStarts,
     PLAYER_REGEN_ENABLED = function()
-        platesAsked = false -- other addons change nameplates after a fight
         fightEnds()
     end,
-    PLAYER_LOGOUT = giveBackPlates,
 }
 for event in pairs(on) do events:RegisterEvent(event) end
 events:SetScript("OnEvent", function(_, event, ...) on[event](...) end)
@@ -623,16 +609,17 @@ function QCG:UpdateCompass() look() end
 -- The angle from `a` to `b` the short way round.
 local function apart(a, b) return (b - a + pi) % (2 * pi) - pi end
 
-local sinceLook, sinceScan = 0, 0
+local sinceLook, sinceScan, sinceKept = 0, 0, KEEP
 events:SetScript("OnUpdate", function(_, elapsed)
-    sinceLook, sinceScan = sinceLook + elapsed, sinceScan + elapsed
+    sinceLook, sinceScan, sinceKept = sinceLook + elapsed, sinceScan + elapsed, sinceKept + elapsed
     if sinceLook >= LOOK then
         sinceLook = 0
         look()
     end
     local due = sinceScan >= SCAN
-    if due then
-        sinceScan = 0
+    if due then sinceScan = 0 end
+    if sinceKept >= KEEP then
+        sinceKept = 0
         tendPlates()
     end
     if not (hud and hud:IsShown()) then return end

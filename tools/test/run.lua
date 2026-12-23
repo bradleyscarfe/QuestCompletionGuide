@@ -143,7 +143,7 @@ CVARS = { nameplateShowEnemies = "1", nameplateShowAll = "0", nameplateMaxDistan
 C_CVar = { GetCVar = function(name) return CVARS[name] end, SetCVar = function(name, value)
     assert(CVARS[name] and type(value) == "string")
     if name:find("^nameplate") then assert(not InCombatLockdown(), "nameplates set in a fight") end
-    CVARS[name] = value
+    if name ~= "nameplateMaxDistance" or tonumber(value) <= 60 then CVARS[name] = value end -- the game's own limit
 end }
 local ITEM_REACH = { [8149] = 5, [17626] = 10, [10645] = 20, [13289] = 25, [835] = 30, [18904] = 35, [18640] = 40 }
 C_Item = { IsItemInRange = function(id, unit)
@@ -1010,7 +1010,7 @@ do
     fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
     assert(look() == "compass", "no compass on the way to the area")
     local _, rows, hud, compass, radar = QCG.CompassForTest()
-    assert(CVARS.nameplateShowAll == "0")
+    assert(CVARS.nameplateShowAll == "1" and CVARS.nameplateMaxDistance == "60", "nameplates aren't on, or not as far as they go")
     assert(hud.shown and compass.shown and not radar.shown and compass.words:GetText():find("^%d+ yd$") and #rows == 0)
     here = { spotNow.map, spotNow.x, spotNow.y }
     assert(look() == "radar" and radar.shown and not compass.shown, "no radar inside the area")
@@ -1021,7 +1021,6 @@ do
     fire("NAME_PLATE_UNIT_ADDED", "nameplate2"); fire("NAME_PLATE_UNIT_ADDED", "nameplate3")
     look()
     assert(#rows == 3 and rows[2].id == rows[1].id and rows[3].icon.shown and not rows[3].portrait.shown, "the second of a kind isn't listed, or a thing to use")
-    assert(CVARS.nameplateShowAll == "1" and CVARS.nameplateMaxDistance == "41", "no nameplates for the radar")
     -- A click on a mob targets it; a thing to use can't be targeted.
     local function clickable()
         local out = {}
@@ -1046,8 +1045,8 @@ do
     look()
     assert(#rows == 1 and #clickable() == 1)
     -- In a fight it keeps its place, and goes when it dies; the button goes with it afterwards.
-    CVARS.nameplateShowAll = "0"; look(1)
-    assert(CVARS.nameplateShowAll == "0", "turned on again against your wish")
+    CVARS.nameplateShowAll, CVARS.nameplateMaxDistance = "0", "20"; look(2)
+    assert(CVARS.nameplateShowAll == "1" and CVARS.nameplateMaxDistance == "60", "nameplates turned off stay off")
     combat = true; fire("PLAYER_REGEN_DISABLED")
     targetNow = true; clickable()[1].scripts.PostClick(clickable()[1], "LeftButton", false); look()
     assert(#rows == 1 and not rows[1].leaving, "gone when it was targeted")
@@ -1188,8 +1187,10 @@ do
     look(1)
     assert(look() == nil and #rows == 0 and not hud.shown, "still there with nowhere to go")
     assert(CVARS.nameplateShowAll == "1")
-    look(6)
+    QCG.db.radarPlates = false
+    look(2)
     assert(CVARS.nameplateShowAll == "0" and CVARS.nameplateMaxDistance == "20" and CVARS.nameplateShowEnemies == "1" and not QCG.db.platesWere, "nameplates not as they were")
+    QCG.db.radarPlates = true
     here = { 1429, 20, 20 }
     QCG:SetWaypoint(1429, 50, 50, "Mine", "")
     assert(look() == "compass" and compass.name:GetText() == "Mine", "no compass for your own waypoint")

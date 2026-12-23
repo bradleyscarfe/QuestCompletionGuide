@@ -142,33 +142,6 @@ function QCG:RareAbout()
     return false
 end
 
--- Whether a rare you haven't killed can be near here, for Compass.lua to turn nameplates on to see it by.
-local PLATES_FROM = 100 -- yards from a place it has been seen: they walk about, and you walk on
-local haunts, hauntsOf -- { spot, npc = } for each place on the map you're on
-function QCG:RareCanBeNear()
-    local map = C_Map.GetBestMapForUnit("player")
-    local cont, north, west = self:PlayerWorldPos()
-    if not (map and cont and self.db.radarRares) then return false end
-    if hauntsOf ~= map then
-        haunts, hauntsOf = {}, map
-        for npc, r in pairs(QCG.Rares) do
-            for _, places in ipairs(self:RarePrey()["n" .. npc] and { r[R.places] or false, SEEN[npc] and SEEN[npc][S.places] or false } or {}) do
-                local points = places and places[map] or {}
-                for i = 1, #points - 1, 2 do
-                    local at = spot(map, points[i], points[i + 1])
-                    if at then at.npc = npc; haunts[#haunts + 1] = at end
-                end
-            end
-        end
-    end
-    if #haunts == 0 then hauntsOf = nil end -- asked again: the game may not have the map yet
-    local killed = self:RaresKilled()
-    for _, at in ipairs(haunts) do
-        if not killed[at.npc] and (self:Yards(cont, north, west, at.cont, at.north, at.west) or math.huge) <= PLATES_FROM then return true end
-    end
-    return false
-end
-
 ---------------------------------------------------------------------- on the world map
 -- What is still to do on a map, for Map.lua, whatever your level and the step you're on: places to discover, and
 -- rares. { { id = the errand's, kind = "place" or "rare", x, y, spots = where else a rare can be, paths } }
@@ -388,7 +361,7 @@ function QCG:RarePrey()
     end
     return prey
 end
-function QCG:RaresKilled() return mine().killed end
+QCG.RaresKilled = function() return mine().killed end -- for tools/test
 local function lookRound()
     if not (QCG.EachNear and (QCG.db.show.rares or QCG.db.radarRares)) then return end
     local w = mine()

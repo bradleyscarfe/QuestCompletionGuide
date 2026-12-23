@@ -70,10 +70,9 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   you, so straight ahead is up. To an area it points to the nearest side of it, and inside the area the
   maps show it becomes a radar. What the step is after that comes near you is listed under it with its
   portrait: anything with a nameplate, what you target or point at, things you can interact with, and
-  rares the game marks on the minimap. It finds mobs by their nameplates, and as far as those reach (about
-  40 yards), so while the radar is up, and within 100 yards of where a rare
-  you haven't killed has been seen, it turns enemy nameplates on, and puts them back as you had them
-  after (Filters > Radar). The five nearest are listed, nearest first, until they are dead or out of
+  rares the game marks on the minimap. It finds mobs by their nameplates, so it keeps enemy
+  nameplates on, as far as the game lets them reach, from when you log in (Filters > Radar; turning it off puts them
+  back as you had them). The five nearest are listed, nearest first, until they are dead or out of
   range, and a click on one targets it. Out of a fight a click on the radar looks for the step's mobs by
   name, without a nameplate or the mouse on them: it targets one of each kind that is near and lists it. Clicking a quest, a map pin or a line of the guide that names
   nobody points the compass there instead, until you arrive or click its marker on the world map. `/qcg
@@ -125,7 +124,8 @@ addon's own copy, and it never reads Quartermaster in game. To bring over a newe
     python3 tools/sync_widgets.py <Quartermaster's folder>
 
 Don't edit `Widgets/*.lua` by hand. `UI.lua` holds the little the widgets need from their addon. The badge and the
-picture behind the windows are this addon's own: `tools/media/make_guide_icons.py`, `tools/media/make_window_art.py`.
+picture behind the windows are this addon's own: `tools/media/make_guide_icons.py`, `tools/media/make_window_art.py`; so is the
+rares' dragon: `tools/media/make_dragon.py`.
 
 ## Testing offline
 
