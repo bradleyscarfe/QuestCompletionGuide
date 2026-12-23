@@ -1,7 +1,8 @@
 --[[ What we draw on the maps: where the guide's step is done, on the world map and the minimap (the area to
 search with an icon in it, or an icon where one person, mob or object is), and quest giver pins on the world
-map. There is one pin per giver spawn; its tooltip lists every quest that giver has for this character. Every
-icon is a flat circle in our own colors (QCG.DrawBadge). ]]--
+map. There is one pin per giver spawn; its tooltip lists every quest that giver has for this character. The
+guide's icons are flat circles in our own colors (QCG.DrawBadge); quest givers aren't part of the guide and have
+the game's own icon. ]]--
 local _, QCG = ...
 local F = QCG.QuestFields
 local Widget = QCG.UI and QCG.UI.Widget
@@ -72,7 +73,7 @@ local PinMixin = QuestCompletionGuidePinMixin
 
 -- The template's OnLoad isn't wired up, so the pin is set up each time the map hands it out,
 -- as QuestCompletist does on this client.
-local GIVER = 20
+local FULL = { 0, 1, 0, 1 }
 
 -- Setting pass-through buttons is protected in combat; keep the pin's old ones then.
 function PinMixin:CheckMouseButtonPassthrough(...)
@@ -84,8 +85,18 @@ function PinMixin:OnAcquired(giver, quests, best)
     self.giver, self.quests = giver, quests
     self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
     self:SetScalingLimits(1, 1.0, 1.2)
+    self:SetSize(20, 20)
     self:SetPosition(giver.x / 100, giver.y / 100)
-    QCG.DrawBadge(self, "accept", GIVER, false, best ~= "available")
+    local repeatable = true
+    for _, qid in ipairs(quests) do
+        if not QCG:HasFlag(qid, QCG.FLAG.REPEATABLE) then repeatable = false; break end
+    end
+    local tex = self.Texture
+    tex:SetTexCoord(unpack(FULL))
+    tex:SetAtlas(repeatable and "QuestDaily" or "QuestNormal", false, nil, true)
+    tex:SetDesaturated(best ~= "available")
+    local shade = best == "available" and 1 or 0.6
+    tex:SetVertexColor(shade, shade, shade)
 end
 
 function PinMixin:OnMouseEnter()
@@ -220,14 +231,43 @@ local function middleOf(places)
 end
 local function apartSq(a, b) return (a.north - b.north) ^ 2 + (a.west - b.west) ^ 2 end
 
--- Gives sections the place of their icon, `at`: inside the area, near the middle of its largest part, and not over
--- the icons in `taken`. `width`: the map's, in yards.
+-- Gives sections the place of their icon, `at`: where the game has the quest, or near the middle of the largest part
+-- of the area, and not over the icons in `taken`. `shown` is where it is drawn on the world map: what is in one place
+-- gives way there too. `on`: the map, as `step` has it.
 local middles = {} -- where each could go, the best first
 local INSIDE = 45 -- yards: this near one of its places is in the area
-local function placeIcons(sections, map, width, taken)
-    local link, apart = 5 * math.max(50, math.min(100, width / 100)), width * 0.034
+
+-- The spot nearest to `at` for the icon of section `s` that is `apart` yards from those in `taken`: in its area when
+-- there is room, else beside it.
+local function freeNear(at, s, taken, apart, on)
+    local function free(sp)
+        for _, t in ipairs(taken) do if apartSq(t, sp) < apart * apart then return false end end
+        return true
+    end
+    if free(at) then return at end
+    local outside
+    for ring = 1, 12 do
+        for n = 0, 23 do
+            local away, angle = ring * apart / 4, n * math.pi / 12
+            local dn, dw = math.cos(angle) * away, math.sin(angle) * away
+            local sp = { map = at.map, cont = at.cont, north = at.north + dn, west = at.west + dw,
+                x = at.x - dw / on.width * 100, y = at.y - dn / on.height * 100 }
+            if sp.x > 1 and sp.x < 99 and sp.y > 1 and sp.y < 99 and free(sp) then
+                if not s.lines or isInside(s.lines, sp.north, sp.west) then return sp end
+                outside = outside or sp
+            end
+        end
+    end
+    return outside or at
+end
+local function placeIcons(sections, on, taken)
+    local map, width = on.map, on.width
+    local link, apart = 5 * math.max(50, math.min(100, width / 100)), width * 0.042
     for _, s in ipairs(sections) do
-        if not s.spots then taken[#taken + 1] = s.at end -- these can't be anywhere else
+        if not s.spots then -- it is in one place: only its icon on the world map gives way
+            s.shown = freeNear(s.at, s, taken, apart, on)
+            taken[#taken + 1] = s.shown
+        end
     end
     for _, s in ipairs(sections) do
         if s.spots then
@@ -278,20 +318,17 @@ local function placeIcons(sections, map, width, taken)
                 table.sort(group, function(a, b) return cost[a] < cost[b] end)
                 middles[key] = group
             end
-            if s.pin then -- where the game has the quest; next to that when another icon is there already
-                group = { s.pin }
-                for _, sp in ipairs(s.spots) do if sp ~= s.pin then group[#group + 1] = sp end end
-                table.sort(group, function(a, b) return apartSq(a, s.pin) < apartSq(b, s.pin) end)
-            end
             s.at = nil
-            for _, sp in ipairs(group) do
+            for _, sp in ipairs(s.pin and {} or group) do
                 local free = true
                 for _, t in ipairs(taken) do
                     free = free and apartSq(t, sp) >= apart * apart
                 end
                 if free then s.at = sp; break end
             end
-            s.at = s.at or group[1]
+            -- Where the game has the quest, if it says so; beside that when another icon is there already.
+            s.at = s.at or freeNear(s.pin or group[1], s, taken, apart, on)
+            s.shown = s.at
             taken[#taken + 1] = s.at
         end
     end
@@ -316,7 +353,7 @@ function readStep()
         if bottom then
             step = { key = key, map = map, cont = cont, top = top, left = left, height = top - bottom, width = left - right, sections = sections }
             for _, s in ipairs(sections) do s.lines = s.spots and not s.extra and linesOf(s, map, step.width) end
-            placeIcons(sections, map, step.width, {})
+            placeIcons(sections, step, {})
         end
     end
 end
@@ -365,8 +402,7 @@ local function drawIcon(frame, icon, size, color)
 end
 
 -- A flat disc with the guide's icon in it: tan with a navy rim for the step you're on, navy for the others.
--- `off`: greyed.
-local function drawBadge(frame, icon, size, now, off)
+local function drawBadge(frame, icon, size, now)
     local COLORS = Widget.COLORS
     if not frame.disc then
         frame.rim = frame:CreateTexture(nil, "BORDER")
@@ -379,7 +415,7 @@ local function drawBadge(frame, icon, size, now, off)
     frame:SetSize(size, size)
     Widget.SetColor(frame.rim, COLORS.fill)
     Widget.SetColor(frame.disc, now and COLORS.accent or COLORS.fill)
-    drawIcon(frame, icon, size * 0.62, now and COLORS.fill or off and COLORS.textMuted or COLORS.accent)
+    drawIcon(frame, icon, size * 0.62, now and COLORS.fill or COLORS.accent)
 end
 QCG.DrawBadge = drawBadge
 
@@ -510,7 +546,7 @@ function StepPin:OnAcquired(section, map)
         self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI", 1)
     end
     self:SetScalingLimits(1, 1.0, 1.2)
-    self:SetPosition(section.at.x / 100, section.at.y / 100)
+    self:SetPosition(section.shown.x / 100, section.shown.y / 100)
     drawBadge(self, section.icon, BADGE, not section.extra)
 end
 
@@ -542,7 +578,8 @@ function AreaProvider:RefreshAllData()
     if not (area and Widget and area.map == self:GetMap():GetMapID()) then return end
     self:GetMap():AcquirePin(AREA_TEMPLATE, area)
     for _, s in ipairs(area.sections) do
-        if s.at.x >= 0 and s.at.x <= 100 and s.at.y >= 0 and s.at.y <= 100 then
+        local at = s.shown
+        if at.x >= 0 and at.x <= 100 and at.y >= 0 and at.y <= 100 then
             self:GetMap():AcquirePin(STEP_TEMPLATE, s, area.map)
         end
     end

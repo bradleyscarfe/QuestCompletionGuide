@@ -207,6 +207,7 @@ local mapObj = {
         if template:find("Area") or template:find("StepPin") then return end -- tested on their own
         local pin = CreateFromMixins(template:find("Target") and QuestCompletionGuideTargetPinMixin or QuestCompletionGuidePinMixin)
         pin.CreateTexture = function() return newObj("Texture") end
+        if not template:find("Target") then pin.Texture = newObj("Texture") end -- in its template
         for _, m in ipairs({"UseFrameLevelType","SetScalingLimits","SetSize"}) do pin[m] = function() end end
         pin.SetPosition = function(p, x, y) p.x, p.y = x, y end
         pin.GetMap = function() return self end
@@ -1505,7 +1506,11 @@ do
                 pin.parts = drawn
                 pin:OnAcquired(area)
                 for _, s in ipairs(area.sections) do
-                    assert(s.at and (not s.lines or covers(pin.parts, s.at.x * 10, -s.at.y * 6.6)), "an icon outside its area")
+                    local beside = false -- another icon it had to give way to
+                    for _, o in ipairs(area.sections) do
+                        beside = beside or o ~= s and (o.shown.x - s.shown.x) ^ 2 + (o.shown.y - s.shown.y) ^ 2 < 6 ^ 2
+                    end
+                    assert(s.at and (not s.lines or beside or covers(pin.parts, s.at.x * 10, -s.at.y * 6.6)), "an icon outside its area")
                 end
                 for _, list in ipairs({ step }) do
                     for i, sp in ipairs(list) do
@@ -1623,12 +1628,34 @@ do
                         PINS, NOW = {}, NOW + 2
                     end
                 end
+                -- The game has everything in one spot: the icons stand side by side there.
+                local all = {}
+                for _, s in ipairs(sections or {}) do
+                    for _, x in ipairs(s.spots and s.steps or {}) do
+                        if type(x.qid) == "number" and QCG:IsInLog(x.qid) then all[#all + 1] = { questID = x.qid, x = 0.5, y = 0.5 } end
+                    end
+                end
+                if #all > 1 then
+                    PINS, NOW = { [m] = all }, NOW + 2
+                    provider:RefreshAllData()
+                    local pinsNow = got.QuestCompletionGuideStepPinTemplate
+                    for i, a in ipairs(pinsNow) do
+                        for j = 1, i - 1 do
+                            local b = pinsNow[j]
+                            local dx, dy = a.section.shown.x - b.section.shown.x, a.section.shown.y - b.section.shown.y -- square maps here
+                            assert(dx * dx + dy * dy > 4 ^ 2, "icons over each other")
+                            n.beside = (n.beside or 0) + 1
+                        end
+                    end
+                    PINS, NOW = {}, NOW + 2
+                end
                 play(1)
             end
         end
         io.write("steps on the map: ", n.steps, ", where the game has them ", n.pinned, ", where only the game does ", n.far, ", places and rares ", n.errands, "\n")
         QCG.db.show.places, QCG.db.show.rares = false, false
-        assert(n.pinned > 20 and n.far > 5 and n.errands > 0)
+        io.write("side by side: ", n.beside or 0, "\n")
+        assert((n.beside or 0) > 0 and n.pinned > 20 and n.far > 5 and n.errands > 0)
         provider.owningMap = real
     end
     io.write("joined on the spot: ", joined, ", left again: ", left, "\n")
