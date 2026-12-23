@@ -196,26 +196,65 @@ local function outline(places, mapWidth)
     return contour(inside, step)
 end
 
--- What is shown now: { key, map, cont, lines = the shape's outline or nil, marks }, or nil.
-local area
-local AREA_COLOR = Widget and Widget.COLORS.accent
-local FILL, EDGE = 0.25, 0.9
+-- The step's area: { key, map, cont, lines = the shape's outline or nil, marks }, or nil. `area` is it as the
+-- maps show it: nothing when that is turned off. The radar goes by `step` either way.
+local area, step
+-- How a shape looks: the color of its inside, of its edge, and of the dark line behind the edge, if it has one.
+-- The world map is tan itself, so there it is blue.
+local TAN = Widget and Widget.COLORS.accent or { 1, 1, 1 }
+local ON_MINIMAP = { fill = { TAN[1], TAN[2], TAN[3], 0.25 }, edge = { TAN[1], TAN[2], TAN[3], 0.9 } }
+local ON_WORLD = { fill = { 0.1, 0.4, 0.92, 0.42 }, edge = { 1, 1, 1, 1 }, behind = { 0.05, 0.09, 0.19, 0.9 } }
 
--- Reads the step again. Whether what is shown changed.
+-- Reads the step again. Whether what the maps show changed.
+local readStep
 local function readArea()
+    local shown = area
+    readStep()
+    area = QCG.db and QCG.db.areas and step or nil
+    return area ~= shown
+end
+function readStep()
     local key, map, places, marks
-    if QCG.db and QCG.db.areas and QCG.StepPlaces then key, map, places, marks = QCG:StepPlaces() end
-    if key == (area and area.key) then return false end
-    area = nil
+    if QCG.db and QCG.StepPlaces then key, map, places, marks = QCG:StepPlaces() end
+    if key == (step and step.key) then return end
+    step = nil
     if key then
         local _, top, left = QCG:WorldPos(map, 0, 0)
         local cont, bottom, right = QCG:WorldPos(map, 100, 100)
         if bottom then
-            area = { key = key, map = map, cont = cont, top = top, left = left, height = top - bottom, width = left - right, marks = marks }
-            if #places > 0 then area.lines = outline(places, area.width) end
+            step = { key = key, map = map, cont = cont, top = top, left = left, height = top - bottom, width = left - right, marks = marks }
+            if #places > 0 then step.lines = outline(places, step.width) end
         end
     end
-    return true
+end
+
+-- Whether you are in the shape the maps have for the step you're on, or at one of its marks. Nil when it has
+-- no shape. `was`: you were a moment ago. Then it takes a few yards to be out, so the radar doesn't flicker.
+-- Second value: the nearest place that is in it, { cont, north, west }, for the compass.
+local LEAVE, AT_MARK = 15, 40 -- yards
+function QCG:InShape(was)
+    readStep()
+    if not (step and step.lines) then return nil end
+    local cont, north, west = self:PlayerWorldPos()
+    local inside, near = false, false
+    if cont ~= step.cont then -- on another continent, or the game doesn't say where you are: the first one
+        return false, { cont = step.cont, north = step.lines[1][1], west = step.lines[1][2] }
+    end
+    local best, bestN, bestW = math.huge, nil, nil
+    for _, l in ipairs(step.lines) do
+        local n1, w1, n2, w2 = l[1], l[2], l[3], l[4]
+        -- Inside is where a line due west crosses the outline an odd number of times.
+        if (n1 > north) ~= (n2 > north) and w1 + (w2 - w1) * (north - n1) / (n2 - n1) > west then inside = not inside end
+        local away = (n1 - north) ^ 2 + (w1 - west) ^ 2
+        if away < best then best, bestN, bestW = away, n1, w1 end
+    end
+    if was and best < LEAVE * LEAVE then near = true end
+    for _, m in ipairs(step.marks) do
+        local away = m.cont == cont and (m.north - north) ^ 2 + (m.west - west) ^ 2 or math.huge
+        if away < best then best, bestN, bestW = away, m.north, m.west end
+        if away <= AT_MARK * AT_MARK then near = true end
+    end
+    return inside or near, { cont = cont, north = bestN, west = bestW }
 end
 
 -- The guide's icon on a round tan-edged plate, for a mark on either map.
@@ -238,7 +277,7 @@ local function drawIcon(frame, icon, size)
 end
 
 -- A layer draws shapes with rows of plain color for the inside and lines for the edge.
-local function newLayer(frame) return { frame = frame, rows = {}, edges = {}, usedRows = 0, usedEdges = 0 } end
+local function newLayer(frame, look) return { frame = frame, look = look, rows = {}, edges = {}, usedRows = 0, usedEdges = 0 } end
 
 local function startLayer(layer) layer.usedRows, layer.usedEdges = 0, 0 end
 
@@ -249,7 +288,7 @@ local function endLayer(layer)
     layer.shownRows, layer.shownEdges = layer.usedRows, layer.usedEdges
 end
 
-local function addRow(layer, point, x, y, width, height, color)
+local function addRow(layer, point, x, y, width, height)
     local n = layer.usedRows + 1
     layer.usedRows = n
     local tex = layer.rows[n]
@@ -257,14 +296,14 @@ local function addRow(layer, point, x, y, width, height, color)
         tex = layer.frame:CreateTexture(nil, "ARTWORK")
         layer.rows[n] = tex
     end
-    tex:SetColorTexture(color[1], color[2], color[3], FILL)
+    tex:SetColorTexture(unpack(layer.look.fill))
     tex:ClearAllPoints()
     tex:SetPoint("TOPLEFT", layer.frame, point, x, y)
     tex:SetSize(width, height)
     tex:Show()
 end
 
-local function addEdge(layer, point, x1, y1, x2, y2, thick, color)
+local function addEdge(layer, point, x1, y1, x2, y2, thick, color, level)
     if not layer.frame.CreateLine then return end
     local n = layer.usedEdges + 1
     layer.usedEdges = n
@@ -273,8 +312,9 @@ local function addEdge(layer, point, x1, y1, x2, y2, thick, color)
         line = layer.frame:CreateLine(nil, "OVERLAY")
         layer.edges[n] = line
     end
+    line:SetDrawLayer("OVERLAY", level)
     line:SetThickness(thick)
-    line:SetColorTexture(color[1], color[2], color[3], EDGE)
+    line:SetColorTexture(unpack(color))
     line:SetStartPoint(point, layer.frame, x1, y1)
     line:SetEndPoint(point, layer.frame, x2, y2)
     line:Show()
@@ -297,7 +337,11 @@ local function drawShape(layer, lines, point, rowHeight, thick, place, span, cut
             low, high = math.min(low or r, r), math.max(high or r, r)
         end
         if cut then x1, y1, x2, y2 = cut(x1, y1, x2, y2) end
-        if x1 then addEdge(layer, point, x1, y1, x2, y2, thick, AREA_COLOR) end
+        if x1 then
+            local look = layer.look
+            if look.behind then addEdge(layer, point, x1, y1, x2, y2, thick * 2, look.behind, 0) end
+            addEdge(layer, point, x1, y1, x2, y2, thick, look.edge, 1)
+        end
     end
     for r = low or 1, high or 0 do
         local row = rows[r]
@@ -307,7 +351,7 @@ local function drawShape(layer, lines, point, rowHeight, thick, place, span, cut
             table.sort(row)
             for i = 1, #row - 1, 2 do
                 local x1, x2 = math.max(row[i], from), math.min(row[i + 1], to)
-                if x2 > x1 then addRow(layer, point, x1, (r + 1) * rowHeight, x2 - x1, rowHeight, AREA_COLOR) end
+                if x2 > x1 then addRow(layer, point, x1, (r + 1) * rowHeight, x2 - x1, rowHeight) end
             end
         end
     end
@@ -329,7 +373,7 @@ function AreaPin:OnAcquired(shown)
     local width, height = canvas:GetSize()
     self:SetSize(width, height)
     self:SetPosition(0.5, 0.5)
-    self.layer = self.layer or newLayer(self)
+    self.layer = self.layer or newLayer(self, ON_WORLD)
     startLayer(self.layer)
     local function place(north, west)
         return (shown.left - west) / shown.width * width, (north - shown.top) / shown.height * height
@@ -340,7 +384,7 @@ function AreaPin:OnAcquired(shown)
             return x1, y1, x2, y2
         end
     end
-    drawShape(self.layer, shown.lines, "TOPLEFT", height / 330, height / 330, place, span, cut)
+    drawShape(self.layer, shown.lines, "TOPLEFT", height / 330, height / 220, place, span, cut)
     endLayer(self.layer)
 end
 
@@ -513,7 +557,7 @@ updater:SetScript("OnUpdate", function(_, elapsed)
             frame:SetAllPoints()
             frame:SetFrameLevel(Minimap:GetFrameLevel() + 1)
             frame:SetAlpha(0)
-            mini = newLayer(frame)
+            mini = newLayer(frame, ON_MINIMAP)
         end
         drawMinimap()
     end)

@@ -1256,7 +1256,7 @@ do
     local drawn
     local function part(kind)
         local p = { kind = kind }
-        for _, name in ipairs({ "SetColorTexture", "ClearAllPoints", "SetThickness" }) do p[name] = function() end end
+        for _, name in ipairs({ "SetColorTexture", "ClearAllPoints", "SetThickness", "SetDrawLayer" }) do p[name] = function() end end
         function p:SetPoint(_, _, _, x, y) self.x, self.y = x, y end
         function p:SetSize(w, h) self.w, self.h = w, h end
         function p:SetStartPoint(_, _, x, y) self.x1, self.y1 = x, y end
@@ -1293,6 +1293,7 @@ do
     end
     QuestCompletionGuideGuide:Show()
     local areas, places, icons, seen = 0, 0, {}, nil
+    local inShape = { 0, 0, 0 } -- spots tried, inside, and where the radar and the map differ
     for _, key in ipairs({ "m1413", "m1434", "m1444", "m1446" }) do
         LOG, READY, FLAGGED = {}, {}, {}
         QCG:OpenGuide(key); QCG:GuidePlan(key, true)
@@ -1327,6 +1328,18 @@ do
                         end
                     end
                 end
+                -- The radar goes by the same shape: on wherever the map is colored, off elsewhere.
+                for i = 1, #marks == 0 and 80 or 0 do
+                    local x, y = 1 + (i * 37 + i * i * 13) % 98, 1 + (i * 61 + i * i * 7) % 98
+                    if i % 2 == 0 then local sp = step[1 + i % #step]; x, y = sp.x + (i % 9 - 4) * 0.7, sp.y + (i % 7 - 3) * 0.7 end
+                    here = { map, x, y }
+                    local inside = QCG:InShape()
+                    if inside ~= nil and x > 1 and x < 99 and y > 1 and y < 99 then
+                        inShape[1] = inShape[1] + 1
+                        if inside then inShape[2] = inShape[2] + 1 end
+                        if inside ~= covers(pin.parts, x * 10, -y * 6.6) then inShape[3] = inShape[3] + 1 end
+                    end
+                end
                 -- Standing at one of them, on the minimap: round, then square and lower than it is wide.
                 local at = step[1]
                 here = { map, at.x, at.y }
@@ -1349,6 +1362,8 @@ do
             play(1)
         end
     end
+    io.write("radar against the map: ", inShape[1], " spots, ", inShape[2], " inside, ", inShape[3], " differ\n")
+    assert(inShape[2] > 100 and inShape[3] <= inShape[1] / 50, "the radar doesn't go by the area on the map") -- a row is 2 high: the very edge can differ
     assert(areas > 10 and places > 50, "few areas: " .. areas .. ", " .. places)
     QCG.db.areas = false
     update(nil, 1)

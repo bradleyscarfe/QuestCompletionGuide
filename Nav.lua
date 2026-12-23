@@ -131,14 +131,22 @@ end
 
 ---------------------------------------------------------------------- the way there
 local inArea = false -- inside the area of the guide's step
+local edge -- the nearest place of that area, to walk to while you're outside
 
--- Whether you are where the guide's step is done (Guide.lua knows where its mobs are).
+-- Whether you are where the guide's step is done: inside the area the maps show for it, to the yard (Map.lua).
+-- A step in one place has no area, and then it is near that place (Guide.lua).
 function QCG:LookForArea()
-    inArea = target and target.source == "guide" and target.area and self:InStepArea(target.area, inArea) or false
+    local is = false
+    edge = nil
+    if target and target.source == "guide" and target.area then
+        is, edge = self:InShape(inArea)
+        if is == nil then is = self:InStepArea(target.area, inArea) end
+    end
+    inArea = is
 end
 
 -- What the compass (Compass.lua) shows now: "compass" with the yards to go, the way there from north
--- (anticlockwise; nil when the game can't say) and words instead of the yards; or "radar" where you search
+-- (anticlockwise; nil when the game can't say; to its nearest side when the step is done in an area) and words instead of the yards; or "radar" where you search
 -- for what the step wants; or nothing, once you are there or where the game gives no position.
 local looked = 0
 function QCG:Heading()
@@ -151,10 +159,11 @@ function QCG:Heading()
     end
     if inArea then return "radar" end
     local tc, tn, tw = self:WorldPos(target.map, target.x, target.y)
+    if edge then tc, tn, tw = edge.cont, edge.north, edge.west end -- to the area, not to one place in it
     local yards = self:Yards(pc, pn, pw, tc, tn, tw)
     local name = target.source ~= "guide" and target.title or nil
     if not yards then return "compass", nil, nil, tc and "On another continent" or "Not known where", name end
-    if yards <= ARRIVED_YARDS then
+    if yards <= ARRIVED_YARDS and not edge then
         if name then -- your own waypoint has done its work
             self:ClearTarget()
             self:UpdateGuideTarget()

@@ -66,7 +66,8 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - Clean up: quest items still in your bags that no quest needs any more are listed
   to destroy. Click one to destroy it, a stack for each click. Only true quest items, never gear or trade goods.
 - A compass at the top of the screen points to the current step, with its distance; its card turns with
-  you, so straight ahead is up. Once you are where the step's mobs or things are it becomes a radar. What the
+  you, so straight ahead is up. To an area it points to the nearest side of it, and inside the area the maps
+  show it becomes a radar. What the
   step is after that comes near you is listed under it with its portrait: anything with a nameplate, what you
   target or point at, things you can interact with, and rares the game marks on the minimap. So it needs enemy
   nameplates on, and reaches as far as they do. Clicking a quest, a map pin or a line of the guide that names
