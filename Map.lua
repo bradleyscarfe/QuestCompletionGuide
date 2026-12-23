@@ -199,8 +199,8 @@ end
 -- The step's area: { key, map, cont, lines = the shape's outline or nil, marks }, or nil. `area` is it as the
 -- maps show it: nothing when that is turned off. The radar goes by `step` either way.
 local area, step
--- How the shape looks on both maps: the color of its inside and of its edge. Blue, as the world map is tan itself.
-local AREA = { fill = { 0.1, 0.4, 0.92, 0.38 }, edge = { 1, 1, 1, 0.95 } }
+-- The shape's color on both maps. Blue, as the world map is tan itself.
+local AREA = { 0.1, 0.4, 0.92, 0.45 }
 
 -- Reads the step again. Whether what the maps show changed.
 local readStep
@@ -254,42 +254,27 @@ function QCG:InShape(was)
     return inside or near, { cont = cont, north = bestN, west = bestW }
 end
 
--- The guide's icon, white or of `color`, for a mark on either map. A dark line around its own shape, made of
--- copies a little to each side, makes it stand out from any map.
-local LINE = { 0.03, 0.06, 0.13, 0.9 }
-local AROUND = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 0.7, 0.7 }, { -0.7, 0.7 }, { 0.7, -0.7 }, { -0.7, -0.7 } }
+-- The guide's icon, white or of `color`, for a mark on either map.
 local function drawIcon(frame, icon, size, color)
     if not frame.icon then
         frame.icon = frame:CreateTexture(nil, "OVERLAY")
-        frame.icon:SetPoint("CENTER")
-        frame.around = {}
-        for i, at in ipairs(AROUND) do
-            local tex = frame:CreateTexture(nil, "ARTWORK")
-            tex:SetPoint("CENTER", at[1], at[2])
-            Widget.SetColor(tex, LINE)
-            frame.around[i] = tex
-        end
+        frame.icon:SetAllPoints()
     end
     frame:SetSize(size, size)
-    frame.icon:SetSize(size, size)
     QCG.SetGuideIcon(frame.icon, icon)
-    Widget.SetColor(frame.icon, color or Widget.COLORS.text)
-    for _, tex in ipairs(frame.around) do
-        tex:SetSize(size, size)
-        QCG.SetGuideIcon(tex, icon)
-    end
+    Widget.SetColor(frame.icon, color or { 1, 1, 1, 1 })
 end
 
--- A layer draws shapes with rows of plain color for the inside and lines for the edge.
-local function newLayer(frame, look) return { frame = frame, look = look, rows = {}, edges = {}, usedRows = 0, usedEdges = 0 } end
+-- A layer draws shapes with rows of its color, and paths with lines.
+local function newLayer(frame, color) return { frame = frame, color = color, rows = {}, lines = {}, usedRows = 0, usedLines = 0 } end
 
-local function startLayer(layer) layer.usedRows, layer.usedEdges = 0, 0 end
+local function startLayer(layer) layer.usedRows, layer.usedLines = 0, 0 end
 
 -- Hides what the last picture had and this one doesn't.
 local function endLayer(layer)
     for i = layer.usedRows + 1, layer.shownRows or 0 do layer.rows[i]:Hide() end
-    for i = layer.usedEdges + 1, layer.shownEdges or 0 do layer.edges[i]:Hide() end
-    layer.shownRows, layer.shownEdges = layer.usedRows, layer.usedEdges
+    for i = layer.usedLines + 1, layer.shownLines or 0 do layer.lines[i]:Hide() end
+    layer.shownRows, layer.shownLines = layer.usedRows, layer.usedLines
 end
 
 local function addRow(layer, point, x, y, width, height)
@@ -300,33 +285,32 @@ local function addRow(layer, point, x, y, width, height)
         tex = layer.frame:CreateTexture(nil, "ARTWORK")
         layer.rows[n] = tex
     end
-    tex:SetColorTexture(unpack(layer.look.fill))
+    tex:SetColorTexture(unpack(layer.color))
     tex:ClearAllPoints()
     tex:SetPoint("TOPLEFT", layer.frame, point, x, y)
     tex:SetSize(width, height)
     tex:Show()
 end
 
-local function addEdge(layer, point, x1, y1, x2, y2, thick, color, level)
+local function addLine(layer, point, x1, y1, x2, y2, thick)
     if not layer.frame.CreateLine then return end
-    local n = layer.usedEdges + 1
-    layer.usedEdges = n
-    local line = layer.edges[n]
+    local n = layer.usedLines + 1
+    layer.usedLines = n
+    local line = layer.lines[n]
     if not line then
         line = layer.frame:CreateLine(nil, "OVERLAY")
-        layer.edges[n] = line
+        layer.lines[n] = line
     end
-    line:SetDrawLayer("OVERLAY", level)
     line:SetThickness(thick)
-    line:SetColorTexture(unpack(color))
+    line:SetColorTexture(unpack(layer.color))
     line:SetStartPoint(point, layer.frame, x1, y1)
     line:SetEndPoint(point, layer.frame, x2, y2)
     line:Show()
 end
 
 -- Draws one shape. `place` turns a world position into x, y from `point` of the frame (y up). `span` gives
--- the first and last x that show at a height, or nil; `cut` cuts an edge to what shows, or returns nil.
-local function drawShape(layer, lines, point, rowHeight, thick, place, span, cut)
+-- the first and last x that show at a height, or nil.
+local function drawShape(layer, lines, point, rowHeight, place, span)
     local rows, low, high = {}, nil, nil
     for _, l in ipairs(lines) do
         local x1, y1 = place(l[1], l[2])
@@ -339,10 +323,6 @@ local function drawShape(layer, lines, point, rowHeight, thick, place, span, cut
             if not row then row = {}; rows[r] = row end
             row[#row + 1] = x1 + (x2 - x1) * t
             low, high = math.min(low or r, r), math.max(high or r, r)
-        end
-        if cut then x1, y1, x2, y2 = cut(x1, y1, x2, y2) end
-        if x1 then
-            addEdge(layer, point, x1, y1, x2, y2, thick, layer.look.edge, 1)
         end
     end
     for r = low or 1, high or 0 do
@@ -381,12 +361,7 @@ function AreaPin:OnAcquired(shown)
         return (shown.left - west) / shown.width * width, (north - shown.top) / shown.height * height
     end
     local function span(y) if y < 0 and y > -height then return 0, width end end
-    local function cut(x1, y1, x2, y2)
-        if math.min(x1, x2) >= 0 and math.max(x1, x2) <= width and math.max(y1, y2) <= 0 and math.min(y1, y2) >= -height then
-            return x1, y1, x2, y2
-        end
-    end
-    drawShape(self.layer, shown.lines, "TOPLEFT", height / 330, height / 520, place, span, cut)
+    drawShape(self.layer, shown.lines, "TOPLEFT", height / 330, place, span)
     endLayer(self.layer)
 end
 
@@ -438,8 +413,7 @@ if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataPro
 ---------------------------------------------------------------------- places to discover, and rares
 -- On the world map whatever the step is, until they are done (QCG:WorldMarks in World.lua). A rare has its icon where
 -- it spawns, a smaller one where else it can, and a line along the way it patrols.
-local COLOR = { place = { 0.49, 0.83, 0.99 }, rare = { 1, 0.52, 0.36 } }
-local ON_PATHS = { behind = { 0.05, 0.09, 0.19, 0.85 }, edge = { COLOR.rare[1], COLOR.rare[2], COLOR.rare[3], 1 } }
+local COLOR = { place = { 0.1, 0.4, 0.92, 1 }, rare = { 0.8, 0.12, 0.1, 1 } }
 local WORLD_ICON, WORLD_SPOT = 17, 11
 
 QuestCompletionGuidePathPinMixin = CreateFromMixins(MapCanvasPinMixin)
@@ -456,7 +430,7 @@ function PathPin:OnAcquired(marks)
     local width, height = self:GetMap():GetCanvas():GetSize()
     self:SetSize(width, height)
     self:SetPosition(0.5, 0.5)
-    self.layer = self.layer or newLayer(self, ON_PATHS)
+    self.layer = self.layer or newLayer(self, COLOR.rare)
     startLayer(self.layer)
     local thick = height / 300
     for _, mark in ipairs(marks) do
@@ -464,8 +438,7 @@ function PathPin:OnAcquired(marks)
             for i = 1, #path - 3, 2 do
                 local x1, y1 = path[i] / 100 * width, -path[i + 1] / 100 * height
                 local x2, y2 = path[i + 2] / 100 * width, -path[i + 3] / 100 * height
-                addEdge(self.layer, "TOPLEFT", x1, y1, x2, y2, thick * 2.2, ON_PATHS.behind, 0)
-                addEdge(self.layer, "TOPLEFT", x1, y1, x2, y2, thick, ON_PATHS.edge, 1)
+                addLine(self.layer, "TOPLEFT", x1, y1, x2, y2, thick)
             end
         end
     end
@@ -528,7 +501,7 @@ if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataPro
 QCG.WorldProviderForTest = WorldProvider -- for tools/test
 
 -- On the minimap it moves with you, cut to the minimap's own shape.
-local ROW, THICK = 2, 1
+local ROW = 2
 local YARDS = { -- across the minimap at each zoom, for a client that doesn't say
     outdoor = { [0] = 466.7, 400, 333.3, 266.7, 200, 133.3 },
     indoor = { [0] = 300, 240, 180, 120, 80, 50 },
@@ -590,26 +563,8 @@ local function drawMinimap()
         end
         if y < top and y > bottom then return -half, half end
     end
-    -- The part of an edge that is inside, from t0 to t1 along it.
-    local function cut(x1, y1, x2, y2)
-        local dx, dy, t0, t1 = x2 - x1, y2 - y1, 0, 1
-        if round then
-            local a, b, c = dx * dx + dy * dy, x1 * dx + y1 * dy, x1 * x1 + y1 * y1 - half * half
-            local root = b * b - a * c
-            if a == 0 or root <= 0 then return end
-            root = math.sqrt(root)
-            t0, t1 = math.max(0, (-b - root) / a), math.min(1, (-b + root) / a)
-        else
-            for _, s in ipairs({ { dx, half - x1 }, { -dx, half + x1 }, { dy, top - y1 }, { -dy, y1 - bottom } }) do
-                if s[1] > 0 then t1 = math.min(t1, s[2] / s[1])
-                elseif s[1] < 0 then t0 = math.max(t0, s[2] / s[1])
-                elseif s[2] < 0 then return end
-            end
-        end
-        if t1 > t0 then return x1 + dx * t0, y1 + dy * t0, x1 + dx * t1, y1 + dy * t1 end
-    end
     startLayer(mini)
-    if area.lines then drawShape(mini, area.lines, "CENTER", ROW, THICK, place, span, cut) end
+    if area.lines then drawShape(mini, area.lines, "CENTER", ROW, place, span) end
     endLayer(mini)
     for i = 1, math.max(#area.marks, #minis) do
         local m, f = area.marks[i], minis[i]
