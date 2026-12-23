@@ -1539,16 +1539,14 @@ do
         LOG, READY, FLAGGED = {}, {}, {}
         QCG:OpenGuide(key); QCG:GuidePlan(key, true)
         for _ = 1, 40 do
-            local id, map, byLine, marks = QCG:StepPlaces()
-            local step = {} -- every place, of whichever line
-            for _, line in ipairs(byLine or {}) do
-                assert(QCG.LineColor(line.color))
-                for _, sp in ipairs(line.spots) do step[#step + 1] = sp end
+            local id, map, sections = QCG:StepPlaces()
+            local step, marks, spread = {}, {}, 0 -- every place to search, of whichever section; and the one places
+            for _, s in ipairs(sections or {}) do
+                assert((s.spots ~= nil) ~= (s.at ~= nil) or s.spots, "a section with no place")
+                if s.spots then spread = spread + 1 else marks[#marks + 1] = { icon = s.icon, x = s.at.x, y = s.at.y } end
+                for _, sp in ipairs(s.spots or {}) do step[#step + 1] = sp end
             end
-            if #(byLine or {}) > 1 and id ~= seen then several = several + 1 end
-            local shown = {} -- a line has the color of its area
-            for _, l in ipairs(id and QCG:StopLines(QCG:CurrentStop(), true) or {}) do if l.color then shown[l.color] = true end end
-            for _, line in ipairs(#(byLine or {}) > 1 and byLine or {}) do assert(shown[line.color], "an area without its line in the guide") end
+            if spread > 1 and id ~= seen then several = several + 1 end
             drawn = onMinimap
             update(nil, 1)
             local area = QCG.AreaForTest()
@@ -1569,7 +1567,10 @@ do
                 seen, areas = id, areas + 1
                 drawn = pin.parts or {}
                 pin.parts = drawn
-                pin:OnAcquired(area)
+                pin:OnAcquired(area, area.sections)
+                for _, s in ipairs(area.sections) do
+                    assert(s.at and (not s.lines or covers(pin.parts, s.at.x * 10, -s.at.y * 6.6)), "an icon outside its area")
+                end
                 for _, list in ipairs({ step }) do
                     for i, sp in ipairs(list) do
                         if i % 7 == 1 and sp.x > 0.5 and sp.x < 99.5 and sp.y > 0.5 and sp.y < 99.5 then
@@ -1619,13 +1620,84 @@ do
     update(nil, 1)
     for _, p in ipairs(onMinimap) do assert(not p.on, "the area is off, but still on the minimap") end
     QCG.db.areas = true
-    assert(several > 0, "no step with areas of its own for each line")
+    assert(several > 0, "no step with several areas")
     io.write("steps with several areas: ", several, "\n")
     io.write("areas to search: ", areas, ", places in them: ", places, ", icons:")
     for name, n in pairs(icons) do io.write(" ", name, " ", n) end
     io.write("\n")
     assert(icons.talk and (icons.kill or icons.loot or icons.use), "no icons of one kind")
     CreateFrame, Minimap, GetMinimapShape = create, nil, nil
+    -- Every quest in the log has its icon on the world map, whatever the guide is for: where it is done, or who
+    -- takes it. Pointing at one shows its area and what it is.
+    do
+        QuestCompletionGuideGuide:Hide()
+        local provider, got, n = QCG.AreaProviderForTest, {}, { quests = 0, icons = 0, areas = 0, close = 0 }
+        local real, on = provider.owningMap, nil
+        local map; map = { GetMapID = function() return on end, GetCanvas = function() return canvas end,
+            RemoveAllPinsByTemplate = function(_, template) got[template] = {} end,
+            AcquirePin = function(_, template, ...)
+                drawn = {}
+                local p = newObj("Frame")
+                for k, v in pairs(template:find("StepPin") and QuestCompletionGuideStepPinMixin or QuestCompletionGuideAreaPinMixin) do p[k] = v end
+                if not template:find("StepPin") then for k, v in pairs(drawing()) do p[k] = v end end
+                p.GetMap = function() return map end
+                for _, name in ipairs({ "UseFrameLevelType", "SetScalingLimits", "SetPosition" }) do p[name] = function() end end
+                p:OnAcquired(...)
+                p.parts = drawn
+                got[template] = got[template] or {}
+                table.insert(got[template], p)
+            end }
+        provider.owningMap = map
+        local ids = {}
+        for qid in pairs(QCG.Quests) do ids[#ids + 1] = qid end
+        table.sort(ids)
+        READY, FLAGGED = {}, {}
+        for at = 1, #ids, 400 do
+            LOG = {}
+            for i = 0, 19 do LOG[#LOG + 1] = ids[at + i * 7] end
+            if at % 800 == 1 then for i = 1, 20, 2 do if LOG[i] then READY[LOG[i]] = true end end end
+            QCG:Resync(); runTimers()
+            for _, qid in ipairs(LOG) do
+                local maps, want = {}, 0
+                local targets = {} -- what is left
+                for _, t in ipairs(QCG:ObjectiveTargets(qid)) do if not QCG:ObjectiveDone(qid, t) then targets[#targets + 1] = t end end
+                for _, t in ipairs(targets) do for _, sp in ipairs(t.spots) do if sp.cont and sp.x > 0 and sp.x < 100 and sp.y > 0 and sp.y < 100 then maps[sp.map] = true end end end
+                if #targets == 0 then local m, x, y = QCG:EnderOf(qid); if m and x and x > 0 and x < 100 and y > 0 and y < 100 then maps[m] = true end end
+                for m in pairs(QCG:Status(qid) == "active" and maps or {}) do
+                    want = want + 1
+                    if want > 2 then break end
+                    on, n.quests = m, n.quests + 1
+                    provider:RefreshAllData()
+                    local mine
+                    for i, p in ipairs(got.QuestCompletionGuideStepPinTemplate) do
+                        for _, x in ipairs(p.section.steps) do if x.qid == qid then mine = p end end
+                        for j = 1, i - 1 do
+                            local o = got.QuestCompletionGuideStepPinTemplate[j].section
+                            local close = math.abs(o.at.x - p.section.at.x) < 2 and math.abs(o.at.y - p.section.at.y) < 2
+                            if close and (o.spots or p.section.spots) then n.close = n.close + 1 end -- two people can stand together
+                        end
+                    end
+                    assert(mine, "in the log, but no icon for it: " .. qid .. " on " .. m)
+                    n.icons = n.icons + #got.QuestCompletionGuideStepPinTemplate
+                    GameTooltip:SetOwner(); mine:OnMouseEnter()
+                    assert(#GameTooltip.lines > 2, "an icon that doesn't say what it is: " .. qid)
+                    local hover = got.QuestCompletionGuideHoverPinTemplate
+                    assert((#hover == 1) == (mine.section.spots ~= nil), "pointing at it shows no area")
+                    if hover[1] then
+                        n.areas = n.areas + 1
+                        local sp = mine.section.at
+                        assert(sp.x < 1 or sp.x > 99 or sp.y < 1 or sp.y > 99 or covers(hover[1].parts, sp.x * 10, -sp.y * 6.6), "its icon isn't in its area: " .. qid)
+                    end
+                    mine:OnMouseLeave()
+                    assert(#got.QuestCompletionGuideHoverPinTemplate == 0, "the area stays")
+                end
+            end
+        end
+        io.write("quests in the log on the map: ", n.quests, ", icons ", n.icons, ", too close ", n.close, ", with an area ", n.areas, "\n")
+        assert(n.quests > 50 and n.areas > 20 and n.close < n.icons / 20)
+        provider.owningMap = real
+        QuestCompletionGuideGuide:Show()
+    end
     io.write("joined on the spot: ", joined, ", left again: ", left, "\n")
     assert(right > wrong * 4, "not in level order: " .. right .. " right, " .. wrong .. " wrong")
     io.write("in level order: ", right, " of ", right + wrong, " pairs\n")

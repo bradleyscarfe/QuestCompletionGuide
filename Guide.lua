@@ -2098,79 +2098,120 @@ local function isMain(stop, x)
     return not x.optional or x.there and stop.steps[1] and gathers(stop.steps[1])
 end
 
--- Which color each line of the step you're on has, on the maps and in the guide: [step key] = a number for
--- QCG.LineColor. Lines with the same mobs share one. None when they would all have the same.
-function QCG:LineColors(stop)
-    local of, seen, n = {}, {}, 0
-    for _, x in ipairs(stop and stop.steps or {}) do
-        local target = x.target or x.starter
-        if target and not isTalk(x) and not x.errand and isMain(stop, x) then
-            local ents = {}
-            for i, e in ipairs(target.ents or {}) do ents[i] = e[1] .. e[2] end
-            table.sort(ents)
-            local mobs = ents[1] and table.concat(ents, " ") or stepKey(x)
-            if not seen[mobs] then n = n + 1; seen[mobs] = n end
-            of[stepKey(x)] = seen[mobs]
-        end
-    end
-    return n > 1 and of or {}
-end
-
--- What the maps show of the step you're on (Map.lua): for each color the places to search for objectives that
--- are spread out, { color, spots }, and marks where one person, mob or object is: { x, y, cont, north, west,
--- icon, title, color }, with the guide's icons. The key says whether that changed; nil when there is nothing to show.
+-- What there is to do for some steps on a map, as the maps show it (Map.lua): a section for each person, and
+-- for each group of mobs or things, { id, icon, steps, spots, at }. `spots` are the places to search when they
+-- are spread out, `at` the one place when they aren't.
 local ONE_PLACE = 30 -- yards: this near each other, spawns are one place
-function QCG:StepPlaces()
-    local stop = frame and frame:IsShown() and self.db.guideZone and self:CurrentStop()
-    if not stop then return end
-    local places, marks, colors = {}, {}, self:LineColors(stop)
-    local function mark(sp, icon, title, color)
-        if not (sp and sp.map and sp.cont) then return end
-        for _, m in ipairs(marks) do if distance(m, sp) < 5 then return end end
-        marks[#marks + 1] = { x = sp.x, y = sp.y, cont = sp.cont, north = sp.north, west = sp.west, icon = icon, title = title, color = color }
+local function sectionsOf(steps, map)
+    local out, byId = {}, {}
+    local function add(id, icon, x, spots, at)
+        local s = byId[id]
+        if not s then
+            s = { id = id, icon = icon, steps = {}, spots = spots, at = at }
+            byId[id], out[#out + 1] = s, s
+        elseif s.icon ~= icon then
+            s.icon = at and isTalk(x) and "talk" or "loot" -- hands in and takes, or kills and loots
+        end
+        s.steps[#s.steps + 1] = x
     end
-    local legs, flying = self:TravelNow()
-    local leg = legs[1]
-    if flying then return end
-    if leg and leg.how ~= "Walk" then
-        mark(leg.from, leg.how:lower(), leg.from.name)
-        if marks[1] then return "trip " .. leg.from.name .. leg.from.map, leg.from.map, places, marks end
-        return
-    end
-    local map = stop.spot.map
-    if not map then return end
-    local key = "m" .. map
-    for _, x in ipairs(stop.steps) do
+    for _, x in ipairs(steps) do
         local target = x.target or x.starter
-        if self:StepDone(x) or not isMain(stop, x) then -- nothing to go to for it now
-        elseif isTalk(x) then
-            local kind = x.kind == "turnin" and select(6, self:EnderOf(x.qid)) or x.kind == "accept" and (x.giver or (self:StarterOf(x.qid)))
-            if x.spot and x.spot.map == map then
-                mark(x.spot, kind == "obj" and "use" or "talk", x.spot.label)
-                key = key .. " " .. stepKey(x)
+        if isTalk(x) then
+            local kind = x.kind == "turnin" and select(6, QCG:EnderOf(x.qid)) or x.kind == "accept" and (x.giver or (QCG:StarterOf(x.qid)))
+            if x.spot and x.spot.map == map and x.spot.cont then
+                add("at " .. x.spot.x .. " " .. x.spot.y, kind == "obj" and "use" or x.kind == "turnin" and "turnin" or "talk", x, nil, x.spot)
             end
-        elseif target and not (x.starter and self:ItemCount(x.starter.item) > 0) then
-            local here, one = {}, true
+        elseif target and not (x.starter and QCG:ItemCount(x.starter.item) > 0) then
+            local here, one, ents = {}, true, {}
             for _, sp in ipairs(target.spots) do
                 if sp.map == map and sp.cont then
                     here[#here + 1] = sp
                     one = one and distance(here[1], sp) <= ONE_PLACE
                 end
             end
+            for i, e in ipairs(target.ents or {}) do ents[i] = e[1] .. e[2] end
+            table.sort(ents)
             if #here > 0 then
-                local color, line = colors[stepKey(x)], nil
-                key = key .. " " .. stepKey(x) .. "#" .. (color or "")
-                if one then
-                    mark(here[1], howFor(x, target).icon, howFor(x, target).names[1] or target.name, color)
-                else
-                    for _, l in ipairs(places) do if l.color == (color or 1) then line = l end end
-                    if not line then line = { color = color or 1, spots = {} }; places[#places + 1] = line end
-                    for _, sp in ipairs(here) do line.spots[#line.spots + 1] = sp end
-                end
+                add(ents[1] and table.concat(ents, " ") or stepKey(x), howFor(x, target).icon, x, not one and here or nil, one and here[1] or nil)
             end
         end
     end
-    if #places + #marks > 0 then return key, map, places, marks end
+    return out
+end
+
+-- The step you're on, for the maps: a key that says whether it changed, the map, and its sections. Nil when
+-- there is nothing to show.
+function QCG:StepPlaces()
+    local stop = frame and frame:IsShown() and self.db.guideZone and self:CurrentStop()
+    if not stop then return end
+    local legs, flying = self:TravelNow()
+    local leg = legs[1]
+    if flying then return end
+    if leg and leg.how ~= "Walk" then
+        if not (leg.from.map and leg.from.cont) then return end
+        return "trip " .. leg.from.name .. leg.from.map, leg.from.map,
+            { { id = "trip", icon = leg.how:lower(), title = leg.from.name, steps = {}, at = leg.from } }
+    end
+    local map = stop.spot.map
+    if not map then return end
+    local steps = {}
+    for _, x in ipairs(stop.steps) do
+        if not self:StepDone(x) and isMain(stop, x) then steps[#steps + 1] = x end
+    end
+    local sections, key = sectionsOf(steps, map), "m" .. map
+    for _, s in ipairs(sections) do
+        for _, x in ipairs(s.steps) do key = key .. " " .. stepKey(x) end
+    end
+    if #sections > 0 then return key, map, sections end
+end
+
+-- What is next for each quest in the log on a map, but for the sections in `now`: its objectives that are left,
+-- or who takes it.
+function QCG:LogPlaces(map, now)
+    local shown, steps, there = {}, {}, {}
+    for _, s in ipairs(now or {}) do
+        there[s.id] = true
+        for _, x in ipairs(s.steps) do shown[stepKey(x)] = true end
+    end
+    for _, qid in ipairs(self:LogQuests()) do
+        if self.Quests[qid] then
+            local left = false
+            for _, target in ipairs(not self:IsLogComplete(qid) and objectiveTargets(qid) or {}) do
+                local x = { kind = "do", qid = qid, target = target }
+                if not self:StepDone(x) then
+                    left = true
+                    if not shown[stepKey(x)] then steps[#steps + 1] = x end
+                end
+            end
+            local x = { kind = "turnin", qid = qid, spot = turnInSpot(qid) }
+            if not left and not shown[stepKey(x)] then steps[#steps + 1] = x end
+        end
+    end
+    local out = {}
+    for _, s in ipairs(sectionsOf(steps, map)) do
+        if not there[s.id] then out[#out + 1] = s end
+    end
+    return out
+end
+
+-- What a section is, in a tooltip: the person and what to do there, or each quest and its line in the guide.
+-- Returns a name for it.
+function QCG:SectionTooltip(tt, s)
+    if s.title then tt:AddLine(s.title, 1, 1, 1); return s.title end
+    local name, last
+    local r, g, b = unpack(COLORS.textMuted)
+    for _, x in ipairs(s.steps) do
+        for _, line in ipairs(self:StopLines({ steps = { x }, spot = x.spot or s.at }, false)) do
+            if line.giver then
+                if last ~= line.text then tt:AddLine(line.text, 1, 1, 1); last = line.text end
+            else
+                if not isTalk(x) and not x.errand and last ~= x.qid then tt:AddLine(painted("quest", self:Name(x.qid))); last = x.qid end
+                tt:AddLine(line.text or line.heading, r, g, b, true)
+            end
+        end
+        name = name or isTalk(x) and x.spot.label or self:Name(x.qid)
+    end
+    return name
 end
 
 -- The mobs, people and objects everything you're to do now is done with, on the way too: what the radar looks
@@ -2407,7 +2448,6 @@ end
 -- `current`: the stop you're on, which has notes too.
 function QCG:StopLines(stop, current)
     local lines, giver = {}, nil
-    local colors = current and self:LineColors(currentStop) or {}
     -- The quests to choose between, under the other lines of the one who gives it. A click picks one.
     local toChoose = {}
     local function choices()
@@ -2460,7 +2500,6 @@ function QCG:StopLines(stop, current)
         local function add(line)
             line.x, line.under = x, giver ~= nil or nil
             line.names = line.names or giver and giver.names
-            line.color = colors[stepKey(x)]
             lines[#lines + 1] = line
             return line
         end
@@ -2816,8 +2855,7 @@ local function fillLine(row, line, active)
     end
     if line.icon then
         setIcon(row.icon, line.icon)
-        local own = active and line.color and Widget.MixColors(QCG.LineColor(line.color), COLORS.text, 0.35) -- light enough on navy
-        Widget.SetColor(row.icon, own or active and COLORS.accent or COLORS.textMuted)
+        Widget.SetColor(row.icon, active and COLORS.accent or COLORS.textMuted)
     end
     if line.giver then
         row.name:SetPoint("LEFT", TEXT_X, 0)

@@ -1,5 +1,6 @@
 --[[ What we draw on the maps: where the guide's step is done, on the world map and the minimap
-(the area to search, or an icon where one person, mob or object is), and quest giver pins on the world map. There is one pin per giver spawn; its tooltip lists
+(the area to search with an icon in it, or an icon where one person, mob or object is), an icon for every other
+quest in the log on the world map, places to discover and rares there, and quest giver pins on the world map. There is one pin per giver spawn; its tooltip lists
 every quest that giver has for this character. ]]--
 local _, QCG = ...
 local F = QCG.QuestFields
@@ -196,17 +197,108 @@ local function outline(places, mapWidth)
     return contour(inside, step)
 end
 
--- The step's area: { key, map, cont, shapes, marks }, or nil. Each line of the step has a shape of its own,
--- { lines = its outline, color }. `area` is it as the maps show it: nothing when that is turned off. The radar
--- goes by `step` either way.
+-- The step you're on: { key, map, cont, sections, ... }, or nil. Its sections (QCG:StepPlaces) that are spread out
+-- have `lines`, the outline of their area. `area` is it as the maps show it: nothing when that is turned off.
+-- The radar goes by `step` either way.
 local area, step
--- The colors of a step's lines, the same on both maps and on the line's icon in the guide (Guide.lua). They
--- have to tell apart on the tan of the world map and on green. Red is for the rares.
-local LINE_COLORS = { { 0.1, 0.4, 0.92 }, { 0.8, 0.05, 0.68 }, { 0, 0.55, 0.2 }, { 1, 0.86, 0.1 }, { 0, 0.72, 0.78 }, { 0.36, 0.16, 0.62 } }
-local FILL = 0.45 -- how much of an area's color covers the map
-function QCG.LineColor(n, alpha)
-    local c = LINE_COLORS[(n - 1) % #LINE_COLORS + 1]
-    return { c[1], c[2], c[3], alpha or 1 }
+local AREA = { 0.1, 0.4, 0.92, 0.4 } -- blue, as the world map is tan itself; darker where areas lie over each other
+
+-- The outline of a section's area. Kept by its mobs: it takes a moment to work out.
+local outlines = {}
+local function linesOf(section, map, width)
+    local key = map .. " " .. section.id .. " " .. #section.spots
+    outlines[key] = outlines[key] or outline(section.spots, width)
+    return outlines[key]
+end
+
+local function isInside(lines, north, west)
+    local inside = false
+    for _, l in ipairs(lines) do
+        -- Inside is where a line due west crosses the outline an odd number of times.
+        if (l[1] > north) ~= (l[3] > north) and l[2] + (l[4] - l[2]) * (north - l[1]) / (l[3] - l[1]) > west then inside = not inside end
+    end
+    return inside
+end
+
+-- The middle of some places, a place itself.
+local function middleOf(places)
+    local m = { cont = places[1].cont, x = 0, y = 0, north = 0, west = 0 }
+    for _, sp in ipairs(places) do
+        for _, k in ipairs({ "x", "y", "north", "west" }) do m[k] = m[k] + sp[k] / #places end
+    end
+    return m
+end
+local function apartSq(a, b) return (a.north - b.north) ^ 2 + (a.west - b.west) ^ 2 end
+
+-- Gives sections the place of their icon, `at`: inside the area, near the middle of its largest part, and not over
+-- the icons in `taken`. `width`: the map's, in yards.
+local middles = {} -- where each could go, the best first
+local INSIDE = 45 -- yards: this near one of its places is in the area
+local function placeIcons(sections, map, width, taken)
+    local link, apart = 5 * math.max(50, math.min(100, width / 100)), width * 0.034
+    for _, s in ipairs(sections) do
+        if not s.spots then taken[#taken + 1] = s.at end -- these can't be anywhere else
+    end
+    for _, s in ipairs(sections) do
+        if s.spots then
+            local key = map .. " " .. s.id .. " " .. #s.spots
+            local group = middles[key]
+            if not group then
+                local all, seen, off = {}, {}, {}
+                for _, sp in ipairs(s.spots) do -- many in one spot count once
+                    local same = math.floor(sp.north / link * 4) .. ":" .. math.floor(sp.west / link * 4)
+                    if not seen[same] then
+                        seen[same] = true
+                        local on = sp.x > 1 and sp.x < 99 and sp.y > 1 and sp.y < 99 and all or off
+                        on[#on + 1] = sp
+                    end
+                end
+                if #all == 0 then all = off end
+                local part = {}
+                while #all > 0 do
+                    local near, n = { table.remove(all) }, 1
+                    while near[n] do
+                        for k = #all, 1, -1 do
+                            if apartSq(all[k], near[n]) <= link * link then near[#near + 1] = table.remove(all, k) end
+                        end
+                        n = n + 1
+                    end
+                    if #near > #part then part = near end
+                end
+                -- A place at the edge has the others around it to one side, so their middle is off it. The middle of
+                -- some is only in the area when it is near a place.
+                local middle, cost = middleOf(part), {}
+                local function near(at, far)
+                    local out = {}
+                    for _, sp in ipairs(part) do if apartSq(sp, at) <= far * far then out[#out + 1] = sp end end
+                    return out
+                end
+                group = {}
+                local function try(at)
+                    if #near(at, INSIDE) == 0 then return end
+                    group[#group + 1] = at
+                    cost[at] = math.sqrt(apartSq(at, middle)) + 2 * math.sqrt(apartSq(middleOf(near(at, link / 2)), at))
+                end
+                try(middle)
+                for _, sp in ipairs(part) do
+                    try(sp)
+                    try(middleOf(near(sp, link / 2)))
+                end
+                table.sort(group, function(a, b) return cost[a] < cost[b] end)
+                middles[key] = group
+            end
+            s.at = nil
+            for _, sp in ipairs(group) do
+                local free = true
+                for _, t in ipairs(taken) do
+                    free = free and apartSq(t, sp) >= apart * apart
+                end
+                if free then s.at = sp; break end
+            end
+            s.at = s.at or group[1]
+            taken[#taken + 1] = s.at
+        end
+    end
 end
 
 -- Reads the step again. Whether what the maps show changed.
@@ -218,66 +310,79 @@ local function readArea()
     return area ~= shown
 end
 function readStep()
-    local key, map, places, marks
-    if QCG.db and QCG.StepPlaces then key, map, places, marks = QCG:StepPlaces() end
+    local key, map, sections
+    if QCG.db and QCG.StepPlaces then key, map, sections = QCG:StepPlaces() end
     if key == (step and step.key) then return end
     step = nil
     if key then
         local _, top, left = QCG:WorldPos(map, 0, 0)
         local cont, bottom, right = QCG:WorldPos(map, 100, 100)
         if bottom then
-            step = { key = key, map = map, cont = cont, top = top, left = left, height = top - bottom, width = left - right, marks = marks }
-            step.shapes = {}
-            for i, line in ipairs(places) do
-                step.shapes[i] = { lines = outline(line.spots, step.width), color = QCG.LineColor(line.color, FILL) }
-            end
+            step = { key = key, map = map, cont = cont, top = top, left = left, height = top - bottom, width = left - right, sections = sections }
+            for _, s in ipairs(sections) do s.lines = s.spots and linesOf(s, map, step.width) end
+            placeIcons(sections, map, step.width, {})
         end
     end
 end
 
--- Whether you are in the shape the maps have for the step you're on, or at one of its marks. Nil when it has
--- no shape. `was`: you were a moment ago. Then it takes a few yards to be out, so the radar doesn't flicker.
+-- Whether you are in the shape the maps have for the step you're on, or at one of its places without an area. Nil
+-- when it has no area. `was`: you were a moment ago. Then it takes a few yards to be out, so the radar doesn't flicker.
 -- Second value: the nearest place that is in it, { cont, north, west }, for the compass.
 local LEAVE, AT_MARK = 15, 40 -- yards
 function QCG:InShape(was)
     readStep()
-    if not (step and step.shapes[1]) then return nil end
+    local first
+    for _, s in ipairs(step and step.sections or {}) do first = first or s.lines and s.lines[1] end
+    if not first then return nil end
     local cont, north, west = self:PlayerWorldPos()
     local inside, near = false, false
     if cont ~= step.cont then -- on another continent, or the game doesn't say where you are: the first one
-        local first = step.shapes[1].lines[1]
         return false, { cont = step.cont, north = first[1], west = first[2] }
     end
     local best, bestN, bestW = math.huge, nil, nil
-    for _, shape in ipairs(step.shapes) do
-        local within = false
-        for _, l in ipairs(shape.lines) do
-            local n1, w1, n2, w2 = l[1], l[2], l[3], l[4]
-            -- Inside is where a line due west crosses the outline an odd number of times.
-            if (n1 > north) ~= (n2 > north) and w1 + (w2 - w1) * (north - n1) / (n2 - n1) > west then within = not within end
-            local away = (n1 - north) ^ 2 + (w1 - west) ^ 2
-            if away < best then best, bestN, bestW = away, n1, w1 end
+    for _, s in ipairs(step.sections) do
+        for _, l in ipairs(s.lines or {}) do
+            local away = (l[1] - north) ^ 2 + (l[2] - west) ^ 2
+            if away < best then best, bestN, bestW = away, l[1], l[2] end
         end
-        inside = inside or within
+        inside = inside or s.lines and isInside(s.lines, north, west) or false
     end
     if was and best < LEAVE * LEAVE then near = true end
-    for _, m in ipairs(step.marks) do
-        local away = m.cont == cont and (m.north - north) ^ 2 + (m.west - west) ^ 2 or math.huge
+    for _, s in ipairs(step.sections) do
+        local m = s.at
+        local away = not s.lines and m.cont == cont and (m.north - north) ^ 2 + (m.west - west) ^ 2 or math.huge
         if away < best then best, bestN, bestW = away, m.north, m.west end
         if away <= AT_MARK * AT_MARK then near = true end
     end
     return inside or near, { cont = cont, north = bestN, west = bestW }
 end
 
--- The guide's icon, white or of `color`, for a mark on either map.
+-- The guide's icon in a color.
 local function drawIcon(frame, icon, size, color)
     if not frame.icon then
         frame.icon = frame:CreateTexture(nil, "OVERLAY")
-        frame.icon:SetAllPoints()
+        frame.icon:SetPoint("CENTER")
+    end
+    frame.icon:SetSize(size, size)
+    QCG.SetGuideIcon(frame.icon, icon)
+    Widget.SetColor(frame.icon, color)
+end
+
+-- A flat disc with the guide's icon in it: brass with a navy rim for the step you're on, navy for the others.
+local function drawBadge(frame, icon, size, now)
+    local COLORS = Widget.COLORS
+    if not frame.disc then
+        frame.rim = frame:CreateTexture(nil, "BORDER")
+        frame.rim:SetAllPoints()
+        frame.disc = frame:CreateTexture(nil, "ARTWORK")
+        frame.disc:SetPoint("TOPLEFT", 1.5, -1.5)
+        frame.disc:SetPoint("BOTTOMRIGHT", -1.5, 1.5)
+        for _, tex in ipairs({ frame.rim, frame.disc }) do tex:SetTexture(Widget.MEDIA .. "Disc") end
     end
     frame:SetSize(size, size)
-    QCG.SetGuideIcon(frame.icon, icon)
-    Widget.SetColor(frame.icon, color or { 1, 1, 1, 1 })
+    Widget.SetColor(frame.rim, COLORS.fill)
+    Widget.SetColor(frame.disc, now and COLORS.accent or COLORS.fill)
+    drawIcon(frame, icon, size * 0.62, now and COLORS.fill or COLORS.accent)
 end
 
 -- A layer draws shapes with rows, and paths with lines.
@@ -323,72 +428,47 @@ local function addLine(layer, color, point, x1, y1, x2, y2, thick)
     line:Show()
 end
 
--- Where a shape's outline crosses the middle of each row: rows[r] = { x, x, ... } in order, inside between
--- every other two.
-local function crossings(lines, rowHeight, place)
-    local rows = {}
+-- Draws one shape. `place` turns a world position into x, y from `point` of the frame (y up). `span` gives
+-- the first and last x that show at a height, or nil.
+local function drawShape(layer, lines, point, rowHeight, place, span)
+    local rows, low, high = {}, nil, nil
     for _, l in ipairs(lines) do
         local x1, y1 = place(l[1], l[2])
         local x2, y2 = place(l[3], l[4])
         local bottom, top = math.min(y1, y2), math.max(y1, y2)
+        -- Each row's middle is inside between every other crossing.
         for r = math.ceil(bottom / rowHeight - 0.5), math.ceil(top / rowHeight - 0.5) - 1 do
             local t = ((r + 0.5) * rowHeight - y1) / (y2 - y1)
             local row = rows[r]
             if not row then row = {}; rows[r] = row end
             row[#row + 1] = x1 + (x2 - x1) * t
+            low, high = math.min(low or r, r), math.max(high or r, r)
         end
-    end
-    for _, row in pairs(rows) do table.sort(row) end
-    return rows
-end
-
-local STRIPE = 4 -- rows
-
--- Draws shapes, in stripes of their colors where they lie over each other. `place` turns a world position into
--- x, y from `point` of the frame (y up). `span` gives the first and last x that show at a height, or nil.
--- `shift`: how many rows the ground has moved, so the stripes stay on it.
-local function drawShapes(layer, shapes, point, rowHeight, place, span, shift)
-    local all, low, high = {}, nil, nil
-    for i, shape in ipairs(shapes) do
-        all[i] = crossings(shape.lines, rowHeight, place)
-        for r in pairs(all[i]) do low, high = math.min(low or r, r), math.max(high or r, r) end
     end
     for r = low or 1, high or 0 do
-        local from, to = span((r + 0.5) * rowHeight)
-        if from then
-            -- The row is cut wherever a shape begins or ends.
-            local cuts = {}
-            for i = 1, #shapes do
-                for _, x in ipairs(all[i][r] or {}) do cuts[#cuts + 1] = math.max(from, math.min(to, x)) end
-            end
-            table.sort(cuts)
-            local color, start
-            for c = 1, #cuts do
-                local x, over = cuts[c], {}
-                local middle = cuts[c + 1] and (x + cuts[c + 1]) / 2
-                for i, shape in ipairs(cuts[c + 1] and cuts[c + 1] > x and shapes or {}) do
-                    local row, within = all[i][r] or {}, false
-                    for _, edge in ipairs(row) do if edge < middle then within = not within end end
-                    if within then over[#over + 1] = shape.color end
-                end
-                local now = over[1] and over[math.floor((r + (shift or 0)) / STRIPE) % #over + 1]
-                if now ~= color and (cuts[c + 1] ~= x) then
-                    if color and x > start then addRow(layer, color, point, start, (r + 1) * rowHeight, x - start, rowHeight) end
-                    color, start = now, x
-                end
+        local row = rows[r]
+        local from, to = -math.huge, math.huge
+        if span then from, to = span((r + 0.5) * rowHeight) end
+        if row and from then
+            table.sort(row)
+            for i = 1, #row - 1, 2 do
+                local x1, x2 = math.max(row[i], from), math.min(row[i + 1], to)
+                if x2 > x1 then addRow(layer, AREA, point, x1, (r + 1) * rowHeight, x2 - x1, rowHeight) end
             end
         end
     end
 end
 
--- On the world map it is one pin as large as the map, under the other pins.
+-- On the world map the areas are one pin as large as the map, under the other pins. What you point at has a
+-- second one, so its area shows, or stands out from the others.
 QuestCompletionGuideAreaPinMixin = CreateFromMixins(MapCanvasPinMixin)
 local AreaPin = QuestCompletionGuideAreaPinMixin
-local AREA_TEMPLATE = "QuestCompletionGuideAreaPinTemplate"
+local AREA_TEMPLATE, HOVER_TEMPLATE = "QuestCompletionGuideAreaPinTemplate", "QuestCompletionGuideHoverPinTemplate"
 
 function AreaPin:CheckMouseButtonPassthrough() end -- it takes no mouse
 
-function AreaPin:OnAcquired(shown)
+-- `shown`: a map as `step` has it. `sections`: those to draw.
+function AreaPin:OnAcquired(shown, sections)
     if not pcall(self.UseFrameLevelType, self, "PIN_FRAME_LEVEL_QUEST_BLOB") then
         self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
     end
@@ -403,59 +483,93 @@ function AreaPin:OnAcquired(shown)
         return (shown.left - west) / shown.width * width, (north - shown.top) / shown.height * height
     end
     local function span(y) if y < 0 and y > -height then return 0, width end end
-    drawShapes(self.layer, shown.shapes, "TOPLEFT", height / 330, place, span)
+    for _, s in ipairs(sections) do
+        if s.lines then drawShape(self.layer, s.lines, "TOPLEFT", height / 330, place, span) end
+    end
     endLayer(self.layer)
 end
 
--- A mark is a pin of its own, over the quest givers.
+-- Each section has an icon, over the quest givers: { id, icon, steps, at, spots } from QCG:StepPlaces or
+-- QCG:LogPlaces.
 QuestCompletionGuideStepPinMixin = CreateFromMixins(MapCanvasPinMixin)
 local StepPin = QuestCompletionGuideStepPinMixin
 local STEP_TEMPLATE = "QuestCompletionGuideStepPinTemplate"
+local BADGE = 24
 
 function StepPin:CheckMouseButtonPassthrough(...)
     if InCombatLockdown() then return end
     MapCanvasPinMixin.CheckMouseButtonPassthrough(self, ...)
 end
 
-function StepPin:OnAcquired(mark)
-    self.mark = mark
-    self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI", 1)
+-- `on`: the map it is on, as `step` has it. `now`: a section of the step you're on.
+function StepPin:OnAcquired(section, on, now)
+    self.section, self.on = section, on
+    self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI", now and 2 or 1)
     self:SetScalingLimits(1, 1.0, 1.2)
-    self:SetPosition(mark.x / 100, mark.y / 100)
-    drawIcon(self, mark.icon, 20, mark.color and QCG.LineColor(mark.color))
+    self:SetPosition(section.at.x / 100, section.at.y / 100)
+    drawBadge(self, section.icon, BADGE, now)
 end
 
 function StepPin:OnMouseEnter()
-    if not self.mark.title then return end
+    local s, map = self.section, self:GetMap()
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(self.mark.title, 1, 1, 1)
+    self.title = QCG:SectionTooltip(GameTooltip, s)
+    GameTooltip:AddLine("Click: waypoint here", 0.5, 0.5, 0.5)
     GameTooltip:Show()
+    if s.spots then
+        s.lines = s.lines or linesOf(s, self.on.map, self.on.width)
+        map:AcquirePin(HOVER_TEMPLATE, self.on, { s })
+    end
 end
 
-function StepPin:OnMouseLeave() GameTooltip:Hide() end
+function StepPin:OnMouseLeave()
+    GameTooltip:Hide()
+    if self:GetMap() then self:GetMap():RemoveAllPinsByTemplate(HOVER_TEMPLATE) end
+end
+
+function StepPin:OnMouseClickAction(button)
+    if button ~= "LeftButton" then return end
+    QCG:SetWaypoint(self.on.map, self.section.at.x, self.section.at.y, self.title)
+end
 
 local AreaProvider = CreateFromMixins(MapCanvasDataProviderMixin)
 function AreaProvider:RemoveAllData()
     if not self:GetMap() then return end
-    self:GetMap():RemoveAllPinsByTemplate(AREA_TEMPLATE)
-    self:GetMap():RemoveAllPinsByTemplate(STEP_TEMPLATE)
+    for _, template in ipairs({ HOVER_TEMPLATE, AREA_TEMPLATE, STEP_TEMPLATE }) do self:GetMap():RemoveAllPinsByTemplate(template) end
 end
 function AreaProvider:RefreshAllData()
     if not self:GetMap() then return end
     self:RemoveAllData()
     readArea()
-    if not area or self:GetMap():GetMapID() ~= area.map then return end
-    if area.shapes[1] then self:GetMap():AcquirePin(AREA_TEMPLATE, area) end
-    for _, m in ipairs(area.marks) do
-        if m.x >= 0 and m.x <= 100 and m.y >= 0 and m.y <= 100 then self:GetMap():AcquirePin(STEP_TEMPLATE, m) end
+    if not (QCG.db and QCG.db.areas and QCG.LogPlaces and Widget) then return end
+    local map = self:GetMap():GetMapID()
+    local on, taken = area and area.map == map and area or nil, {}
+    if on then self:GetMap():AcquirePin(AREA_TEMPLATE, on, on.sections) end
+    for i, s in ipairs(on and on.sections or {}) do taken[i] = s.at end
+    if not on then
+        local _, top, left = QCG:WorldPos(map, 0, 0)
+        local _, bottom, right = QCG:WorldPos(map, 100, 100)
+        if not (top and bottom) then return end -- a map of a continent, or of a city's floor
+        on = { map = map, top = top, left = left, height = top - bottom, width = left - right }
+    end
+    local later = QCG:LogPlaces(map, on.sections)
+    placeIcons(later, map, on.width, taken)
+    for i, sections in ipairs({ later, on.sections or {} }) do
+        for _, s in ipairs(sections) do
+            if s.at.x >= 0 and s.at.x <= 100 and s.at.y >= 0 and s.at.y <= 100 then
+                for _, x in ipairs(s.steps) do x.spot = x.spot or s.at end
+                self:GetMap():AcquirePin(STEP_TEMPLATE, s, on, i == 2)
+            end
+        end
     end
 end
 if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataProvider(AreaProvider) end
+QCG.AreaProviderForTest = AreaProvider -- for tools/test
 
 ---------------------------------------------------------------------- places to discover, and rares
 -- On the world map whatever the step is, until they are done (QCG:WorldMarks in World.lua). A rare has one icon,
 -- and a line along the way it patrols. Where else it can be shows, smaller, while you point at the icon.
--- Dark like the ink of the map, so a place isn't taken for one of the step's colors.
+-- A place is dark like the ink of the map, so it isn't taken for a part of the step.
 local COLOR = { place = { 0.1, 0.11, 0.18, 1 }, rare = { 0.8, 0.12, 0.1, 1 } }
 local WORLD_ICON, WORLD_SPOT = 17, 11
 
@@ -498,6 +612,7 @@ function WorldPin:OnAcquired(mark)
     self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
     self:SetScalingLimits(1, 1.0, 1.2)
     self:SetPosition(mark.x / 100, mark.y / 100)
+    self:SetSize(WORLD_ICON, WORLD_ICON)
     drawIcon(self, mark.kind, WORLD_ICON, COLOR[mark.kind])
 end
 
@@ -512,6 +627,7 @@ function SpotPin:OnAcquired(spot)
     self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
     self:SetScalingLimits(1, 1.0, 1.2)
     self:SetPosition(spot.x / 100, spot.y / 100)
+    self:SetSize(WORLD_SPOT, WORLD_SPOT)
     drawIcon(self, "rare", WORLD_SPOT, COLOR.rare)
 end
 
@@ -566,7 +682,7 @@ local YARDS = { -- across the minimap at each zoom, for a client that doesn't sa
 }
 local mini -- its layer
 local was = {} -- what the picture was made for
-local minis, MINI = {}, 16 -- the marks' frames, and their size
+local minis, MINI = {}, 18 -- the icons' frames, and their size
 local onMini -- the area on the minimap now; a new one comes when the old one has faded out
 local fading = false
 
@@ -622,10 +738,13 @@ local function drawMinimap()
         if y < top and y > bottom then return -half, half end
     end
     startLayer(mini)
-    drawShapes(mini, area.shapes, "CENTER", ROW, place, span, math.floor(north * scale / ROW))
+    for _, s in ipairs(area.sections) do
+        if s.lines then drawShape(mini, s.lines, "CENTER", ROW, place, span) end
+    end
     endLayer(mini)
-    for i = 1, math.max(#area.marks, #minis) do
-        local m, f = area.marks[i], minis[i]
+    for i = 1, math.max(#area.sections, #minis) do
+        local s, f = area.sections[i], minis[i]
+        local m = s and s.at
         if m and not f then
             f = CreateFrame("Frame", nil, mini.frame)
             f:EnableMouse(false)
@@ -641,7 +760,7 @@ local function drawMinimap()
         if on then
             f:ClearAllPoints()
             f:SetPoint("CENTER", mini.frame, "CENTER", x, y)
-            drawIcon(f, m.icon, MINI, m.color and QCG.LineColor(m.color))
+            drawBadge(f, s.icon, MINI, true)
         end
     end
 end
@@ -736,5 +855,6 @@ QCG:OnRefresh(function()
     if WorldMapFrame and WorldMapFrame:IsShown() and Provider:GetMap() then
         Provider:RefreshAllData()
         if WorldProvider:GetMap() then WorldProvider:RefreshAllData() end
+        if AreaProvider:GetMap() then AreaProvider:RefreshAllData() end
     end
 end)
