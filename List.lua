@@ -279,9 +279,10 @@ local function filterItems()
     toggle("Can't be taken yet", db, "listCantTake")
     toggle("Can no longer be done", db, "listMissed")
     items[#items + 1] = { separator = true }
-    items[#items + 1] = { title = "World map" }
+    items[#items + 1] = { title = "Maps" }
     toggle("Quest givers", db, "mapPins")
     toggle("Quests that aren't open yet", db, "mapLocked")
+    toggle("Area to search", db, "areas")
     return items
 end
 

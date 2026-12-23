@@ -2060,6 +2060,28 @@ function QCG:JoinHere()
     return changed
 end
 
+-- Where to look for what the current step wants, for the maps (Map.lua): the places of its objectives that
+-- aren't done, on the map of the step. First those of the step itself, then those on the way. The key says
+-- whether that changed; nil when there is nothing to search for.
+function QCG:SearchPlaces()
+    local stop = frame and frame:IsShown() and self.db.guideZone and self:CurrentStop()
+    local map = stop and stop.spot.map
+    if not map then return end
+    local step, aside, key = {}, {}, "m" .. map
+    for _, x in ipairs(stop.steps) do
+        local target = x.target or x.starter
+        if target and not self:StepDone(x) and not (x.starter and self:ItemCount(x.starter.item) > 0) then
+            local into = x.optional and not x.joined and aside or step
+            local any = false
+            for _, sp in ipairs(target.spots) do
+                if sp.map == map and sp.cont then into[#into + 1] = sp; any = true end
+            end
+            if any then key = key .. (into == aside and " aside " or " ") .. stepKey(x) end
+        end
+    end
+    if #step + #aside > 0 then return key, map, step, aside end
+end
+
 -- Points the arrow at the current step, or at the flight master or boat that takes you there.
 function QCG:UpdateGuideTarget()
     if not (self.db and self.db.arrow and frame and frame:IsShown()) then return end

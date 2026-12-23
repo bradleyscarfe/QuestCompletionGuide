@@ -1,7 +1,9 @@
---[[ Quest giver pins on the world map. One pin per giver spawn; its tooltip lists every quest
-that giver has for this character. ]]--
+--[[ What we draw on the maps: the area to search for the guide's step, on the world map and the
+minimap, and quest giver pins on the world map. There is one pin per giver spawn; its tooltip lists
+every quest that giver has for this character. ]]--
 local _, QCG = ...
 local F = QCG.QuestFields
+local Widget = QCG.UI and QCG.UI.Widget
 
 local PIN_TEMPLATE = "QuestCompletionGuidePinTemplate"
 local byMap -- uiMapID -> { [giverKey] = { kind, id, x, y, quests = {ids} } }
@@ -125,6 +127,320 @@ function PinMixin:OnMouseClickAction(button)
     local g = self.giver
     QCG:SetWaypoint(self:GetMap():GetMapID(), g.x, g.y, g.kind == "npc" and QCG:NpcName(g.id) or QCG:ObjectName(g.id))
 end
+
+---------------------------------------------------------------------- the area to search
+-- One shape around the places where the step's mobs or things are (QCG:SearchPlaces): places near each
+-- other flow into one, and what is far from the others gets a shape of its own. A shape is its outline, as
+-- line pieces in world yards: { north, west, north, west }.
+local ROWS = 100000 -- a square of the grid is one number: its row times this, plus its column
+
+-- The line where a grid of numbers goes from under to over 0. Squares it doesn't have are far under.
+local function contour(grid, step)
+    local lines = {}
+    for k, a in pairs(grid) do
+        local i = math.floor(k / ROWS + 0.5)
+        local j = k - i * ROWS
+        local b, c, d = grid[k + ROWS] or -4, grid[k + ROWS + 1] or -4, grid[k + 1] or -4 -- around the square
+        local cross = {} -- where it crosses the square's sides: two of them, or all four
+        local function side(p, q, i1, j1, i2, j2)
+            if (p > 0) ~= (q > 0) then
+                local t = p / (p - q)
+                cross[#cross + 1] = { (i1 + (i2 - i1) * t) * step, (j1 + (j2 - j1) * t) * step }
+            end
+        end
+        side(a, b, i, j, i + 1, j)
+        side(b, c, i + 1, j, i + 1, j + 1)
+        side(c, d, i + 1, j + 1, i, j + 1)
+        side(d, a, i, j + 1, i, j)
+        for n = 1, #cross, 2 do
+            local p, q = cross[n], cross[n + 1]
+            lines[#lines + 1] = { p[1], p[2], q[1], q[2] }
+        end
+    end
+    return lines
+end
+
+local function outline(places, mapWidth)
+    local reach = math.max(50, math.min(100, mapWidth / 100)) -- yards around a place; more on a big map, to be seen
+    local join = reach * 1.5 -- and this much more to find what belongs together, taken off again after
+    local soft, step = reach * 0.3, reach / 3
+    -- Calls fn(square, its distance) for the squares of the grid around a place.
+    local function around(north, west, far, fn)
+        local ci, cj, n = math.floor(north / step), math.floor(west / step), math.ceil(far / step)
+        for i = ci - n, ci + n do
+            for j = cj - n, cj + n do
+                local dn, dw = i * step - north, j * step - west
+                fn(i * ROWS + j, math.sqrt(dn * dn + dw * dw))
+            end
+        end
+    end
+    local seen, heat = {}, {}
+    for _, sp in ipairs(places) do
+        local same = math.floor(sp.north / reach * 2) * ROWS + math.floor(sp.west / reach * 2)
+        if not seen[same] then -- many in one spot don't make it larger
+            seen[same] = true
+            around(sp.north, sp.west, reach + join + 4 * soft, function(k, away)
+                heat[k] = (heat[k] or 0) + math.exp((reach + join - away) / soft)
+            end)
+        end
+    end
+    for k, v in pairs(heat) do heat[k] = math.max(-4, math.log(v)) end
+    -- The wide shape has the gaps and holes closed. The real one is what is further than `join` inside it.
+    local wide, inside = contour(heat, step), {}
+    for k, v in pairs(heat) do inside[k] = v > 0 and 2 * step or -join - step end
+    for _, l in ipairs(wide) do
+        around((l[1] + l[3]) / 2, (l[2] + l[4]) / 2, join + 2 * step, function(k, away)
+            if heat[k] and heat[k] > 0 then inside[k] = math.min(inside[k], away - join) end
+        end)
+    end
+    return contour(inside, step)
+end
+
+-- What is shown now: { key, map, cont, shapes = { { lines, color }, ... } }, or nil.
+local area
+local AREA_COLORS = { Widget and Widget.COLORS.accent, Widget and Widget.COLORS.positive } -- the step, on the way
+local FILL, EDGE = 0.25, 0.9
+
+-- Reads the step again. Whether the area changed.
+local function readArea()
+    local key, map, step, aside
+    if QCG.db and QCG.db.areas and QCG.SearchPlaces then key, map, step, aside = QCG:SearchPlaces() end
+    if key == (area and area.key) then return false end
+    area = nil
+    if key then
+        local _, top, left = QCG:WorldPos(map, 0, 0)
+        local cont, bottom, right = QCG:WorldPos(map, 100, 100)
+        if bottom then
+            area = { key = key, map = map, cont = cont, top = top, left = left, height = top - bottom, width = left - right, shapes = {} }
+            for i, places in ipairs({ step, aside }) do
+                if #places > 0 then area.shapes[#area.shapes + 1] = { lines = outline(places, area.width), color = AREA_COLORS[i] } end
+            end
+        end
+    end
+    return true
+end
+
+-- A layer draws shapes with rows of plain color for the inside and lines for the edge.
+local function newLayer(frame) return { frame = frame, rows = {}, edges = {}, usedRows = 0, usedEdges = 0 } end
+
+local function startLayer(layer) layer.usedRows, layer.usedEdges = 0, 0 end
+
+-- Hides what the last picture had and this one doesn't.
+local function endLayer(layer)
+    for i = layer.usedRows + 1, layer.shownRows or 0 do layer.rows[i]:Hide() end
+    for i = layer.usedEdges + 1, layer.shownEdges or 0 do layer.edges[i]:Hide() end
+    layer.shownRows, layer.shownEdges = layer.usedRows, layer.usedEdges
+end
+
+local function addRow(layer, point, x, y, width, height, color)
+    local n = layer.usedRows + 1
+    layer.usedRows = n
+    local tex = layer.rows[n]
+    if not tex then
+        tex = layer.frame:CreateTexture(nil, "ARTWORK")
+        layer.rows[n] = tex
+    end
+    tex:SetColorTexture(color[1], color[2], color[3], FILL)
+    tex:ClearAllPoints()
+    tex:SetPoint("TOPLEFT", layer.frame, point, x, y)
+    tex:SetSize(width, height)
+    tex:Show()
+end
+
+local function addEdge(layer, point, x1, y1, x2, y2, thick, color)
+    if not layer.frame.CreateLine then return end
+    local n = layer.usedEdges + 1
+    layer.usedEdges = n
+    local line = layer.edges[n]
+    if not line then
+        line = layer.frame:CreateLine(nil, "OVERLAY")
+        layer.edges[n] = line
+    end
+    line:SetThickness(thick)
+    line:SetColorTexture(color[1], color[2], color[3], EDGE)
+    line:SetStartPoint(point, layer.frame, x1, y1)
+    line:SetEndPoint(point, layer.frame, x2, y2)
+    line:Show()
+end
+
+-- Draws one shape. `place` turns a world position into x, y from `point` of the frame (y up). `span` gives
+-- the first and last x that show at a height, or nil; `cut` cuts an edge to what shows, or returns nil.
+local function drawShape(layer, shape, point, rowHeight, thick, place, span, cut)
+    local rows, low, high = {}, nil, nil
+    for _, l in ipairs(shape.lines) do
+        local x1, y1 = place(l[1], l[2])
+        local x2, y2 = place(l[3], l[4])
+        local bottom, top = math.min(y1, y2), math.max(y1, y2)
+        -- Each row's middle is inside between every other crossing.
+        for r = math.ceil(bottom / rowHeight - 0.5), math.ceil(top / rowHeight - 0.5) - 1 do
+            local t = ((r + 0.5) * rowHeight - y1) / (y2 - y1)
+            local row = rows[r]
+            if not row then row = {}; rows[r] = row end
+            row[#row + 1] = x1 + (x2 - x1) * t
+            low, high = math.min(low or r, r), math.max(high or r, r)
+        end
+        if cut then x1, y1, x2, y2 = cut(x1, y1, x2, y2) end
+        if x1 then addEdge(layer, point, x1, y1, x2, y2, thick, shape.color) end
+    end
+    for r = low or 1, high or 0 do
+        local row = rows[r]
+        local from, to = -math.huge, math.huge
+        if span then from, to = span((r + 0.5) * rowHeight) end
+        if row and from then
+            table.sort(row)
+            for i = 1, #row - 1, 2 do
+                local x1, x2 = math.max(row[i], from), math.min(row[i + 1], to)
+                if x2 > x1 then addRow(layer, point, x1, (r + 1) * rowHeight, x2 - x1, rowHeight, shape.color) end
+            end
+        end
+    end
+end
+
+-- On the world map it is one pin as large as the map, under the other pins.
+QuestCompletionGuideAreaPinMixin = CreateFromMixins(MapCanvasPinMixin)
+local AreaPin = QuestCompletionGuideAreaPinMixin
+local AREA_TEMPLATE = "QuestCompletionGuideAreaPinTemplate"
+
+function AreaPin:CheckMouseButtonPassthrough() end -- it takes no mouse
+
+function AreaPin:OnAcquired(shown)
+    if not pcall(self.UseFrameLevelType, self, "PIN_FRAME_LEVEL_QUEST_BLOB") then
+        self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
+    end
+    if self.SetIgnoreGlobalPinScale then self:SetIgnoreGlobalPinScale(true) end -- it is as large as the map
+    local canvas = self:GetMap():GetCanvas()
+    local width, height = canvas:GetSize()
+    self:SetSize(width, height)
+    self:SetPosition(0.5, 0.5)
+    self.layer = self.layer or newLayer(self)
+    startLayer(self.layer)
+    local function place(north, west)
+        return (shown.left - west) / shown.width * width, (north - shown.top) / shown.height * height
+    end
+    local function span(y) if y < 0 and y > -height then return 0, width end end
+    local function cut(x1, y1, x2, y2)
+        if math.min(x1, x2) >= 0 and math.max(x1, x2) <= width and math.max(y1, y2) <= 0 and math.min(y1, y2) >= -height then
+            return x1, y1, x2, y2
+        end
+    end
+    for _, shape in ipairs(shown.shapes) do
+        drawShape(self.layer, shape, "TOPLEFT", height / 330, height / 330, place, span, cut)
+    end
+    endLayer(self.layer)
+end
+
+local AreaProvider = CreateFromMixins(MapCanvasDataProviderMixin)
+function AreaProvider:RemoveAllData()
+    if self:GetMap() then self:GetMap():RemoveAllPinsByTemplate(AREA_TEMPLATE) end
+end
+function AreaProvider:RefreshAllData()
+    if not self:GetMap() then return end
+    self:RemoveAllData()
+    readArea()
+    if area and self:GetMap():GetMapID() == area.map then self:GetMap():AcquirePin(AREA_TEMPLATE, area) end
+end
+if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataProvider(AreaProvider) end
+
+-- On the minimap it moves with you, cut to the minimap's own shape.
+local ROW, THICK = 2, 1.5
+local YARDS = { -- across the minimap at each zoom, for a client that doesn't say
+    outdoor = { [0] = 466.7, 400, 333.3, 266.7, 200, 133.3 },
+    indoor = { [0] = 300, 240, 180, 120, 80, 50 },
+}
+local mini -- its layer
+local was = {} -- what the picture was made for
+
+local function minimapRadius()
+    local ok, yards = pcall(function() return C_Minimap.GetViewRadius() end)
+    if ok and type(yards) == "number" and yards > 0 then return yards end
+    local sizes = IsIndoors and IsIndoors() and YARDS.indoor or YARDS.outdoor
+    return (sizes[Minimap:GetZoom() or 0] or sizes[0]) / 2
+end
+
+local function drawMinimap()
+    local cont, north, west
+    if area and Minimap:IsVisible() then cont, north, west = QCG:PlayerWorldPos() end
+    if cont ~= (area and area.cont) or not cont then
+        if was.area then wipe(was); startLayer(mini); endLayer(mini) end
+        return
+    end
+    local getCVar = C_CVar and C_CVar.GetCVar or GetCVar
+    local facing = getCVar and getCVar("rotateMinimap") == "1" and GetPlayerFacing() or 0
+    local half, yards = Minimap:GetWidth() / 2, minimapRadius()
+    if was.area == area and was.north == north and was.west == west and was.facing == facing and was.half == half and was.yards == yards then return end
+    was.area, was.north, was.west, was.facing, was.half, was.yards = area, north, west, facing, half, yards
+
+    local scale, cos, sin = half / yards, math.cos(facing), math.sin(facing)
+    local function place(n, w)
+        local east, up = (west - w) * scale, (n - north) * scale
+        return east * cos + up * sin, up * cos - east * sin
+    end
+    local round = not GetMinimapShape or GetMinimapShape() == "ROUND"
+    local top, bottom = half, -half
+    if not round and Minimap.GetHitRectInsets then -- a minimap that isn't as high as it is wide leaves this out
+        local _, _, t, b = Minimap:GetHitRectInsets()
+        top, bottom = half - math.max(0, t or 0), -half + math.max(0, b or 0)
+    end
+    local function span(y)
+        if round then
+            local wide = half * half - y * y
+            if wide <= 0 then return end
+            wide = math.sqrt(wide)
+            return -wide, wide
+        end
+        if y < top and y > bottom then return -half, half end
+    end
+    -- The part of an edge that is inside, from t0 to t1 along it.
+    local function cut(x1, y1, x2, y2)
+        local dx, dy, t0, t1 = x2 - x1, y2 - y1, 0, 1
+        if round then
+            local a, b, c = dx * dx + dy * dy, x1 * dx + y1 * dy, x1 * x1 + y1 * y1 - half * half
+            local root = b * b - a * c
+            if a == 0 or root <= 0 then return end
+            root = math.sqrt(root)
+            t0, t1 = math.max(0, (-b - root) / a), math.min(1, (-b + root) / a)
+        else
+            for _, s in ipairs({ { dx, half - x1 }, { -dx, half + x1 }, { dy, top - y1 }, { -dy, y1 - bottom } }) do
+                if s[1] > 0 then t1 = math.min(t1, s[2] / s[1])
+                elseif s[1] < 0 then t0 = math.max(t0, s[2] / s[1])
+                elseif s[2] < 0 then return end
+            end
+        end
+        if t1 > t0 then return x1 + dx * t0, y1 + dy * t0, x1 + dx * t1, y1 + dy * t1 end
+    end
+    startLayer(mini)
+    for _, shape in ipairs(area.shapes) do drawShape(mini, shape, "CENTER", ROW, THICK, place, span, cut) end
+    endLayer(mini)
+end
+
+local updater = CreateFrame("Frame")
+local sinceRead, sinceDrawn, broken = 0, 0, false
+updater:SetScript("OnUpdate", function(_, elapsed)
+    if broken then return end
+    sinceRead, sinceDrawn = sinceRead + elapsed, sinceDrawn + elapsed
+    if sinceDrawn < 0.04 then return end
+    sinceDrawn = 0
+    local ok, err = pcall(function()
+        if sinceRead >= 0.5 then
+            sinceRead = 0
+            if readArea() and WorldMapFrame and WorldMapFrame:IsShown() and AreaProvider:GetMap() then AreaProvider:RefreshAllData() end
+        end
+        if not Minimap then return end
+        if not mini then
+            local frame = CreateFrame("Frame", nil, Minimap)
+            frame:SetAllPoints()
+            frame:SetFrameLevel(Minimap:GetFrameLevel() + 1)
+            mini = newLayer(frame)
+        end
+        drawMinimap()
+    end)
+    if not ok then -- told once, not on every frame
+        broken = true
+        if mini then startLayer(mini); endLayer(mini) end
+        geterrorhandler()("QuestCompletionGuide, the area to search: " .. tostring(err))
+    end
+end)
+QCG.AreaForTest = function() readArea(); return area, mini end -- for tools/test
 
 ---------------------------------------------------------------------- data provider
 local Provider = CreateFromMixins(MapCanvasDataProviderMixin)

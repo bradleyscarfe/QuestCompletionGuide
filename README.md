@@ -24,6 +24,9 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   kill, loot or gather for at the same time share a step. Those whose mobs are along the way to
   the next person are a step beside that one, "On the way" or "While you're here"; what isn't
   finished by the time the route leaves those mobs becomes a step of its own.
+- The world map and the minimap color the area to search for the step's kills, loot and objects;
+  what is only on the way has a color of its own. "Area to search" in Filters (or `/qcg area`)
+  turns it off.
 - Walk among the mobs of a later step and it joins the step you're on, until you leave them.
 - The steps you're shown stay as they are unless something you did opens, closes or
   drops a quest, or a new route is clearly better (shorter, or more in level order).

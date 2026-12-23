@@ -173,8 +173,9 @@ MapCanvasPinMixin = {}
 local pins = {}
 local mapObj = {
     GetMapID = function() return 1429 end,
-    RemoveAllPinsByTemplate = function() pins = {} end,
+    RemoveAllPinsByTemplate = function(_, template) if not template:find("Area") then pins = {} end end,
     AcquirePin = function(self, template, ...)
+        if template:find("Area") then return end -- see "the area to search"
         local pin = CreateFromMixins(template:find("Target") and QuestCompletionGuideTargetPinMixin or QuestCompletionGuidePinMixin)
         pin.Texture = newObj("Texture")
         for _, m in ipairs({"UseFrameLevelType","SetScalingLimits","SetSize"}) do pin[m] = function() end end
@@ -1114,7 +1115,8 @@ do
     end
     local function play(n)
         for _ = 1, n do
-            local x = QCG:CurrentStop().steps[1]
+            local x
+            for _, y in ipairs(QCG:CurrentStop().steps) do if not x and not y.optional and not QCG:StepDone(y) then x = y end end
             if x.spot and x.spot.x then here = { x.spot.map, x.spot.x, x.spot.y } end
             if x.kind == "accept" then table.insert(LOG, x.qid)
             elseif x.fetch then BAGS[x.target.item] = x.target.count
@@ -1199,6 +1201,98 @@ do
         here = at
     end
     assert(joined > 0 and left > 0, "nothing to join")
+    -- The maps show the area to search: around every place of what isn't done, cut to the minimap's shape.
+    local drawn
+    local function part(kind)
+        local p = { kind = kind }
+        for _, name in ipairs({ "SetColorTexture", "ClearAllPoints", "SetThickness" }) do p[name] = function() end end
+        function p:SetPoint(_, _, _, x, y) self.x, self.y = x, y end
+        function p:SetSize(w, h) self.w, self.h = w, h end
+        function p:SetStartPoint(_, _, x, y) self.x1, self.y1 = x, y end
+        function p:SetEndPoint(_, _, x, y) self.x2, self.y2 = x, y end
+        function p:Show() self.on = true end
+        function p:Hide() self.on = false end
+        drawn[#drawn + 1] = p
+        return p
+    end
+    local function drawing() return { CreateTexture = function() return part("row") end, CreateLine = function() return part("edge") end } end
+    local function covers(list, x, y)
+        for _, p in ipairs(list) do
+            if p.on and p.kind == "row" and x >= p.x and x <= p.x + p.w and y <= p.y and y >= p.y - p.h then return true end
+        end
+        return false
+    end
+    local canvas = { GetSize = function() return 1000, 660 end }
+    local pin = CreateFromMixins(QuestCompletionGuideAreaPinMixin, drawing())
+    for _, name in ipairs({ "UseFrameLevelType", "SetSize", "SetPosition" }) do pin[name] = function() end end
+    pin.GetMap = function() return { GetCanvas = function() return canvas end } end
+    Minimap = newObj("Minimap")
+    Minimap.shown = true
+    Minimap:SetSize(180, 180)
+    Minimap.GetZoom = function() return 0 end
+    local create, update = CreateFrame, nil
+    for _, f in ipairs(FRAMES) do
+        if f.scripts.OnUpdate and debug.getinfo(f.scripts.OnUpdate, "S").source:find("Map.lua") then update = f.scripts.OnUpdate end
+    end
+    local onMinimap = {}
+    CreateFrame = function(kind, name, parent, ...)
+        local f = create(kind, name, parent, ...)
+        if parent == Minimap then for k, v in pairs(drawing()) do f[k] = v end end
+        return f
+    end
+    QuestCompletionGuideGuide:Show()
+    local areas, places, seen = 0, 0, nil
+    for _, key in ipairs({ "m1413", "m1434", "m1444", "m1446" }) do
+        LOG, READY, FLAGGED = {}, {}, {}
+        QCG:OpenGuide(key); QCG:GuidePlan(key, true)
+        for _ = 1, 40 do
+            local id, map, step, aside = QCG:SearchPlaces()
+            drawn = onMinimap
+            update(nil, 1)
+            local area = QCG.AreaForTest()
+            assert((area and area.key) == id, "the area isn't the step's")
+            if id and id ~= seen then
+                seen, areas = id, areas + 1
+                drawn = pin.parts or {}
+                pin.parts = drawn
+                pin:OnAcquired(area)
+                for _, list in ipairs({ step, aside }) do
+                    for i, sp in ipairs(list) do
+                        if i % 7 == 1 and sp.x > 0.5 and sp.x < 99.5 and sp.y > 0.5 and sp.y < 99.5 then
+                            places = places + 1
+                            assert(covers(pin.parts, sp.x * 10, -sp.y * 6.6), "a place outside the area: " .. id)
+                        end
+                    end
+                end
+                -- Standing at one of them, on the minimap: round, then square and lower than it is wide.
+                local at = (step[1] or aside[1])
+                here = { map, at.x, at.y }
+                for _, shape in ipairs({ "ROUND", "SQUARE" }) do
+                    GetMinimapShape = function() return shape end
+                    Minimap.GetHitRectInsets = function() return 0, 0, 20, 20 end
+                    Minimap:SetSize(shape == "ROUND" and 180 or 182, 182)
+                    drawn = onMinimap
+                    update(nil, 0.1)
+                    assert(covers(onMinimap, 0, 0), "among them, but not in the area on the minimap: " .. id)
+                    for _, p in ipairs(onMinimap) do
+                        for _, c in ipairs(not p.on and {} or p.kind == "edge" and { { p.x1, p.y1 }, { p.x2, p.y2 } }
+                            or { { p.x, p.y - 1 }, { p.x + p.w, p.y - 1 } }) do
+                            local inside = shape == "ROUND" and c[1] ^ 2 + c[2] ^ 2 < 91 ^ 2 or shape == "SQUARE" and math.abs(c[1]) < 92 and math.abs(c[2]) < 72.5
+                            assert(inside, "drawn outside the minimap")
+                        end
+                    end
+                end
+            end
+            play(1)
+        end
+    end
+    assert(areas > 10 and places > 50, "few areas: " .. areas .. ", " .. places)
+    QCG.db.areas = false
+    update(nil, 1)
+    for _, p in ipairs(onMinimap) do assert(not p.on, "the area is off, but still on the minimap") end
+    QCG.db.areas = true
+    io.write("areas to search: ", areas, ", places in them: ", places, "\n")
+    CreateFrame, Minimap, GetMinimapShape = create, nil, nil
     io.write("joined on the spot: ", joined, ", left again: ", left, "\n")
     assert(right > wrong * 4, "not in level order: " .. right .. " right, " .. wrong .. " wrong")
     io.write("in level order: ", right, " of ", right + wrong, " pairs\n")
