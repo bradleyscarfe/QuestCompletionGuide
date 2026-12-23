@@ -2,6 +2,9 @@
 the guide window, turns toward the waypoint and shows how far it is. The guide points both at its
 next step; a click on a quest in the list or on a map pin points them there instead. ]]--
 local ADDON, QCG = ...
+if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
+local Widget = QCG.UI.Widget
+local COLORS = Widget.COLORS
 
 local MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
 local ARRIVED_YARDS = 10
@@ -65,9 +68,9 @@ local function placeArrow()
     if docked() then
         arrow:SetParent(home)
         arrow:SetFrameLevel(home:GetFrameLevel() + 5)
-        arrow:SetSize(36, 36)
-        arrow:SetPoint("TOPRIGHT", home, "TOPRIGHT", -86, -5)
-        arrow.dist:SetPoint("RIGHT", arrow, "LEFT", -5, 0)
+        arrow:SetSize(32, 32)
+        arrow:SetPoint("RIGHT", home.beside, "LEFT", -8, 0)
+        arrow.dist:SetPoint("RIGHT", arrow, "LEFT", -4, 0)
     else
         arrow:SetParent(UIParent)
         arrow:SetSize(64, 64)
@@ -126,11 +129,11 @@ local function createArrow()
     arrow.icon = arrow:CreateTexture(nil, "ARTWORK")
     arrow.icon:SetAllPoints()
     arrow.icon:SetTexture(MEDIA .. "Arrow")
-    arrow.title = arrow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    arrow.title = Widget.CreateText(arrow, "QuestCompletionGuideFontH1", "CENTER")
     arrow.title:SetPoint("TOP", arrow, "BOTTOM", 0, -2)
-    arrow.sub = arrow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    arrow.sub = Widget.CreateText(arrow, "QuestCompletionGuideFontSmall", "CENTER")
     arrow.sub:SetPoint("TOP", arrow.title, "BOTTOM", 0, -2)
-    arrow.dist = arrow:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    arrow.dist = Widget.CreateText(arrow, "QuestCompletionGuideFontBody", "CENTER")
     placeArrow()
 
     local elapsed, looked = 0, 0
@@ -152,11 +155,11 @@ function QCG:LookForArea()
     inArea = target and target.source == "guide" and target.area and self:InStepArea(target.area, inArea) or false
 end
 
--- Colour from green (straight ahead) through yellow to red (behind).
+-- Colour from green (straight ahead) through brass to red (behind).
 local function headingColor(rel)
-    local off = math.abs(rel) / pi -- 0 ahead, 1 behind
-    if off < 0.5 then return off * 2, 1, 0 end
-    return 1, 2 - off * 2, 0
+    local off = math.abs(rel) / pi * 2 -- 0 ahead, 1 to the side, 2 behind
+    if off < 1 then return Widget.MixColors(COLORS.positive, COLORS.accent, off) end
+    return Widget.MixColors(COLORS.accent, COLORS.danger, off - 1)
 end
 
 function QCG:UpdateArrow()
@@ -174,14 +177,14 @@ function QCG:UpdateArrow()
     local icon = arrow.icon
     if not yards then
         icon:SetRotation(0)
-        icon:SetVertexColor(0.5, 0.5, 0.5)
+        Widget.SetColor(icon, COLORS.textDisabled)
         arrow.dist:SetText(tc and pc and (docked() and "Far away" or "On another continent") or "No position here")
         return
     end
     if there then
         icon:SetRotation(0)
-        icon:SetVertexColor(0.3, 0.6, 1)
-        arrow.dist:SetText("|cff66bbffYou're there|r")
+        Widget.SetColor(icon, COLORS.text)
+        arrow.dist:SetText("You're there")
         return
     end
     -- Bearing and facing both count anticlockwise from north, as the texture's rotation does.
@@ -189,7 +192,7 @@ function QCG:UpdateArrow()
     local rel = bearing - (GetPlayerFacing() or 0)
     rel = (rel + pi) % (2 * pi) - pi
     icon:SetRotation(rel)
-    icon:SetVertexColor(headingColor(rel))
+    Widget.SetColor(icon, headingColor(rel))
     arrow.dist:SetText(string.format("%d yd", yards))
 end
 
@@ -248,7 +251,7 @@ function TargetPin:OnAcquired(t)
     self:SetSize(26, 26)
     self:SetPosition(t.x / 100, t.y / 100)
     self.Texture:SetTexture(MEDIA .. "Waypoint")
-    self.Texture:SetVertexColor(0.3, 0.85, 1)
+    Widget.SetColor(self.Texture, COLORS.accent)
 end
 
 function TargetPin:OnMouseEnter()

@@ -3,7 +3,7 @@
 ## Notes: Every quest on one character: where it starts, what it needs, and what you have left.
 ## Author: Brad
 ## Version: 0.1.0
-## IconAtlas: QuestNormal
+## IconTexture: Interface\AddOns\QuestCompletionGuide\Widgets\Media\Badge
 ## Category: Quests
 ## SavedVariables: QuestCompletionGuideDB
 ## X-License: GPLv3
@@ -15,6 +15,32 @@ Data\Items.lua
 Data\Zones.lua
 Data\Areas.lua
 Data\Flights.lua
+
+UI.lua
+Widgets\Config.lua
+Widgets\Anim.lua
+Widgets\Widget.lua
+Widgets\Style.lua
+Widgets\Container.lua
+Widgets\Card.lua
+Widgets\EmptyState.lua
+Widgets\Button.lua
+Widgets\TextButton.lua
+Widgets\Tab.lua
+Widgets\IconButton.lua
+Widgets\SecureCover.lua
+Widgets\EditBox.lua
+Widgets\SearchBox.lua
+Widgets\Heading.lua
+Widgets\ScrollBar.lua
+Widgets\Row.lua
+Widgets\List.lua
+Widgets\Menu.lua
+Widgets\Dropdown.lua
+Widgets\Toolbar.lua
+Widgets\Footer.lua
+Widgets\ActionRow.lua
+Widgets\Window.lua
 
 Core.lua
 List.lua

@@ -6,17 +6,19 @@ local function noop() end
 
 -- A frame or texture: any method not defined is a no-op returning nil.
 local Obj = {}
-Obj.__index = function(t, k)
-    if type(k) ~= "string" or not k:find("^%u") then return nil end -- a field, not a method
-    local v = rawget(Obj, k)
-    if v ~= nil then return v end
-    return noop
-end
+Obj.__index = Obj
+setmetatable(Obj, { __index = function(_, k)
+    if type(k) == "string" and k:find("^%u") then return noop end -- a method; anything else is a field
+end })
 combat = false
 function InCombatLockdown() return combat end
 local function newObj(kind) return setmetatable({ kind = kind, shown = true, scripts = {}, events = {} }, Obj) end
 function Obj:SetScript(name, fn) self.scripts[name] = fn end
-function Obj:HookScript(name, fn) self.hooks = self.hooks or {}; self.hooks[name] = fn end
+-- As in the game, a hook runs after the script it is put on.
+function Obj:HookScript(name, fn)
+    local before = self.scripts[name]
+    self.scripts[name] = before and function(...) before(...); fn(...) end or fn
+end
 function Obj:GetScript(name) return self.scripts[name] end
 function Obj:RegisterEvent(e) self.events[e] = true; frames_by_event[e] = frames_by_event[e] or {}; table.insert(frames_by_event[e], self) end
 function Obj:Show() if self.secure and InCombatLockdown() then error("a secure button shown in a fight", 2) end self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
@@ -28,6 +30,14 @@ function Obj:Hide()
 end
 function Obj:IsShown() return self.shown end
 function Obj:SetShown(on) if on then self:Show() else self.shown = false end end
+function Obj:IsVisible() return self.shown end
+function Obj:IsEnabled() return true end
+function Obj:IsMouseOver() return false end
+function Obj:GetName() return self.name end
+function Obj:GetParent() return self.parent end
+function Obj:GetAlpha() return self.alpha or 1 end
+function Obj:HasFocus() return false end
+function Obj:SetFontString(fs) self.label = fs end
 function Obj:SetSize(w, h) self.w, self.h = w, h end
 function Obj:SetWidth(w) self.w = w end
 function Obj:SetHeight(h) self.h = h end
@@ -44,7 +54,11 @@ function Obj:SetAttribute(k, v) locked(self); self.attributes = self.attributes 
 function Obj:SetPoint() locked(self) end
 function Obj:ClearAllPoints() locked(self) end
 function Obj:GetStringHeight() return self:GetText() == "" and 0 or 12 end
-function Obj:SetText(t) rawset(self, "_text", t) end
+function Obj:SetText(t)
+    rawset(self, "_text", tostring(t or ""))
+    local label = rawget(self, "label")
+    if label and label ~= self then label:SetText(t) end
+end
 function Obj:GetText() return rawget(self, "_text") or "" end
 function Obj:CreateFontString() return newObj("FontString") end
 function Obj:CreateTexture() return newObj("Texture") end
@@ -58,7 +72,7 @@ FRAMES = {}
 function CreateFrame(kind, name, parent, template)
     local f = newObj(kind)
     f.shown = kind ~= "Frame" or name == nil
-    f.parent = parent
+    f.parent, f.name = parent, name
     f.secure = template and template:find("Secure") and true
     if name then _G[name] = f end
     FRAMES[#FRAMES + 1] = f
@@ -67,10 +81,13 @@ end
 UIParent = newObj("Frame")
 GameTooltip = newObj("GameTooltip"); GameTooltip.lines = {}
 UISpecialFrames = {}
+function CreateColor(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+function CreateFont() return newObj("Font") end
+function hooksecurefunc() end
 function RegisterStateDriver() end
 function IsModifierKeyDown() return false end
 function UnitExists() return targetNow or false end
-tinsert = table.insert
+tinsert, format = table.insert, string.format
 wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 bit = { band = function(a, b)
     local r, p = 0, 1
@@ -173,12 +190,6 @@ function WorldMapFrame:AddDataProvider(p) p.owningMap = mapObj; self.provider = 
 function geterrorhandler() return error end
 unpack = unpack or table.unpack
 
-UIDropDownMenu_CreateInfo = function() return {} end
-local menuItems
-UIDropDownMenu_AddButton = function(info) table.insert(menuItems, info) end
-UIDropDownMenu_Initialize = function(menu, fn) menu.init = fn end
-ToggleDropDownMenu = function(level, _, menu) menuItems = {}; menu.init(menu, level, nil) end
-CloseDropDownMenus = noop
 
 -- Load in TOC order.
 collectgarbage("collect")
@@ -191,6 +202,8 @@ for line in io.lines("QuestCompletionGuide.toc") do
         chunk("QuestCompletionGuide", ns)
     end
 end
+ns.UI.Anim.Fade = function(f, to, _, done) f:SetAlpha(to); if done then done(f) end end -- at once: no frames pass here
+ns.UI.Anim.Tween = function(f, _, _, step, _, done) step(f, 1); if done then done(f) end end
 collectgarbage("collect")
 local dataKB = collectgarbage("count") - before
 
@@ -239,7 +252,7 @@ QCG:RefreshList()
 local function showView(n)
     for i = 1, math.min(n, #QCG.listView) do
         local e = QCG.listView[i]
-        io.write("  ", e.header or (QCG:Status(e.qid) .. " [" .. (QCG:Get(e.qid, "level") or "?") .. "] " .. QCG:Name(e.qid)), "\n")
+        io.write("  ", e.header and e.title .. "  " .. e.note or (QCG:Status(e.qid) .. " [" .. (QCG:Get(e.qid, "level") or "?") .. "] " .. QCG:Name(e.qid)), "\n")
     end
     io.write("  (", #QCG.listView, " rows)\n")
 end
@@ -256,11 +269,28 @@ io.write("--- tooltip for quest 54 ---\n", table.concat(GameTooltip.lines, "\n")
 QCG.db.listZone = "all"; QCG:RefreshList()
 io.write("--- list, all zones ---\n"); showView(5)
 QCG.db.listZone = "auto"; QCG:RefreshList()
-local menu = CreateFrame("Frame", "QuestCompletionGuideMenu")
-local initFn
-UIDropDownMenu_Initialize = function(m, fn) m.init = fn; initFn = fn end
-menu.kind = "zones"; menuItems = {}; QCG.ToggleList(QCG); QCG.ToggleList(QCG)
-
+QCG:ToggleList(); QCG:ToggleList()
+assert(list.shown, "the list doesn't open again")
+do -- the zone picker and the filters
+    local function press(match)
+        for _, f in ipairs(FRAMES) do if match(f) and f.scripts.OnClick then f.scripts.OnClick(f, "LeftButton"); return f end end
+        error("nothing to press")
+    end
+    press(function(f) return f.chevron and f.menu end)
+    press(function(f) return f.section == "Kalimdor" end)
+    local zone = press(function(f) return f.shown and f.entry and f.entry.section == "Kalimdor" end).entry
+    assert(QCG.db.listZone == zone.key and #QCG.listView > 0, "picking a zone did nothing")
+    io.write("--- list, ", zone.name, " ---\n"); showView(4)
+    press(function(f) return f.tooltip == "Filters" end)
+    local before = QCG.db.listDone
+    press(function(f) return f.info and f.info.text == "Completed" end)
+    assert(QCG.db.listDone ~= before, "a filter doesn't switch")
+    press(function(f) return f.info and f.info.text == "Completed" end)
+    QCG.db.listZone = "auto"; runTimers(); QCG:RefreshList()
+    press(function(f) return f.shown and f.entry and f.entry.qid and f.level end)
+    assert(QCG:GetTarget() and QCG:GetTarget().source == "manual", "a click on a quest sets no waypoint")
+    QCG:ClearTarget()
+end
 
 -- Map pins on Elwynn Forest.
 WorldMapFrame.provider:RefreshAllData()
@@ -723,12 +753,12 @@ local said = 0
 UIErrorsFrame = { AddMessage = function() said = said + 1 end }
 local pointed = QCG:GetTarget()
 targetNow = true
-now.hooks.PostClick(now, "LeftButton", false); later.hooks.PostClick(later, "LeftButton", false)
+now.scripts.PostClick(now, "LeftButton", false); later.scripts.PostClick(later, "LeftButton", false)
 assert(QCG:GetTarget() == pointed and said == 0, "targeting moved the arrow")
 targetNow = false
-now.hooks.PostClick(now, "LeftButton", false)
+now.scripts.PostClick(now, "LeftButton", false)
 assert(QCG:GetTarget() == pointed and said == 1)
-later.hooks.PostClick(later, "LeftButton", false)
+later.scripts.PostClick(later, "LeftButton", false)
 assert(QCG:GetTarget() ~= pointed and QCG:GetTarget().source == "manual", "the arrow doesn't go to a later step")
 now.scripts.OnEnter(now); assert(#GameTooltip.lines > 0)
 QCG:ClearTarget(); QCG:UpdateGuideTarget()

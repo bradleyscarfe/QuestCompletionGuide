@@ -41,9 +41,14 @@ local DEFAULTS = {
 
 -- Status values, best first. "other" is a quest this character can never take (wrong side,
 -- race or class); "unavailable" is a quest that is not in the game.
+-- In the widgets' colours (Widgets/Config.lua). Those files are new: until the game is restarted they are missing.
+local style = QCG.UI and QCG.UI.Config and QCG.UI.Config.style or {}
+local function tone(name, other) return "ff" .. (style[name] and style[name][1] or other):lower() end
+local MUTED, FAINT = tone("textMuted", "9d9d9d"), tone("textDisabled", "606060")
 QCG.STATUS_COLOR = {
-    available = "ffffd100", active = "ff66bbff", locked = "ff9d9d9d", done = "ff40c040",
-    missed = "ffff5050", lowlevel = "ff9d9d9d", noskill = "ff9d9d9d", needs = "ff9d9d9d", offseason = "ff9d9d9d", other = "ff606060", unavailable = "ff606060", unknown = "ff606060",
+    available = tone("accent", "ffd100"), active = tone("text", "ffffff"), locked = MUTED, done = tone("positive", "40c040"),
+    missed = tone("danger", "ff5050"), lowlevel = MUTED, noskill = MUTED, needs = MUTED, offseason = MUTED,
+    other = FAINT, unavailable = FAINT, unknown = FAINT,
 }
 QCG.STATUS_TEXT = {
     available = "Available", active = "In your quest log", locked = "Not yet", done = "Completed",
@@ -1115,6 +1120,9 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if C_Calendar and C_Calendar.OpenCalendar then pcall(C_Calendar.OpenCalendar) end
         try("reading holidays", readHolidays)
         if QCG.OnLogin then try("map pins", QCG.OnLogin, QCG) end
+        if not QCG.UI then
+            print("|cffffd100QuestCompletionGuide|r has new files. Close the game and start it again: a /reload doesn't load them.")
+        end
         QCG:Invalidate()
     elseif event == "QUEST_TURNED_IN" then
         completed[arg1] = true

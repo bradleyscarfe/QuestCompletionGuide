@@ -197,15 +197,17 @@ function QCG:RouteFromHere(to)
     return trip
 end
 
-function QCG:RideText(leg)
-    if leg.how == "Fly" then return "Fly to " .. leg.to.name end
-    return leg.how .. " to " .. leg.to.name
+-- `paint` colours the name of who or where: paint(kind, name).
+local function bare(_, name) return name end
+function QCG:RideText(leg, paint)
+    return leg.how .. " to " .. (paint or bare)("place", leg.to.name)
 end
 
 -- Where to go to take a ride.
-function QCG:BoardText(leg)
-    if leg.how == "Fly" then return leg.from.npc and ("flight master " .. leg.from.npc) or "the flight master" end
-    return "the " .. leg.how:lower() .. " at " .. leg.from.name
+function QCG:BoardText(leg, paint)
+    paint = paint or bare
+    if leg.how == "Fly" then return leg.from.npc and ("flight master " .. paint("friend", leg.from.npc)) or "the flight master" end
+    return "the " .. leg.how:lower() .. " at " .. paint("place", leg.from.name)
 end
 
 -- A flight point discovered: work it all out again.

@@ -1,5 +1,7 @@
-"""Draws the guide window to a picture without the game (needs Pillow, lua5.1 and Playwright for node).
-Usage, from the repo's root: python3 tools/test/preview.py <zone key, e.g. m1429> <out.png> [scenario.lua]"""
+"""Draws one of the addon's windows to a picture without the game (needs Pillow, lua5.1 and Playwright for node).
+Usage, from the repo's root: python3 tools/test/preview.py <zone key, e.g. m1429> <out.png> [scenario.lua] [window]
+window: the frame's global name, QuestCompletionGuideGuide unless given."""
+import glob
 import os
 import shutil
 import subprocess
@@ -8,18 +10,23 @@ import tempfile
 
 from PIL import Image, ImageFont
 
-FONT = "/usr/share/fonts/opentype/inter/Inter-Medium.otf"
 key, out = sys.argv[1], os.path.abspath(sys.argv[2])
+scenario = sys.argv[3] if len(sys.argv) > 3 else "tools/test/preview_scenario.lua"
+window = sys.argv[4] if len(sys.argv) > 4 else "QuestCompletionGuideGuide"
 tmp = tempfile.mkdtemp()
-font = ImageFont.truetype(FONT, 100)
-with open(tmp + "/widths.lua", "w") as f:
-    f.write("return {" + ",".join("[%s]=%.3f" % ('"\\%d"' % c, font.getlength(chr(c)) / 100) for c in range(32, 127)) + "}")
-Image.open("Media/GuideIcons.tga").save(tmp + "/icons.png")
-Image.open("Media/Arrow.tga").save(tmp + "/arrow.png")
-shutil.copy(FONT, tmp + "/font")
-subprocess.run(["lua5.1", "tools/test/preview.lua", tmp + "/widths.lua", key, tmp + "/page.html"] + sys.argv[3:4], check=True)
+with open(tmp + "/widths.lua", "w") as f:  # the width of each letter at size 1, by font
+    f.write("return {")
+    for path in sorted(glob.glob("Widgets/Media/Fonts/*.ttf")):
+        name, font = os.path.basename(path), ImageFont.truetype(path, 100)
+        shutil.copy(path, tmp)
+        f.write('["%s"]={' % name + ",".join('["\\%d"]=%.3f' % (c, font.getlength(chr(c)) / 100) for c in range(32, 127)) + "},")
+    f.write("}")
+for path in glob.glob("Media/*.tga") + glob.glob("Widgets/Media/*.tga"):
+    Image.open(path).save(tmp + "/" + os.path.basename(path)[:-4] + ".png")
+size = subprocess.run(["lua5.1", "tools/test/preview.lua", tmp + "/widths.lua", key, tmp + "/page.html", scenario, window],
+                      check=True, stdout=subprocess.PIPE, text=True).stdout.split("SIZE ")[-1].split()
 js = """const { chromium } = require('playwright');
 (async () => { const b = await chromium.launch({ args: ['--allow-file-access-from-files'] });
-const p = await b.newPage({ viewport: { width: 380, height: 460 }, deviceScaleFactor: 2 });
-await p.goto('file://%s/page.html'); await p.waitForTimeout(300); await p.screenshot({ path: '%s' }); await b.close(); })();""" % (tmp, out)
+const p = await b.newPage({ viewport: { width: %s, height: %s }, deviceScaleFactor: 2 });
+await p.goto('file://%s/page.html'); await p.waitForTimeout(300); await p.screenshot({ path: '%s' }); await b.close(); })();""" % (size[0], size[1], tmp, out)
 subprocess.run(["node", "-e", js], check=True)

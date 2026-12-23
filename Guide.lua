@@ -2,10 +2,14 @@
 every quest there you have not done, plus the quests that must come first wherever they are:
 prerequisites earlier in a chain and breadcrumbs that lead in from other zones. ]]--
 local _, QCG = ...
+if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
 local F = QCG.QuestFields
+local Widget = QCG.UI.Widget
+local COLORS, SPACE = Widget.COLORS, Widget.SPACE
 
-local WIDTH, HEIGHT = 380, 460
-local EDGE, TOP = 12, 58 -- the margin round the steps, and the room above them
+local WIDTH, HEIGHT = 400, 560
+local EDGE = SPACE.s12 -- the margin round the steps
+local TOP = Widget.TITLE_HEIGHT + EDGE -- the title bar, and the room under it
 local PANE = WIDTH - 2 * EDGE
 
 local FAR = 20000 -- yards: another continent, or no known place
@@ -1105,8 +1109,10 @@ end
 
 ---------------------------------------------------------------------- wording
 -- Names are coloured by what they are, as the game's own name plates and quest text have it.
-local PAINT = { quest = "|cffffd100", friend = "|cff7fd97f", foe = "|cffff9070", item = "|cff8cc8ff", object = "|cffe6c48c" }
-local function painted(kind, name) return PAINT[kind] .. name .. "|r" end
+-- A quest stands out; who and what it is about is in the plain text colour, over the muted words round it.
+local function painted(kind, name)
+    return Widget.ColorText(kind == "quest" and COLORS.accent or COLORS.text, name)
+end
 local function plain(_, name) return name end
 
 -- Whether an NPC gives an item away, and isn't killed for it. The data has wild animals down as
@@ -1216,7 +1222,7 @@ local function stepText(x)
 end
 
 ---------------------------------------------------------------------- window
-local frame, pane, slider, header, sub, bar, skipButton
+local frame, pane, view, thumb, header, sub, bar, band, skipButton
 local offset = 0 -- rows scrolled past
 
 local function remaining(group)
@@ -1726,7 +1732,7 @@ local function drawHeader(left)
     bar:Hide()
     if not group then
         header:SetText("Quest guide")
-        sub:SetText("Pick a zone or dungeon in the quest list (/qcg), then press Guide.")
+        sub:SetText("Pick a zone in the quest list: /qcg")
         return
     end
     local undone, total = remaining(group)
@@ -1738,7 +1744,7 @@ local function drawHeader(left)
         sub:SetText(string.format("%d of %d quests done", total - undone, total) .. (skipped > 0 and ", " .. skipped .. " skipped" or ""))
     end
     if total > 0 then
-        bar:SetWidth(math.max(1, (WIDTH - 2 * EDGE) * (total - undone) / total))
+        bar:SetWidth(math.max(1, (WIDTH - 2 * Widget.OUTLINE) * (total - undone) / total))
         bar:Show()
     end
 end
@@ -1827,7 +1833,7 @@ function QCG:UpdateGuideTarget()
     if cur and cur.source == "guide" and cur.step == key then return end
     if leg then
         local text = self:BoardText(leg)
-        self:SetTarget(leg.from.map, leg.from.x, leg.from.y, text:sub(1, 1):upper() .. text:sub(2), "|cff66ccff" .. self:RideText(leg) .. "|r", "guide")
+        self:SetTarget(leg.from.map, leg.from.x, leg.from.y, text:sub(1, 1):upper() .. text:sub(2), self:RideText(leg), "guide")
         self:GetTarget().step = key
         return
     end
@@ -2143,10 +2149,10 @@ local function rideLines(legs, flying)
     local lines = {}
     for i, leg in ipairs(legs) do
         if not (flying and i == 1) then
-            lines[#lines + 1] = { icon = "goto", text = "Go to " .. QCG:BoardText(leg), note = leg.how == "Fly" and leg.from.name or nil,
+            lines[#lines + 1] = { icon = "goto", text = "Go to " .. QCG:BoardText(leg, painted), note = leg.how == "Fly" and leg.from.name or nil,
                 leg = leg, names = leg.how == "Fly" and leg.from.npc and { leg.from.npc } or nil }
         end
-        lines[#lines + 1] = { icon = leg.how:lower(), text = QCG:RideText(leg), leg = leg }
+        lines[#lines + 1] = { icon = leg.how:lower(), text = QCG:RideText(leg, painted), leg = leg }
     end
     return lines
 end
@@ -2263,31 +2269,30 @@ for i, name in ipairs({ "talk", "accept", "turnin", "kill", "loot", "use", "expl
     ICONS[name] = { col / 8, (col + 1) / 8, row / 4, (row + 1) / 4 }
 end
 ICONS.skycutter = ICONS.zeppelin
-local GOLD, GREEN, BONE = { 1, 0.82, 0 }, { 0.35, 0.85, 0.4 }, { 0.89, 0.85, 0.77 }
-local MUTED, AMBER, LIGHT = "|cffb0a28c", "|cffffa040", "|cfff3ebdc"
-local TINT = { accept = GOLD, turnin = GOLD, tick = GREEN }
-
+local SHEET = "Interface\\AddOns\\QuestCompletionGuide\\Media\\GuideIcons"
 local function setIcon(tex, name)
-    tex:SetTexture("Interface\\AddOns\\QuestCompletionGuide\\Media\\GuideIcons")
+    tex:SetTexture(SHEET)
     tex:SetTexCoord(unpack(ICONS[name] or ICONS["goto"]))
-    tex:SetVertexColor(unpack(TINT[name] or BONE))
 end
 
-local HEAD_HEIGHT, PAD_HEIGHT, END_HEIGHT, CARD_GAP, LINE_MIN = 22, 5, 11, 6, 20
-local TEXT_X, RIGHT = 32, 46 -- where a line's text starts, and the room kept for its count or tick
+local ACTIVE_WORDS = Widget.MixColors(COLORS.textMuted, COLORS.text, 0.45) -- readable on the lit lines
+local HEAD_HEIGHT, LINE_MIN, SKIP_HEIGHT = Widget.BAND_HEIGHT, SPACE.s28, 24
+local CARD_GAP = Widget.CARD_GAP
+local INSET, ICON = Widget.CARD_PAD, 16 -- a row's room at each end, and the size of its icon
+local TEXT_X, RIGHT = INSET + ICON + SPACE.s8, 56 -- where a line's text starts, and the room kept for its count or tick
+local ROW = PANE - 2 * Widget.OUTLINE -- a row is as wide as its card, inside the outline
 local rows, cards, drawn = {}, {}, {} -- frames in use, and the flat list they show
-local bands = {} -- the highlight behind what is to be done now
-local STRIP_GAP = 8 -- over the buttons
-local strip = 0 -- the height of the buttons along the bottom (Buttons.lua)
+local BAND_PAD = SPACE.s8 -- over and under the item buttons, in the band along the bottom
+local ART_HEIGHT, artLeft = 384, 1 - (WIDTH - 2 * Widget.OUTLINE) / 512 -- the picture behind the window (Widgets/Window.lua)
+local strip = 0 -- the height of the buttons in it (Buttons.lua)
 local heights = {} -- by text: measuring is the slow part
 local measure
 
-
 local function lineHeight(line)
+    if line.giver then return HEAD_HEIGHT end
     if line.heading then return LINE_MIN end
-    if line.skip then return LINE_MIN + 10 end
-    if line.giver then return line.note and 40 or 28 end
-    local width = PANE - TEXT_X - RIGHT
+    if line.skip then return SKIP_HEIGHT + SPACE.s12 end
+    local width = ROW - TEXT_X - RIGHT
     local key = line.text .. "\n" .. (line.note or "")
     if not heights[key] then
         measure.text:SetWidth(width)
@@ -2295,13 +2300,13 @@ local function lineHeight(line)
         measure.text:SetText(line.text)
         measure.note:SetText(line.note or "")
         heights[key] = math.max(LINE_MIN, math.ceil(measure.text:GetStringHeight())
-            + (line.note and math.ceil(measure.note:GetStringHeight()) + 1 or 0) + 6)
+            + (line.note and math.ceil(measure.note:GetStringHeight()) + 2 or 0) + SPACE.s12)
     end
     return heights[key]
 end
 
 local function rowHeight(r)
-    return r.line and lineHeight(r.line) or r.head and HEAD_HEIGHT or r.pad and PAD_HEIGHT or END_HEIGHT
+    return r.line and lineHeight(r.line) or r.head and HEAD_HEIGHT or r.last and CARD_GAP or 0
 end
 
 local rowEnter, rowClick, showSkip
@@ -2311,39 +2316,31 @@ local function makeRow()
     row:SetScript("OnLeave", GameTooltip_Hide)
     row:SetScript("OnClick", rowClick)
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    row:SetWidth(PANE)
-    row.hover = row:CreateTexture(nil, "HIGHLIGHT")
-    row.hover:SetAllPoints()
-    row.hover:SetColorTexture(1, 1, 1, 0.05)
-    row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(16, 16)
-    row.icon:SetPoint("TOPLEFT", 10, -2)
-    row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    row.text:SetPoint("TOPLEFT", TEXT_X, -3)
-    row.text:SetWidth(PANE - TEXT_X - RIGHT)
-    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge") -- who it is with, over their quests
-    row.name:SetPoint("TOPLEFT", TEXT_X + 2, -4)
-    row.name:SetWidth(PANE - TEXT_X - RIGHT)
-    row.name:SetWordWrap(false)
-    row.rule = row:CreateTexture(nil, "ARTWORK") -- between those quests
-    row.rule:SetPoint("TOPLEFT", 10, 0)
-    row.rule:SetSize(PANE - 20, 1)
-    row.rule:SetColorTexture(1, 0.9, 0.75, 0.10)
-    row.note = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.note:SetPoint("TOPLEFT", row.text, "BOTTOMLEFT", 0, -1)
-    row.note:SetWidth(PANE - TEXT_X - RIGHT)
-    row.small = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") -- section titles
-    row.small:SetPoint("LEFT", 10, 0)
-    row.tag = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.tag:SetPoint("RIGHT", -10, 0)
-    row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    row.right:SetPoint("TOPRIGHT", -10, -3)
-    row.right:SetJustifyH("RIGHT")
-    for _, fs in ipairs({ row.text, row.name, row.note, row.small }) do fs:SetJustifyH("LEFT") end
-    row.tick = row:CreateTexture(nil, "ARTWORK")
-    row.tick:SetSize(14, 14)
-    row.tick:SetPoint("TOPRIGHT", -10, -3)
-    setIcon(row.tick, "tick")
+    row:SetWidth(ROW)
+    Widget.SetFlat(row, COLORS.clear) -- what is to be done now is filled
+    Widget.AddRowHighlight(row)
+    row.rule = Widget.Line(row, "BORDER", 0, "TOP", 0, COLORS.rule) -- between the rows of a card
+    row.icon = Widget.CreateTexture(row, "ARTWORK")
+    row.icon:SetSize(ICON, ICON)
+    row.name = Widget.CreateText(row, "QuestCompletionGuideFontH1") -- a card's heading: who it is with, or its title
+    row.name:SetPoint("LEFT", TEXT_X, 0)
+    row.place = Widget.CreateText(row, "QuestCompletionGuideFontSmall")
+    row.place:SetPoint("LEFT", row.name, "RIGHT", SPACE.s8, 0)
+    row.place:SetPoint("RIGHT", -INSET, 0)
+    row.text = Widget.CreateText(row, "QuestCompletionGuideFontBody")
+    row.text:SetPoint("TOPLEFT", TEXT_X, -SPACE.s6 - 1)
+    row.note = Widget.CreateText(row, "QuestCompletionGuideFontSmall")
+    row.note:SetPoint("TOPLEFT", row.text, "BOTTOMLEFT", 0, -2)
+    for _, fs in ipairs({ row.text, row.note }) do
+        fs:SetWidth(ROW - TEXT_X - RIGHT)
+        fs:SetWordWrap(true)
+    end
+    row.right = Widget.CreateText(row, "QuestCompletionGuideFontBody", "RIGHT")
+    row.right:SetPoint("TOPRIGHT", -INSET, -SPACE.s6 - 1)
+    row.tick = Widget.CreateTexture(row, "ARTWORK", 0, Widget.CHECK)
+    row.tick:SetSize(12, 12)
+    row.tick:SetPoint("TOPRIGHT", -INSET, -SPACE.s8)
+    Widget.SetColor(row.tick, COLORS.positive)
     return row
 end
 
@@ -2405,171 +2402,141 @@ end
 function showSkip(row, line)
     local b = row.button
     if not b then
-        b = CreateFrame("Button", nil, row, "BackdropTemplate")
-        b:SetPoint("TOPLEFT", TEXT_X, -5)
-        b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.text:SetPoint("LEFT", 9, 0)
-        b.text:SetJustifyH("LEFT")
-        b.text:SetWordWrap(false)
-        local function look(over)
-            b:SetBackdropColor(1, 0.9, 0.75, over and 0.16 or 0.07)
-            b:SetBackdropBorderColor(0.89, 0.85, 0.77, over and 0.7 or 0.35)
-        end
-        b:SetScript("OnEnter", function(self)
-            look(true)
+        b = Widget.Button:New(row, line.text, nil, SKIP_HEIGHT, function(self) skip(self.skip) end)
+        b:SetPoint("LEFT", TEXT_X, 0)
+        b:HookScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_NONE")
             GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
             QCG:QuestTooltip(GameTooltip, self.skip)
             GameTooltip:AddLine("Click: leave this quest, and those that need it, out of the guide. You can put it back at the bottom of the guide.", 1, 0.6, 0.2, true)
             GameTooltip:Show()
         end)
-        b:SetScript("OnLeave", function() look(false); GameTooltip_Hide() end)
-        b:SetScript("OnClick", function(self) skip(self.skip) end)
-        look(false)
+        b:HookScript("OnLeave", GameTooltip_Hide)
         row.button = b
     end
     b.skip = line.skip
-    b.text:SetWidth(0)
-    b.text:SetText(LIGHT .. line.text .. "|r")
-    local wide = math.min(b.text:GetStringWidth(), PANE - TEXT_X - 28)
-    b.text:SetWidth(wide + 1)
-    b:SetSize(wide + 19, 20)
+    b:SetLabel(line.text)
     b:Show()
 end
 
+-- Brass is only for what is to be done now: a quest's name elsewhere is in the plain text colour.
+local BRASS, PLAIN = Widget.ColorCode(COLORS.accent), Widget.ColorCode(COLORS.text)
+local WARNING = { 0.88, 0.64, 0.23, 1 } -- Figma "Warning"
+
 local function fillHead(row, s)
-    row.small:SetText((s.aside and "|cffffd100" or s.outside and AMBER or s.current and LIGHT or MUTED) .. (s.title or "") .. "|r")
-    row.tag:SetText(s.tag and AMBER .. s.tag .. "|r" or "")
+    row.name:SetPoint("LEFT", INSET, 0)
+    row.name:SetText(s.title or "")
+    row.place:SetText(s.tag or "")
 end
 
-local function fillLine(row, line, s)
+local function fillLine(row, line, active)
+    if line.skip then return showSkip(row, line) end
     if line.heading then
-        row.small:SetText("|cffffd100" .. line.heading .. "|r")
+        row.place:SetPoint("LEFT", TEXT_X, 0)
+        row.place:SetText(line.heading)
         return
     end
-    if line.skip then return showSkip(row, line) end
-    if line.icon then setIcon(row.icon, line.icon) end
-    if line.giver then row.name:SetText(line.text) else row.text:SetText(LIGHT .. line.text:gsub("|r", LIGHT)) end
-    row.note:SetText(line.note and (line.warn and AMBER or MUTED) .. line.note .. "|r" or "")
+    if line.icon then
+        setIcon(row.icon, line.icon)
+        Widget.SetColor(row.icon, active and COLORS.accent or COLORS.textMuted)
+    end
+    if line.giver then
+        row.name:SetPoint("LEFT", TEXT_X, 0)
+        row.name:SetText(line.text)
+        row.place:SetText(line.note or "")
+        return
+    end
+    local text = line.text:gsub(" (%d+/%d+)$", " " .. PLAIN .. "%1|r")
+    row.text:SetText(active and text or (text:gsub(BRASS, PLAIN)))
+    row.note:SetText(line.note or "")
+    local words = active and ACTIVE_WORDS or COLORS.textMuted
+    Widget.SetTextColor(row.text, words)
+    Widget.SetTextColor(row.note, line.warn and WARNING or words)
     row.right:SetText(not line.done and line.count or "")
-    local dim = line.done and 0.5 or 1
-    row.icon:SetAlpha(dim)
-    row.text:SetAlpha(dim)
-    row.name:SetAlpha(dim)
-    row.note:SetAlpha(dim)
 end
 
-local drawing = false
 local shownRows = 0
 local function placeButtons()
     if QCG.CoverRows then QCG:CoverRows(rows, shownRows, pane:GetBottom() or 0) end
     local left, bottom = frame:GetLeft(), frame:GetBottom()
-    if strip > 0 and left and bottom then QCG:PlaceButtons(left + EDGE, bottom + EDGE + strip) end
+    if strip > 0 and left and bottom then QCG:PlaceButtons(left + EDGE, bottom + BAND_PAD + strip) end
 end
 
 local function draw()
-    if drawing then return end
-    drawing = true
-    local below = strip > 0 and strip + STRIP_GAP or 0
+    local below = strip > 0 and strip + 2 * BAND_PAD or 0
     -- The window is as tall as what it shows, up to HEIGHT; past that it scrolls.
-    local view = 0
-    for _, r in ipairs(drawn) do view = view + rowHeight(r) end
-    view = math.min(math.max(view - CARD_GAP, 1), HEIGHT - TOP - EDGE - below)
+    local room = 0
+    for _, r in ipairs(drawn) do room = room + rowHeight(r) end
+    room = math.min(math.max(room - CARD_GAP, 1), HEIGHT - TOP - EDGE - below)
     -- The buttons can't move in a fight, so with them the window keeps its size until it is over.
-    if strip > 0 and InCombatLockdown() then view = pane:GetHeight() end
-    pane:SetHeight(view)
-    slider:SetHeight(view)
-    frame:SetHeight(TOP + (#drawn > 0 and view + EDGE or 0) + below)
+    if strip > 0 and InCombatLockdown() then room = pane:GetHeight() end
+    pane:SetHeight(room)
+    frame:SetHeight(Widget.TITLE_HEIGHT + (#drawn > 0 and room + 2 * EDGE or 0) + below)
+    local shown = math.min(ART_HEIGHT, frame:GetHeight() - 2 * Widget.OUTLINE) -- the picture ends with the window
+    frame.art:SetHeight(shown)
+    frame.art:SetTexCoord(artLeft, 1, 0, shown / ART_HEIGHT)
+    band:SetHeight(math.max(below, 1))
+    band:SetShown(below > 0)
     -- The furthest it scrolls: the last rows that fill the window.
-    local last, room = #drawn, view + CARD_GAP
+    local last, left = #drawn, room + CARD_GAP
     while last > 0 do
-        room = room - rowHeight(drawn[last])
-        if room < 0 then break end
+        left = left - rowHeight(drawn[last])
+        if left < 0 then break end
         last = last - 1
     end
     offset = math.max(0, math.min(offset, last))
-    slider:SetMinMaxValues(0, last)
-    slider:SetValue(offset)
-    slider:SetShown(last > 0)
 
-    local y, used, card, usedCards, band, usedBands = 0, 0, nil, 0, nil, 0
+    local y, used, usedCards, card, first = 0, 0, 0, nil, true
     for i = offset + 1, #drawn do
-        if y >= view then break end
+        if y >= room then break end
         local r, height = drawn[i], rowHeight(drawn[i])
         if not card or card.section ~= r.section then
             usedCards = usedCards + 1
             card = cards[usedCards]
             if not card then
-                card = { back = pane:CreateTexture(nil, "BACKGROUND") }
-                card.back:SetColorTexture(1, 0.9, 0.75, 0.045)
+                card = Widget.Card:New(pane, 0)
+                card:SetFrameLevel(pane:GetFrameLevel()) -- under the rows
+                card:SetWidth(PANE)
                 cards[usedCards] = card
             end
-            card.section, card.top = r.section, y
-            card.back:ClearAllPoints()
-            card.back:SetPoint("TOPLEFT", 0, -y)
-            card.back:SetWidth(PANE)
-            card.back:Show()
-            band = nil
-        end
-        if not r.active then
-            band = nil
-        else
-            if not band then
-                usedBands = usedBands + 1
-                band = bands[usedBands]
-                if not band then
-                    band = { back = pane:CreateTexture(nil, "BORDER"), edge = pane:CreateTexture(nil, "ARTWORK") }
-                    band.back:SetColorTexture(1, 0.78, 0.42, 0.13)
-                    band.back:SetWidth(PANE)
-                    band.edge:SetColorTexture(1, 0.82, 0, 0.9)
-                    band.edge:SetWidth(2)
-                    band.edge:SetPoint("TOPLEFT", band.back)
-                    band.edge:SetPoint("BOTTOMLEFT", band.back)
-                    bands[usedBands] = band
-                end
-                band.top = y
-                band.back:ClearAllPoints()
-                band.back:SetPoint("TOPLEFT", 0, -y)
-                band.back:Show()
-                band.edge:Show()
-            end
-            band.back:SetHeight(math.max(1, math.min(y + height - (r.last and CARD_GAP or 0), view) - band.top))
+            card.section, card.top, first = r.section, y, true
+            card:ClearAllPoints()
+            card:SetPoint("TOPLEFT", 0, -y)
+            card:Show()
         end
         if r.line or r.head then
             used = used + 1
-            local row = rows[used] or makeRow()
+            local row, line = rows[used] or makeRow(), r.line
             rows[used] = row
             row.entry = r
             row:SetHeight(height)
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", 0, -y)
-            for _, fs in ipairs({ row.text, row.name, row.note, row.small, row.tag, row.right }) do fs:SetText("") end
-            local action = r.line and not r.line.heading
-            if action then
-                local size = r.line.giver and 20 or 16
-                row.icon:SetSize(size, size)
-                row.icon:SetPoint("TOPLEFT", TEXT_X - (r.line.giver and 24 or 22), -2)
-            end
+            row:SetPoint("TOPLEFT", Widget.OUTLINE, -y)
+            Widget.SetFlatGradient(row, r.active and COLORS.accentWash or COLORS.clear, r.active and COLORS.hover or COLORS.clear)
+            row.rule:SetShown(not first)
+            first = false
+            for _, fs in ipairs({ row.text, row.name, row.note, row.place, row.right }) do fs:SetText("") end
+            row.place:SetPoint("LEFT", row.name, "RIGHT", SPACE.s8, 0)
+            local plain = line and not line.heading and not line.skip
+            row.icon:SetShown(plain and line.icon and true or false)
+            row.icon:ClearAllPoints()
+            if plain and line.giver then row.icon:SetPoint("LEFT", INSET, 0) else row.icon:SetPoint("TOPLEFT", INSET, -SPACE.s6) end
+            row.tick:SetShown(plain and line.done and not line.giver or false)
+            for _, part in ipairs({ row.icon, row.text, row.note }) do part:SetAlpha(line and line.done and not line.giver and 0.5 or 1) end
             if row.button then row.button:Hide() end
-            row.rule:SetShown(r.line and r.line.under or false)
-            row.note:ClearAllPoints()
-            row.note:SetPoint("TOPLEFT", r.line and r.line.giver and row.name or row.text, "BOTTOMLEFT", 0, -1)
-            row.icon:SetShown(action and r.line.icon and true or false)
-            row.tick:SetShown(action and r.line.done or false)
-            row:EnableMouse(action and not r.line.skip or false)
-            if r.head then fillHead(row, r.section) else fillLine(row, r.line, r.section) end
+            row:EnableMouse(plain or false)
+            if r.head then fillHead(row, r.section) else fillLine(row, line, r.active) end
             row:Show()
         end
         y = y + height
-        card.back:SetHeight(math.max(1, math.min(y - (r.last and CARD_GAP or 0), view) - card.top))
+        -- A card cut off by the window goes on under its edge.
+        card:SetHeight(r.last and y - CARD_GAP - card.top or y + SPACE.s8 - card.top)
     end
     for i = used + 1, #rows do rows[i]:Hide() end
+    for i = usedCards + 1, #cards do cards[i]:Hide() end
     shownRows = used
     placeButtons()
-    for i = usedCards + 1, #cards do cards[i].back:Hide() end
-    for i = usedBands + 1, #bands do bands[i].back:Hide(); bands[i].edge:Hide() end
-    drawing = false
+    Widget.UpdateThumb(thumb, view, 0, room, offset, last, used, #drawn, SPACE.s8)
 end
 
 -- The whole window: works out what is left, and scrolls back to the top when the step changes.
@@ -2591,9 +2558,7 @@ function QCG:RefreshGuide()
         drawn[#drawn + 1] = { last = true, section = s, active = last and last.active }
     end
     if stop ~= lastNow then lastNow, offset = stop, 0 end
-    if self.StopItems then -- a new file: missing until the game is restarted
-        strip = self:SetButtons(self:StopItems(stop), WIDTH - 2 * EDGE)
-    end
+    strip = self:SetButtons(self:StopItems(stop), PANE)
     draw()
 end
 QCG.guideRows = drawn -- for tools/test
@@ -2620,7 +2585,7 @@ function rowEnter(row)
         tt:AddLine(e.vendor and ("Sold by " .. QCG:NpcName(e.vendor) .. ", or the Auction House") or "Auction House", 0.7, 0.7, 0.7, true)
         hint = e.vendor and "Click: point the arrow at the vendor"
     elseif line.leg then
-        tt:AddLine(QCG:RideText(line.leg), 0.4, 0.8, 1)
+        tt:AddLine(QCG:RideText(line.leg), 1, 0.82, 0)
         tt:AddLine("From " .. QCG:BoardText(line.leg) .. " (" .. line.leg.from.name .. ")", 1, 1, 1, true)
         if line.leg.how == "Fly" and not QCG.flightsKnown then
             tt:AddLine("The game didn't say which flight paths you know, so this may be one you don't.", 1, 0.6, 0.2, true)
@@ -2698,30 +2663,16 @@ end
 
 QCG.GuideRowEnter, QCG.GuideRowClick = rowEnter, rowClick -- for Buttons.lua
 
--- A small button with one of our icons.
-local function iconButton(name, size, tip, onClick)
-    local b = CreateFrame("Button", nil, frame)
-    b:SetSize(size, size)
-    b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetAllPoints()
-    setIcon(b.icon, name)
-    b:SetScript("OnEnter", function(self)
-        self.icon:SetVertexColor(unpack(GOLD))
-        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        tip(GameTooltip)
-        GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave", function(self)
-        setIcon(self.icon, name)
-        GameTooltip_Hide()
-    end)
-    b:SetScript("OnClick", onClick)
-    return b
-end
-
 local function createFrame()
-    frame = CreateFrame("Frame", "QuestCompletionGuideGuide", UIParent, "BackdropTemplate")
-    frame:SetSize(WIDTH, HEIGHT)
+    local replan = { icon = "refresh", onClick = planAgain }
+    local skipInfo = { icon = SHEET, onClick = function() QCG:SkipStep() end }
+    frame = Widget.Window:New(UIParent, { name = "QuestCompletionGuideGuide", width = WIDTH, height = HEIGHT,
+        buttons = { skipInfo, replan }, footer = false, art = "Quests", stayInCombat = true })
+    -- It comes and goes at once, stays where you put it, and Esc leaves it open: only its close button
+    -- (or /qcg guide) closes it. It never comes to the front by itself, over the buttons on its lines.
+    frame.Show, frame.Hide = frame.FrameShow, frame.FrameHide
+    frame:SetEscapeCloses(false)
+    frame:SetToplevel(false)
     -- Held by its top left corner, so it grows and shrinks downwards.
     local function hold()
         local left, top = frame:GetLeft(), frame:GetTop()
@@ -2737,13 +2688,6 @@ local function createFrame()
         if pos then frame:SetPoint(pos[1], UIParent, pos[1], pos[2], pos[3]) else frame:SetPoint("CENTER", 0, 20) end
         hold()
     end
-    frame:SetFrameStrata("HIGH")
-    frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    frame:SetBackdropColor(0.075, 0.060, 0.043, 0.95)
-    frame:SetBackdropBorderColor(0.42, 0.32, 0.19, 1)
-    frame:SetMovable(true)
-    frame:EnableMouse(true)
-    frame:RegisterForDrag("LeftButton")
     local moving = false
     local function drop()
         if not moving then return end
@@ -2761,44 +2705,41 @@ local function createFrame()
     end)
     frame:SetScript("OnDragStop", drop)
     QCG.HoldGuide = drop
-    frame:SetClampedToScreen(true)
-    -- Not closed by Esc: only the close button (or /qcg guide) closes it.
 
-    -- Top: the zone, how much of it is done, and the buttons. The zone is picked in the quest list.
-    header = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    header:SetTextColor(0.95, 0.92, 0.86) -- gold is kept for quests
-    header:SetPoint("TOPLEFT", EDGE + 2, -10)
-    header:SetWidth(WIDTH - 202) -- the arrow and its distance are beside it (Nav.lua)
-    header:SetJustifyH("LEFT")
-    header:SetWordWrap(false)
-    sub = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    sub:SetPoint("TOPLEFT", EDGE + 2, -30)
-    sub:SetWidth(WIDTH - 2 * EDGE)
-    sub:SetJustifyH("LEFT")
-    sub:SetTextColor(0.69, 0.64, 0.55)
-    local track = frame:CreateTexture(nil, "ARTWORK")
-    track:SetColorTexture(1, 1, 1, 0.10)
-    track:SetPoint("TOPLEFT", EDGE, -46)
-    track:SetSize(WIDTH - 2 * EDGE, 3)
-    bar = frame:CreateTexture(nil, "OVERLAY")
-    bar:SetColorTexture(1, 0.82, 0, 0.9)
-    bar:SetPoint("TOPLEFT", track)
-    bar:SetHeight(3)
-    iconButton("cross", 14, function(tt) tt:AddLine("Close") end, function()
+    -- The title bar: the zone, how much of it is done, and the buttons. The arrow is beside them (Nav.lua).
+    -- The zone is picked in the quest list.
+    frame.badge:Hide()
+    header = frame.title
+    header:SetFontObject("QuestCompletionGuideFontSubtitle")
+    frame.art:SetAlpha(0.22) -- fainter than in other windows: here it is behind the lines you read in play
+    header:ClearAllPoints()
+    header:SetPoint("LEFT", frame.header, "TOPLEFT", 0, -16)
+    sub = Widget.CreateText(frame.header, "QuestCompletionGuideFontSmall")
+    sub:SetPoint("LEFT", frame.header, "TOPLEFT", 0, -34)
+    bar = Widget.CreateTexture(frame.header, "ARTWORK", 1) -- over the line under the title bar
+    bar:SetPoint("BOTTOMLEFT", frame.titleBar, "BOTTOMLEFT")
+    bar:SetHeight(Widget.TAB_LINE)
+    Widget.SetAccentGradient(bar, "HORIZONTAL")
+    frame.close:SetScript("OnClick", function()
         QCG.db.guideOpen = false
         frame:Hide()
-    end):SetPoint("TOPRIGHT", -EDGE - 2, -11)
-    iconButton("replan", 16, function(tt)
+    end)
+    local function tip(button, fill)
+        button:HookScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            fill(GameTooltip)
+            GameTooltip:Show()
+        end)
+    end
+    tip(frame.close, function(tt) tt:AddLine("Close") end)
+    tip(replan.button, function(tt)
         tt:AddLine("Re-plan")
         tt:AddLine("Works the route out again from where you are.", 1, 1, 1, true)
-        tt:AddLine(string.format("Planned route: about %d yards. A step in orange is outside this zone.", QCG.lastTravel or 0), 0.7, 0.7, 0.7, true)
-    end, function()
-        QCG:GuidePlan(QCG.db.guideZone, true)
-        QCG:RefreshGuide()
-        QCG:UpdateGuideTarget()
-    end):SetPoint("TOPRIGHT", -EDGE - 26, -10)
-
-    skipButton = iconButton("skip", 15, function(tt)
+        tt:AddLine(string.format("Planned route: about %d yards. A step that names a zone is outside this one.", QCG.lastTravel or 0), 0.7, 0.7, 0.7, true)
+    end)
+    skipButton = skipInfo.button
+    setIcon(skipButton.icon, "skip")
+    tip(skipButton, function(tt)
         tt:AddLine("Skip this step")
         if #QCG:TravelNow() > 0 then
             tt:AddLine("Get there your own way.", 1, 1, 1, true)
@@ -2806,11 +2747,13 @@ local function createFrame()
         end
         for _, qid in ipairs(stepQuests(QCG:CurrentStop())) do tt:AddLine(QCG:Name(qid), 1, 1, 1, true) end
         tt:AddLine("Leaves this out of the guide, with the quests that need it. You can put it back at the bottom of the guide.", 0.7, 0.7, 0.7, true)
-    end, function() QCG:SkipStep() end)
-    skipButton:SetPoint("TOPRIGHT", -EDGE - 51, -11)
+    end)
     QCG.guideSkipButton = skipButton -- for tools/test
+    frame.beside = skipButton -- what the arrow stands left of
+    header:SetPoint("RIGHT", skipButton, "LEFT", -96, 0)
+    sub:SetPoint("RIGHT", skipButton, "LEFT", -96, 0)
 
-    -- The steps, a section each.
+    -- The steps, a card each.
     pane = CreateFrame("Frame", nil, frame)
     pane:SetPoint("TOPLEFT", EDGE, -TOP)
     pane:SetSize(PANE, HEIGHT - TOP - EDGE)
@@ -2819,22 +2762,16 @@ local function createFrame()
     pane:SetScript("OnMouseWheel", function(_, d) offset = offset - d * 2; draw() end)
     measure = makeRow()
     measure:Hide()
+    view = CreateFrame("Frame", nil, frame) -- the same place, where nothing cuts off the scroll bar beside it
+    view:SetAllPoints(pane)
+    thumb = Widget.CreateThumb(view)
 
-    slider = CreateFrame("Slider", nil, frame)
-    slider:SetPoint("TOPRIGHT", -3, -TOP)
-    slider:SetSize(6, HEIGHT - TOP - EDGE)
-    slider:SetOrientation("VERTICAL")
-    local thumb = slider:CreateTexture(nil, "ARTWORK")
-    thumb:SetColorTexture(1, 1, 1, 0.28)
-    thumb:SetSize(4, 48)
-    slider:SetThumbTexture(thumb)
-    slider:SetValueStep(1)
-    slider:SetObeyStepOnDrag(true)
-    slider:SetScript("OnValueChanged", function(_, v)
-        if drawing then return end
-        offset = math.floor(v + 0.5)
-        draw()
-    end)
+    -- The band along the bottom, for the items to use (Buttons.lua).
+    band = CreateFrame("Frame", nil, frame)
+    band:SetPoint("BOTTOMLEFT", Widget.OUTLINE, Widget.OUTLINE)
+    band:SetPoint("BOTTOMRIGHT", -Widget.OUTLINE, Widget.OUTLINE)
+    Widget.SetFlat(band, COLORS.chrome)
+    Widget.AddSeparator(band, "TOP")
 
     frame:SetScript("OnShow", function()
         if not QCG.db.guideZone then QCG.db.guideZone = QCG:CurrentZoneKey() end
@@ -2848,9 +2785,8 @@ local function createFrame()
         local t = QCG:GetTarget()
         if t and t.source == "guide" then QCG:ClearTarget() end
         QCG:DockArrow(frame)
-        if QCG.HideButtons then QCG:HideButtons() end
+        QCG:HideButtons()
     end)
-    frame:Hide()
 end
 
 function QCG:HoldGuide() end -- ends a drag of the window; set once there is one

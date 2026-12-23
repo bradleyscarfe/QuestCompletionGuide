@@ -10,13 +10,13 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 
 ## Using it
 
-- `/qcg` opens the quest list. It follows the zone you are in; the zone button
+- `/qcg` opens the quest list. It follows the zone you are in; the zone field
   picks another zone or "All zones". Hover a quest for where it starts, what it
   needs, its chain, quest items and rewards. Click it for a waypoint to the giver.
-- The Filters button turns quest types (dungeon, raid, class, profession,
+- The filter button (right of the search box) turns quest types (dungeon, raid, class, profession,
   seasonal, PvP, repeatable) on or off, and chooses whether completed, not yet
   available and missed quests are listed.
-- Pick a zone or dungeon in the quest list, then press Guide: the guide plans every
+- Pick a zone or dungeon in the quest list, then press Open guide: the guide plans every
   quest you have left there, after the prerequisites and breadcrumbs that start
   elsewhere, and shows the step you're on with the ones after it below.
 - A step is one thing: one person to talk to, one object to use or one place to go. The name is
@@ -43,7 +43,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - A step has a line and an icon for every action: talk,
   accept, turn in, travel, buy, destroy. Objectives start with a summary of who to
   kill and what to loot, then a line each with the game's own count, like the
-  quest tracker. Finished actions get a tick. Hover a line for the quest.
+  quest tracker. A finished line goes; one of several kills or items to collect keeps a tick until the rest are done. Hover a line for the quest.
 - The guide's steps are pick up, each objective, and turn in. The route is planned
   for the least travel: whole chains first, then every other quest fitted in where
   the route already passes, each objective at whichever mob camp costs least, then
@@ -87,16 +87,27 @@ quest closed by another one you took), completed (green).
 
 - [x] Step 1: quest database (`Data/`, built by `tools/build_db.py`)
 - [x] Step 2: list and map views (first version, in testing)
-- [ ] Step 3: completion guide
-- [ ] Step 4: Quartermaster widgets
+- [x] Step 3: completion guide (in testing)
+- [x] Step 4: Quartermaster widgets
 
 See `docs/data-sources.md` for where the data comes from and
 `docs/data-report.md` for coverage and every disagreement between sources.
 
+## The widgets
+
+The windows are built with Quartermaster's widgets and look, but the two addons stay apart: `Widgets/` is this
+addon's own copy, and it never reads Quartermaster in game. To bring over a newer version:
+
+    python3 tools/sync_widgets.py <Quartermaster's folder>
+
+Don't edit `Widgets/*.lua` by hand. `UI.lua` holds the little the widgets need from their addon. The badge and the
+picture behind the windows are this addon's own: `tools/media/make_guide_icons.py`, `tools/media/make_window_art.py`.
+
 ## Testing offline
 
 `lua5.1 tools/test/run.lua` loads the addon with a stub WoW API and drives the
-list, tooltips and map pins.
+list, tooltips and map pins. `python3 tools/test/preview.py m1452 out.png` draws the guide (add a scenario
+and `QuestCompletionGuideList` for the quest list) to look at without the game.
 
 ## Licence
 

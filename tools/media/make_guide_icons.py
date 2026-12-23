@@ -1,4 +1,4 @@
-"""Draws the guide window's action icons as one 32-bit TGA sheet (white, tinted in game).
+"""Draws the guide window's action icons as one 32-bit TGA sheet (white, tinted in game), and the addon's badge.
 8 x 4 cells of 32 pixels; Guide.lua's ICONS table gives each icon's cell.
 Usage: python3 tools/media/make_guide_icons.py <repo-dir>   (needs Pillow)"""
 import math
@@ -182,3 +182,23 @@ os.makedirs(OUT, exist_ok=True)
 with open(os.path.join(OUT, "GuideIcons.tga"), "wb") as f:
     f.write(struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, w, h, 32, 8) + px)
 print("wrote", os.path.join(OUT, "GuideIcons.tga"))
+
+# The badge: the mark of a quest to take, in tan inside a ring, 64 pixels (drawn at 24 in a title bar).
+N = 512  # the grid the pen draws on
+ring, mark = Pen(), Pen()
+ring.dot(50, 50, 47)
+ring.dot(50, 50, 38, 0)
+mark.poly([(43.5, 24), (56.5, 24), (53.5, 57), (46.5, 57)])
+mark.dot(50, 69.5, 6.2)
+badge = Image.new("RGBA", (64, 64), (0xD6, 0xB3, 0x80, 0))
+for pen, colour in ((ring, (0xE4, 0xE8, 0xED)), (mark, (0xD6, 0xB3, 0x80))):
+    badge.alpha_composite(Image.merge("RGBA", [Image.new("L", (64, 64), c) for c in colour] + [pen.img.resize((64, 64), Image.BOX)]))
+px = bytearray()
+for y in range(63, -1, -1):
+    for x in range(64):
+        r, g, b, a = badge.getpixel((x, y))
+        px += bytes((b, g, r, a))
+badge_path = os.path.join(OUT, "..", "Widgets", "Media", "Badge.tga")
+with open(badge_path, "wb") as f:
+    f.write(struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, 64, 64, 32, 8) + px)
+print("wrote", badge_path)

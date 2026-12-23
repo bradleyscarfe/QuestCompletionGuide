@@ -1,12 +1,15 @@
 -- QuestCompletionGuide: what the guide can do for you with a click. A line that names an NPC or
 -- mobs targets them, and a bar along the bottom has the items to use for the step's quests.
 local _, QCG = ...
+if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
+local Widget = QCG.UI.Widget
+local COLORS = Widget.COLORS
 
 -- Targeting and using an item need the game's secure buttons, and a frame that holds one can't be
 -- moved, resized or hidden in combat. So these are not part of the guide's window: they are laid
 -- over it by screen position. The items stay as they are until a fight is over. The ones over the
 -- lines are hidden by the game during one, as the lines under them may move.
-local SIZE, GAP, MAX = 30, 5, 10
+local SIZE, GAP, MAX = Widget.SPACE.s40, Widget.SPACE.s8, 10
 local MACRO_LIMIT = 255 -- the game's, for a button's macro text
 
 ---------------------------------------------------------------------- the items
@@ -43,14 +46,15 @@ local buttons, holder = {}, nil
 local entries, height = {}, 0 -- what is laid out now
 local at -- where: { left, bottom }
 
-local function border(b, r, g, bl, a)
-    b:SetBackdropBorderColor(r, g, bl, a or 1)
+-- The outline: brass under the mouse, else the colour of the item's quality.
+local function border(b, lit)
+    if lit then Widget.PaintSlices(b.ring, COLORS.accent) else Widget.SetIconQuality(b.ring, b.quality) end
 end
 
 local function tooltip(b)
     local e, tt = b.entry, GameTooltip
     if not e then return end
-    border(b, 1, 0.82, 0)
+    border(b, true)
     tt:SetOwner(b, "ANCHOR_BOTTOM")
     if tt.SetItemByID then tt:SetItemByID(e.item) else tt:AddLine(QCG:ItemName(e.item)) end
     tt:AddLine("Click to use", 0.6, 0.6, 0.6)
@@ -65,10 +69,9 @@ local function makeButton(i)
         holder:SetFrameStrata("HIGH")
         holder:Show()
     end
-    local b = CreateFrame("Button", nil, holder, "SecureActionButtonTemplate,BackdropTemplate")
-    b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-    b:SetBackdropColor(0.16, 0.13, 0.09, 1)
-    border(b, 0.42, 0.32, 0.19)
+    local b = CreateFrame("Button", nil, holder, "SecureActionButtonTemplate")
+    Widget.SetFlat(b, COLORS.rule)
+    b.ring = Widget.AddIconFrame(b, b)
     b:SetFrameStrata("HIGH")
     b:SetFrameLevel(50) -- above the guide
     -- Acts on release, whatever the game's "on key down" setting is.
@@ -79,17 +82,14 @@ local function makeButton(i)
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetPoint("TOPLEFT", 1, -1)
     b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-    b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-    b.count:SetPoint("BOTTOMRIGHT", -2, 2)
+    Widget.CropIcon(b.icon)
+    b.count = Widget.CreateText(b, "QuestCompletionGuideFontCount", "RIGHT")
+    b.count:SetPoint("BOTTOMRIGHT", -3, 3)
     b.cooldown = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
     b.cooldown:SetAllPoints(b.icon)
-    local hover = b:CreateTexture(nil, "HIGHLIGHT")
-    hover:SetAllPoints()
-    hover:SetColorTexture(1, 0.82, 0, 0.10)
     b:SetScript("OnEnter", tooltip)
     b:SetScript("OnLeave", function(self)
-        border(self, 0.42, 0.32, 0.19)
+        border(self)
         GameTooltip_Hide()
     end)
     buttons[i] = b
@@ -132,6 +132,8 @@ function QCG:SetButtons(list, width)
             local b = buttons[i] or makeButton(i)
             b:SetAttribute("item1", "item:" .. e.item)
             b.icon:SetTexture(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.item) or "Interface\\Icons\\INV_Misc_QuestionMark")
+            b.quality = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(e.item)
+            border(b)
             b.cooldown:Clear()
             if x > 0 and x + SIZE > width then x, y = 0, y + SIZE + GAP end
             b.x, b.y = x, y
@@ -195,9 +197,7 @@ local function makeCover(i)
     b:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp")
     b:SetAttribute("useOnKeyDown", false)
     b:SetAttribute("type1", "macro")
-    local hover = b:CreateTexture(nil, "HIGHLIGHT")
-    hover:SetAllPoints()
-    hover:SetColorTexture(1, 1, 1, 0.05)
+    Widget.AddRowHighlight(b)
     b:SetScript("OnEnter", function(self) if self.row then QCG.GuideRowEnter(self.row) end end)
     b:SetScript("OnLeave", GameTooltip_Hide)
     b:HookScript("PostClick", function(self, mouse, down)
