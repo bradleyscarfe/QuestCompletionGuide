@@ -64,10 +64,10 @@ local function createModes(page)
         icon:SetPoint("LEFT", SPACE.s24, 0)
         QCG.SetGuideIcon(icon, mode.value)
         local x = SPACE.s24 + SPACE.s32 + SPACE.s24
-        local title = Widget.CreateText(card, "QuestCompletionGuideFontSubtitle")
+        local title = Widget.CreateText(card, "TheQuestOneFontSubtitle")
         title:SetPoint("BOTTOMLEFT", card, "LEFT", x, SPACE.s10)
         title:SetText(mode.text)
-        local tip = Widget.CreateText(card, "QuestCompletionGuideFontBody")
+        local tip = Widget.CreateText(card, "TheQuestOneFontBody")
         tip:SetPoint("TOPLEFT", card, "LEFT", x, SPACE.s4)
         tip:SetWidth(INNER - x - SPACE.s24)
         tip:SetWordWrap(true)
@@ -103,7 +103,7 @@ local function createOptions(page)
             QCG:Invalidate()
         end)
         box:SetPoint("TOPLEFT", card.pad, top - SPACE.s4)
-        local tip = Widget.CreateText(card, "QuestCompletionGuideFontSmall")
+        local tip = Widget.CreateText(card, "TheQuestOneFontSmall")
         tip:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 26, 0)
         tip:SetWidth(INNER - 2 * card.pad - 26)
         tip:SetText(option.tip)
@@ -126,10 +126,10 @@ local function createDungeons(page)
             row.box = Widget.CheckBox:New(row, "")
             row.box:SetPoint("LEFT", SPACE.s12, 0)
             row.box:EnableMouse(false) -- the whole row is the button
-            row.count = Widget.CreateText(row, "QuestCompletionGuideFontSmall", "RIGHT")
+            row.count = Widget.CreateText(row, "TheQuestOneFontSmall", "RIGHT")
             row.count:SetPoint("RIGHT", -Widget.ROW_PAD, 0)
             row.count:SetWidth(130)
-            row.level = Widget.CreateText(row, "QuestCompletionGuideFontSmall", "RIGHT")
+            row.level = Widget.CreateText(row, "TheQuestOneFontSmall", "RIGHT")
             row.level:SetPoint("RIGHT", row.count, "LEFT", -SPACE.s8, 0)
             row.level:SetWidth(80)
         end,
@@ -188,11 +188,11 @@ local function createZones(page)
     local list = Widget.List:New(card, { width = INNER, height = BEST * Widget.TILE_HEIGHT, rowHeight = Widget.TILE_HEIGHT,
         createRow = function(row)
             Widget.MakeSelectable(row, function(self) pick(self.entry.key) end)
-            row.name = Widget.CreateText(row, "QuestCompletionGuideFontBody")
+            row.name = Widget.CreateText(row, "TheQuestOneFontBody")
             row.name:SetPoint("TOPLEFT", Widget.ROW_PAD, -SPACE.s6)
-            row.detail = Widget.CreateText(row, "QuestCompletionGuideFontSmall")
+            row.detail = Widget.CreateText(row, "TheQuestOneFontSmall")
             row.detail:SetPoint("BOTTOMLEFT", Widget.ROW_PAD, SPACE.s6)
-            row.tag = Widget.CreateText(row, "QuestCompletionGuideFontSmall", "RIGHT")
+            row.tag = Widget.CreateText(row, "TheQuestOneFontSmall", "RIGHT")
             row.tag:SetPoint("RIGHT", -Widget.ROW_PAD, 0)
         end,
         updateRow = function(row, z)
@@ -300,7 +300,7 @@ end
 
 local function createFrame()
     local links = QCG:WindowLinks("setup")
-    frame = Widget.Window:New(UIParent, { name = "QuestCompletionGuideSetup", title = "Guide setup", width = WIDTH,
+    frame = Widget.Window:New(UIParent, { name = "TheQuestOneSetup", title = "Guide setup", width = WIDTH,
         height = Widget.TITLE_HEIGHT + 2 * Widget.CONTENT_PAD + STRIP + GAP + BODY + Widget.ACTIONS_SPACE,
         buttons = links, footer = false, stayInCombat = true, art = "Quests" })
     frame:SetPoint("CENTER")
@@ -315,7 +315,7 @@ local function createFrame()
     strip:SetSize(INNER, STRIP)
     strip.texts = {}
     for i = 1, 4 do
-        local text = Widget.CreateText(strip, "QuestCompletionGuideFontBodyMedium")
+        local text = Widget.CreateText(strip, "TheQuestOneFontBodyMedium")
         text.chevron = Widget.CreateChevron(strip)
         Widget.PointChevron(text.chevron, "right")
         strip.texts[i] = text

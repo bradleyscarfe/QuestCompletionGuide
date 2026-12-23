@@ -51,7 +51,7 @@ local function createFrame()
         tallest = math.max(tallest, height)
     end
     local links = QCG:WindowLinks("options")
-    frame = Widget.Window:New(UIParent, { name = "QuestCompletionGuideOptions", title = "Options", width = Widget.MAIN_WIDTH,
+    frame = Widget.Window:New(UIParent, { name = "TheQuestOneOptions", title = "Options", width = Widget.MAIN_WIDTH,
         height = Widget.TITLE_HEIGHT + 2 * Widget.CONTENT_PAD + tallest, buttons = links, footer = false, stayInCombat = true, art = "Quests" })
     frame:SetPoint("CENTER")
     frame.dragged = true -- not in the row of Quartermaster's windows

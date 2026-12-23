@@ -33,7 +33,7 @@ QM.Widget = Widget
 -- Images
 ---------------------------------------------------------------------------------------------------------------------
 
-local MEDIA = "Interface\\AddOns\\QuestCompletionGuide\\Widgets\\Media\\"
+local MEDIA = "Interface\\AddOns\\TheQuestOne\\Widgets\\Media\\"
 Widget.MEDIA = MEDIA
 Widget.WHITE = MEDIA.."White" -- a plain white square: tinted, it is any flat colour
 Widget.CLOSE = MEDIA.."Close"
@@ -208,14 +208,14 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 -- Fonts: Fira Sans (Regular, Medium, SemiBold), the one family Quartermaster ships (UI-70). One font object per role (UI-71), so no window picks a
 -- size of its own. Hierarchy comes from size and colour only.
---   QuestCompletionGuideFontTitle     20  window titles
---   QuestCompletionGuideFontSubtitle  16  dialog titles, section headings and item titles
---   QuestCompletionGuideFontH1        14  Medium, Text: the top heading of a card (list headings, table bands, card titles)
---   QuestCompletionGuideFontH2        14  Medium, Accent: a heading under an H1 (Planner place rows, Restock · Mail lines),
+--   TheQuestOneFontTitle     20  window titles
+--   TheQuestOneFontSubtitle  16  dialog titles, section headings and item titles
+--   TheQuestOneFontH1        14  Medium, Text: the top heading of a card (list headings, table bands, card titles)
+--   TheQuestOneFontH2        14  Medium, Accent: a heading under an H1 (Planner place rows, Restock · Mail lines),
 --                                  and menu titles
---   QuestCompletionGuideFontH3        14  Regular, Muted: a heading under an H2 (the Planner's "To <alt>" lines)
---   QuestCompletionGuideFontBody      14  rows, sentences, buttons, tabs, labels, values
---   QuestCompletionGuideFontSmall     12  sub lines, hints, detail lines, captions, column headings (Muted)
+--   TheQuestOneFontH3        14  Regular, Muted: a heading under an H2 (the Planner's "To <alt>" lines)
+--   TheQuestOneFontBody      14  rows, sentences, buttons, tabs, labels, values
+--   TheQuestOneFontSmall     12  sub lines, hints, detail lines, captions, column headings (Muted)
 -- Heading levels follow nesting (Brad, 2026-12-20).
 ---------------------------------------------------------------------------------------------------------------------
 
@@ -225,15 +225,15 @@ local FONT_SEMIBOLD = MEDIA.."Fonts\\FiraSans-SemiBold.ttf"
 
 -- The Figma text styles, plus Count for the counts on icons. size, colour, file (Regular when nil).
 local FONTS = {
-	QuestCompletionGuideFontTitle = { 20, COLORS.text, FONT_SEMIBOLD }, -- Title: window titles
-	QuestCompletionGuideFontSubtitle = { 16, COLORS.text, FONT_MEDIUM }, -- Subtitle: dialog titles, section and item titles
-	QuestCompletionGuideFontH1 = { 14, COLORS.text, FONT_MEDIUM }, -- H1: card headings
-	QuestCompletionGuideFontH2 = { 14, COLORS.accent, FONT_MEDIUM }, -- H2: headings under an H1, menu titles
-	QuestCompletionGuideFontH3 = { 14, COLORS.textMuted }, -- H3: headings under an H2
-	QuestCompletionGuideFontBody = { 14, COLORS.text }, -- Body: rows, values, buttons, tabs, labels
-	QuestCompletionGuideFontBodyMedium = { 14, COLORS.text, FONT_MEDIUM }, -- Body Medium: list headings, group bands, card titles
-	QuestCompletionGuideFontSmall = { 12, COLORS.textMuted }, -- Caption: details, notes, column headings, subtotals
-	QuestCompletionGuideFontCount = { 12, { 1, 1, 1 }, FONT_MEDIUM, "OUTLINE" }, -- stack counts on icons: white, outlined (Brad, 2026-12-12)
+	TheQuestOneFontTitle = { 20, COLORS.text, FONT_SEMIBOLD }, -- Title: window titles
+	TheQuestOneFontSubtitle = { 16, COLORS.text, FONT_MEDIUM }, -- Subtitle: dialog titles, section and item titles
+	TheQuestOneFontH1 = { 14, COLORS.text, FONT_MEDIUM }, -- H1: card headings
+	TheQuestOneFontH2 = { 14, COLORS.accent, FONT_MEDIUM }, -- H2: headings under an H1, menu titles
+	TheQuestOneFontH3 = { 14, COLORS.textMuted }, -- H3: headings under an H2
+	TheQuestOneFontBody = { 14, COLORS.text }, -- Body: rows, values, buttons, tabs, labels
+	TheQuestOneFontBodyMedium = { 14, COLORS.text, FONT_MEDIUM }, -- Body Medium: list headings, group bands, card titles
+	TheQuestOneFontSmall = { 12, COLORS.textMuted }, -- Caption: details, notes, column headings, subtotals
+	TheQuestOneFontCount = { 12, { 1, 1, 1 }, FONT_MEDIUM, "OUTLINE" }, -- stack counts on icons: white, outlined (Brad, 2026-12-12)
 }
 
 -- Every text carries the same faint shadow, 1 down and right, black at 30% (UI-72): windows are nearly opaque, so
@@ -317,7 +317,7 @@ end
 
 -- One line of text, cut with "..." when it does not fit. font = the name of one of the font objects above.
 function Widget.CreateText(parent, font, justify)
-	local text = parent:CreateFontString(nil, "OVERLAY", font or "QuestCompletionGuideFontBody")
+	local text = parent:CreateFontString(nil, "OVERLAY", font or "TheQuestOneFontBody")
 	text:SetJustifyH(justify or "LEFT")
 	text:SetWordWrap(false)
 	return text

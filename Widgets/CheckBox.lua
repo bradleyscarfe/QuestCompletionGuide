@@ -49,7 +49,7 @@ function CheckBox:Init(text, onToggle)
 	self.mark = Widget.CreateTexture(self.box, "ARTWORK", 0, Widget.CHECK)
 	self.mark:SetSize(TICK, TICK)
 	self.mark:SetPoint("CENTER")
-	self.label = Widget.CreateText(self, "QuestCompletionGuideFontBody")
+	self.label = Widget.CreateText(self, "TheQuestOneFontBody")
 	self.label:SetPoint("LEFT", self.box, "RIGHT", LABEL_GAP, 0)
 	self.onToggle = onToggle
 	self:SetScript("OnClick", OnClick)

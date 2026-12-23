@@ -151,7 +151,7 @@ local function CreateHeader(window, opts)
 		window.badge:SetPoint("LEFT", header, "TOPLEFT", 0, HEADER_ROW)
 		window.titleX = BADGE_SIZE + Widget.SPACE.s6
 	end
-	window.title = Widget.CreateText(header, "QuestCompletionGuideFontTitle")
+	window.title = Widget.CreateText(header, "TheQuestOneFontTitle")
 	window.title:SetPoint("LEFT", header, "TOPLEFT", window.titleX, HEADER_ROW)
 	window.title:SetText(opts.title or "")
 	window.rightButtons, window.tabButtons = {}, {}

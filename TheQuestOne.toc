@@ -1,11 +1,11 @@
 ## Interface: 16001
-## Title: Quest Completion Guide
+## Title: The Quest One
 ## Notes: Every quest on one character: where it starts, what it needs, and what you have left.
 ## Author: Brad
 ## Version: 0.1.0
-## IconTexture: Interface\AddOns\QuestCompletionGuide\Widgets\Media\Badge
+## IconTexture: Interface\AddOns\TheQuestOne\Widgets\Media\Badge
 ## Category: Quests
-## SavedVariables: QuestCompletionGuideDB
+## SavedVariables: TheQuestOneDB
 ## X-License: GPLv3
 
 Data\Quests.lua
@@ -60,4 +60,4 @@ Guide.lua
 Setup.lua
 Options.lua
 Automation.lua
-QuestCompletionGuide.xml
+TheQuestOne.xml

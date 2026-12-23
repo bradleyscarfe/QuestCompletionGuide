@@ -55,8 +55,8 @@ for name in LUA:
         assert text.count(theirs) == 1, name + ": changed in Quartermaster, look at OURS again: " + theirs
         text = text.replace(theirs, ours)
     text = text.replace(NAMESPACE, "local QM = select(2, ...).UI")
-    text = text.replace(THEIRS + "Font", "QuestCompletionGuideFont")
-    text = text.replace("AddOns\\\\" + THEIRS + "\\\\Media", "AddOns\\\\QuestCompletionGuide\\\\Widgets\\\\Media")
+    text = text.replace(THEIRS + "Font", "TheQuestOneFont")
+    text = text.replace("AddOns\\\\" + THEIRS + "\\\\Media", "AddOns\\\\TheQuestOne\\\\Widgets\\\\Media")
     code = re.sub(r"--\[\[.*?\]\]|--[^\n]*", "", text, flags=re.S)
     assert THEIRS not in code and "Quartermaster" not in code, name + ": still names " + THEIRS
     with open(out, "w", encoding="utf-8", newline="\n") as f:
@@ -64,8 +64,8 @@ for name in LUA:
 for name in [] if only else MEDIA:
     shutil.copyfile(os.path.join(src, "Media", name), "Widgets/Media/" + name)
 
-toc = open("QuestCompletionGuide.toc", encoding="utf-8").read()
+toc = open("TheQuestOne.toc", encoding="utf-8").read()
 toc = re.sub(r"(?m)^Widgets\\.*\n", "", toc)
 toc = toc.replace("UI.lua\n", "UI.lua\n" + "\n".join(loads) + "\n", 1)
-open("QuestCompletionGuide.toc", "w", encoding="utf-8", newline="\n").write(toc)
+open("TheQuestOne.toc", "w", encoding="utf-8", newline="\n").write(toc)
 print("copied", len(only or LUA), "widget files and", 0 if only else len(MEDIA), "media files")

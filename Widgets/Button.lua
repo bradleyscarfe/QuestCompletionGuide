@@ -98,7 +98,7 @@ end
 function Button:Init(text, width, height, onClick)
 	self:SetHeight(height or Widget.BUTTON_HEIGHT)
 	Widget.AddButtonLook(self)
-	self.label = self:CreateFontString(nil, "OVERLAY", "QuestCompletionGuideFontBody")
+	self.label = self:CreateFontString(nil, "OVERLAY", "TheQuestOneFontBody")
 	self.label:SetPoint("CENTER")
 	self:SetFontString(self.label)
 	self.fixedWidth = width
@@ -123,7 +123,7 @@ end
 
 function Button:MakeMain()
 	self.isMain = true
-	self.label:SetFontObject("QuestCompletionGuideFontBodyMedium")
+	self.label:SetFontObject("TheQuestOneFontBodyMedium")
 	self:FitLabel()
 	self:Paint()
 	return self

@@ -1,4 +1,4 @@
-"""Build QuestCompletionGuide's quest database by cross-referencing every source.
+"""Build The Quest One's quest database by cross-referencing every source.
 
 Inputs (JSON dumps made by the scripts in tools/extract/, in one folder):
   Quest.json, Npc.json, Object.json, Item.json   QuestieDB (Forever flavour)

@@ -57,7 +57,7 @@ local MENU_GAP = Widget.SPACE.s2 -- between the field and its open list
 function Dropdown:Init(opts)
 	self:SetSize(opts.width, Widget.FIELD_HEIGHT)
 	Widget.AddWell(self) -- the field style (UI-24b)
-	self.label = Widget.CreateText(self, "QuestCompletionGuideFontBody")
+	self.label = Widget.CreateText(self, "TheQuestOneFontBody")
 	self.label:SetPoint("LEFT", Widget.SPACE.s10, 0)
 	self.label:SetPoint("RIGHT", -28, 0)
 	self.chevron = Widget.CreateChevron(self)

@@ -37,7 +37,7 @@ end
 function Tab:SetSelected(selected)
 	self.selected = selected
 	self.line:SetShown(selected)
-	self.label:SetFontObject(selected and "QuestCompletionGuideFontBodyMedium" or "QuestCompletionGuideFontBody") -- Figma: the active tab is Medium
+	self.label:SetFontObject(selected and "TheQuestOneFontBodyMedium" or "TheQuestOneFontBody") -- Figma: the active tab is Medium
 	self:Paint()
 end
 

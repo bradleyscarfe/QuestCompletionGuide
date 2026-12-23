@@ -17,11 +17,11 @@ EmptyState.TOP = Widget.SPACE.s40
 
 function EmptyState:Init()
 	self:SetSize(360, 40)
-	self.title = Widget.CreateText(self, "QuestCompletionGuideFontBodyMedium", "CENTER")
+	self.title = Widget.CreateText(self, "TheQuestOneFontBodyMedium", "CENTER")
 	self.title:SetPoint("TOP")
 	self.title:SetPoint("LEFT")
 	self.title:SetPoint("RIGHT")
-	self.note = Widget.CreateText(self, "QuestCompletionGuideFontSmall", "CENTER")
+	self.note = Widget.CreateText(self, "TheQuestOneFontSmall", "CENTER")
 	self.note:SetPoint("TOP", self.title, "BOTTOM", 0, -Widget.SPACE.s2)
 	self.note:SetPoint("LEFT")
 	self.note:SetPoint("RIGHT")

@@ -17,7 +17,7 @@ QCG.THINK_ROUNDS = false
 local NOT = { repeatable = true, seasonal = true }
 QCG.db.options.complete.rares, QCG.db.options.complete.places = false, false
 for key in pairs(QCG.db.show) do QCG.db.show[key] = not NOT[key] end
-if QuestCompletionGuideGuide then QuestCompletionGuideGuide:Hide() end -- only the planning is of interest
+if TheQuestOneGuide then TheQuestOneGuide:Hide() end -- only the planning is of interest
 math.randomseed(seed)
 local keys = {}
 for k in pairs(QCG:GetGroups()) do keys[#keys + 1] = k end

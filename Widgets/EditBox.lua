@@ -36,7 +36,7 @@ function EditBox:Init(_, _, placeholder, multiLine, onChange)
 	Widget.AddWell(holder) -- the recessed field (UI-24); its edge turns Accent while typing
 	self:SetPoint("TOPLEFT", Widget.SPACE.s10, multiLine and -6 or 0)
 	self:SetPoint("BOTTOMRIGHT", -Widget.SPACE.s10, multiLine and 6 or 0)
-	self:SetFontObject("QuestCompletionGuideFontBody")
+	self:SetFontObject("TheQuestOneFontBody")
 	self:SetAutoFocus(false)
 	self:SetMultiLine(multiLine or false)
 	if multiLine then
@@ -47,7 +47,7 @@ function EditBox:Init(_, _, placeholder, multiLine, onChange)
 	else
 		self:SetScript("OnEnterPressed", self.ClearFocus)
 	end
-	self.placeholder = Widget.CreateText(holder, "QuestCompletionGuideFontBody")
+	self.placeholder = Widget.CreateText(holder, "TheQuestOneFontBody")
 	self.placeholder:SetPoint(multiLine and "TOPLEFT" or "LEFT", self, multiLine and "TOPLEFT" or "LEFT", 0, 0)
 	self.placeholder:SetText(placeholder or "")
 	Widget.SetTextColor(self.placeholder, COLORS.textMuted)
@@ -83,7 +83,7 @@ end
 -- change: the error sits in the room under it.
 function EditBox:SetError(text)
 	if not self.error then
-		self.error = Widget.CreateText(self.holder, "QuestCompletionGuideFontSmall")
+		self.error = Widget.CreateText(self.holder, "TheQuestOneFontSmall")
 		self.error:SetPoint("TOPLEFT", self.holder, "BOTTOMLEFT", 0, -Widget.SPACE.s2)
 		Widget.SetTextColor(self.error, COLORS.danger)
 	end

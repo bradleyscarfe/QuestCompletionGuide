@@ -2323,7 +2323,7 @@ do
         tab.icon = Widget.CreateTexture(tab, "ARTWORK")
         tab.icon:SetSize(TAB_ICON, TAB_ICON)
         tab.icon:SetPoint("LEFT", TAB_PAD, 0)
-        tab.label = Widget.CreateText(tab, "QuestCompletionGuideFontBody")
+        tab.label = Widget.CreateText(tab, "TheQuestOneFontBody")
         tab.close = Widget.IconButton:New(tab, Widget.CLOSE, function() QCG:CloseGuide(tab.index) end):SetIconSize(12):SetRestColor(COLORS.textMuted)
         tab.close:SetSize(TAB_CLOSE, TAB_CLOSE)
         tab.close:SetPoint("RIGHT", -SPACE.s4, 0)
@@ -2369,7 +2369,7 @@ do
             tabs[i] = tab
             tab.index, tab.selected = i, i == now
             tab.name, tab.kind = QCG:TabName(guide)
-            tab.label:SetFontObject(tab.selected and "QuestCompletionGuideFontBodyMedium" or "QuestCompletionGuideFontBody")
+            tab.label:SetFontObject(tab.selected and "TheQuestOneFontBodyMedium" or "TheQuestOneFontBody")
             tab.label:SetText(tab.name)
             tab.icon:SetShown(guide.mode ~= "complete")
             QCG.SetGuideIcon(tab.icon, guide.mode)
@@ -3235,7 +3235,7 @@ for i, name in ipairs({ "talk", "accept", "turnin", "kill", "loot", "use", "expl
     ICONS[name] = { col / 8, (col + 1) / 8, row / 4, (row + 1) / 4 }
 end
 ICONS.skycutter = ICONS.zeppelin
-local SHEET = "Interface\\AddOns\\QuestCompletionGuide\\Media\\GuideIcons"
+local SHEET = "Interface\\AddOns\\TheQuestOne\\Media\\GuideIcons"
 local function setIcon(tex, name)
     tex:SetTexture(SHEET)
     tex:SetTexCoord(unpack(ICONS[name] or ICONS["goto"]))
@@ -3289,20 +3289,20 @@ local function makeRow()
     row.rule = Widget.Line(row, "BORDER", 0, "TOP", 0, COLORS.rule) -- between the rows of a card
     row.icon = Widget.CreateTexture(row, "ARTWORK")
     row.icon:SetSize(ICON, ICON)
-    row.name = Widget.CreateText(row, "QuestCompletionGuideFontH1") -- a card's heading: who it is with, or its title
+    row.name = Widget.CreateText(row, "TheQuestOneFontH1") -- a card's heading: who it is with, or its title
     row.name:SetPoint("LEFT", TEXT_X, 0)
-    row.place = Widget.CreateText(row, "QuestCompletionGuideFontSmall")
+    row.place = Widget.CreateText(row, "TheQuestOneFontSmall")
     row.place:SetPoint("LEFT", row.name, "RIGHT", SPACE.s8, 0)
     row.place:SetPoint("RIGHT", -INSET, 0)
-    row.text = Widget.CreateText(row, "QuestCompletionGuideFontBody")
+    row.text = Widget.CreateText(row, "TheQuestOneFontBody")
     row.text:SetPoint("TOPLEFT", TEXT_X, -SPACE.s6 - 1)
-    row.note = Widget.CreateText(row, "QuestCompletionGuideFontSmall")
+    row.note = Widget.CreateText(row, "TheQuestOneFontSmall")
     row.note:SetPoint("TOPLEFT", row.text, "BOTTOMLEFT", 0, -2)
     for _, fs in ipairs({ row.text, row.note }) do
         fs:SetWidth(ROW - TEXT_X - RIGHT)
         fs:SetWordWrap(true)
     end
-    row.right = Widget.CreateText(row, "QuestCompletionGuideFontBody", "RIGHT")
+    row.right = Widget.CreateText(row, "TheQuestOneFontBody", "RIGHT")
     row.right:SetPoint("TOPRIGHT", -INSET, -SPACE.s6 - 1)
     row.tick = Widget.CreateTexture(row, "ARTWORK", 0, Widget.CHECK)
     row.tick:SetSize(12, 12)
@@ -3333,7 +3333,7 @@ local function skip(...)
     for _, qid in ipairs({ ... }) do before[qid] = nil end
     for _ in pairs(before) do gone = gone + 1 end
     local it = #names == 1 and "it" or "them"
-    print("|cffffd100QuestCompletionGuide|r skipped " .. table.concat(names, ", ")
+    print("|cffffd100The Quest One|r skipped " .. table.concat(names, ", ")
         .. (gone > 0 and ", and " .. gone .. (gone == 1 and " quest that needs " or " quests that need ") .. it or "")
         .. ". Put " .. it .. " back at the bottom of the guide.")
 end
@@ -3615,7 +3615,7 @@ function rowClick(row, mouse)
         if not planned then -- your level is too low for it, or for what it needs
             QCG:UnpickQuest(line.choice)
             QCG:GuidePlan(key, true)
-            print("|cffffd100QuestCompletionGuide|r you can't do " .. QCG:Name(line.choice) .. " yet. "
+            print("|cffffd100The Quest One|r you can't do " .. QCG:Name(line.choice) .. " yet. "
                 .. (select(2, QCG:Status(line.choice)) or "Not open to you") .. ". It stays open as long as you don't take another one of the choice.")
         end
         GameTooltip:Hide()
@@ -3624,7 +3624,7 @@ function rowClick(row, mouse)
     elseif line.destroy then
         local gone, why = QCG:DestroyLeftover(line.destroy)
         local name = QCG:ItemName(line.destroy)
-        print("|cffffd100QuestCompletionGuide|r " .. (gone and "destroyed " .. name or "didn't destroy " .. name .. ": " .. why))
+        print("|cffffd100The Quest One|r " .. (gone and "destroyed " .. name or "didn't destroy " .. name .. ": " .. why))
         GameTooltip:Hide() -- the line under the pointer changes
     elseif line.prep then
         local vendor = line.prep.vendor
@@ -3638,7 +3638,7 @@ function rowClick(row, mouse)
     elseif line.x and line.x.kind then
         local sp = line.x.spot
         if not (sp and sp.map and QCG:SetTarget(sp.map, sp.x, sp.y, nextAction(line.x), stepText(line.x), "manual")) then
-            print("|cffffd100QuestCompletionGuide|r no map location for this step of " .. QCG:Name(line.x.qid))
+            print("|cffffd100The Quest One|r no map location for this step of " .. QCG:Name(line.x.qid))
         end
     end
 end
@@ -3654,10 +3654,10 @@ local function createFrame()
     end }
     local options = { icon = "general", tooltip = "Options", onClick = function() if QCG.ToggleOptions then QCG:ToggleOptions() end end }
     local skipInfo = { icon = SHEET, onClick = function() QCG:SkipStep() end }
-    frame = Widget.Window:New(UIParent, { name = "QuestCompletionGuideGuide", width = WIDTH, height = HEIGHT,
+    frame = Widget.Window:New(UIParent, { name = "TheQuestOneGuide", width = WIDTH, height = HEIGHT,
         buttons = { options, skipInfo, replan }, footer = false, art = "Quests", stayInCombat = true })
     -- It comes and goes at once, stays where you put it, and Esc leaves it open: only its close button
-    -- (or /qcg guide) closes it. It never comes to the front by itself, over the buttons on its lines.
+    -- (or /quest guide) closes it. It never comes to the front by itself, over the buttons on its lines.
     frame.Show, frame.Hide = frame.FrameShow, frame.FrameHide
     frame:SetEscapeCloses(false)
     frame:SetToplevel(false)
@@ -3703,7 +3703,7 @@ local function createFrame()
     frame.close:SetPoint("RIGHT", -(Widget.PAD - Widget.OUTLINE), 0)
     headButtons = { replan.button, skipInfo.button, options.button }
     frame.art:SetAlpha(0.22) -- fainter than in other windows: here it is behind the lines you read in play
-    sub = Widget.CreateText(frame.header, "QuestCompletionGuideFontSmall")
+    sub = Widget.CreateText(frame.header, "TheQuestOneFontSmall")
     sub:SetPoint("LEFT", frame.header, "TOPLEFT", 0, -(TABS + SPACE.s16))
     -- How far it is, as Quartermaster shows a profession's skill: a rounded track, tan up to there.
     frame.titleBar:SetHeight(TITLE - Widget.OUTLINE)

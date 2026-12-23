@@ -207,7 +207,7 @@ function QCG:CreateZonePicker(field, chosen, pick, more)
     local zones = Widget.List:New(popup, { width = ZONE_WIDTH, height = height, rowHeight = Widget.MENU_ROW,
         createRow = function(row)
             Widget.AddRowHighlight(row)
-            row.text = Widget.CreateText(row, "QuestCompletionGuideFontBody")
+            row.text = Widget.CreateText(row, "TheQuestOneFontBody")
             row.text:SetPoint("LEFT", SPACE.s10, 0)
             row.text:SetPoint("RIGHT", -SPACE.s32, 0)
             row.tick = Widget.CreateTexture(row, "OVERLAY", 0, Widget.CHECK)
@@ -322,13 +322,13 @@ local function createRow(row)
         QCG:QuestTooltip(GameTooltip, self.qid)
         GameTooltip:Show()
     end
-    row.level = Widget.CreateText(row, "QuestCompletionGuideFontSmall", "RIGHT")
+    row.level = Widget.CreateText(row, "TheQuestOneFontSmall", "RIGHT")
     row.level:SetPoint("LEFT", SPACE.s12, 0)
     row.level:SetWidth(LEVEL_WIDTH)
-    row.tag = Widget.CreateText(row, "QuestCompletionGuideFontSmall", "RIGHT")
+    row.tag = Widget.CreateText(row, "TheQuestOneFontSmall", "RIGHT")
     row.tag:SetPoint("RIGHT", -Widget.ROW_PAD, 0)
     row.tag:SetWidth(TAG_WIDTH)
-    row.name = Widget.CreateText(row, "QuestCompletionGuideFontBody")
+    row.name = Widget.CreateText(row, "TheQuestOneFontBody")
     row.name:SetPoint("LEFT", row.level, "RIGHT", SPACE.s8, 0)
     row.name:SetPoint("RIGHT", row.tag, "LEFT", -SPACE.s8, 0)
 end
@@ -348,7 +348,7 @@ end
 local function createFrame()
     if not groups then buildGroups() end
     local links = QCG.WindowLinks and QCG:WindowLinks("quests") -- a new file: missing until the game is restarted
-    frame = Widget.Window:New(UIParent, { name = "QuestCompletionGuideList", title = "Quests",
+    frame = Widget.Window:New(UIParent, { name = "TheQuestOneList", title = "Quests",
         buttons = links,
         width = Widget.MAIN_WIDTH, height = Widget.MAIN_HEIGHT, stayInCombat = true, art = "Quests" })
     -- It opens in the middle and stays where you drag it: not in the row of Quartermaster's windows.

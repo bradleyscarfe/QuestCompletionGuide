@@ -47,7 +47,7 @@ end
 
 -- A line of footer text (Body).
 function Footer:AddText(side)
-	return self:Add(Widget.CreateText(self, "QuestCompletionGuideFontBody"), side)
+	return self:Add(Widget.CreateText(self, "TheQuestOneFontBody"), side)
 end
 
 -- Places the shown items: the left ones left to right, the right ones right to left, all centred on the 20 line

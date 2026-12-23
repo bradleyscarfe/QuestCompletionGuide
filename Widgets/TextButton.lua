@@ -25,7 +25,7 @@ end
 
 function TextButton:Init(text, width, onClick, height)
 	self:SetHeight(height or Widget.BUTTON_HEIGHT)
-	self.label = self:CreateFontString(nil, "OVERLAY", "QuestCompletionGuideFontBody")
+	self.label = self:CreateFontString(nil, "OVERLAY", "TheQuestOneFontBody")
 	self.label:SetPoint("CENTER")
 	self:SetFontString(self.label)
 	self.fixedWidth = width

@@ -52,11 +52,11 @@ function Heading:Init(onClick, inset, style)
 		titleX = inset + CHEVRON_BOX + Widget.SPACE.s6
 	end
 	self.titleX = titleX
-	self.title = Widget.CreateText(self, boxed and "QuestCompletionGuideFontH1" or "QuestCompletionGuideFontSubtitle")
+	self.title = Widget.CreateText(self, boxed and "TheQuestOneFontH1" or "TheQuestOneFontSubtitle")
 	self.title:SetPoint("LEFT", titleX, 0)
 	Widget.SetTextColor(self.title, COLORS.text)
-	self.note = Widget.CreateText(self, "QuestCompletionGuideFontSmall")
-	self.value = Widget.CreateText(self, "QuestCompletionGuideFontBody", "RIGHT")
+	self.note = Widget.CreateText(self, "TheQuestOneFontSmall")
+	self.value = Widget.CreateText(self, "TheQuestOneFontBody", "RIGHT")
 	self.value:SetPoint("RIGHT", -(boxed and Widget.SPACE.s10 or inset), 0)
 	self.line = Widget.CreateTexture(self, "BORDER")
 	self.line:SetPoint("BOTTOMLEFT", boxed and 0 or inset, 0)

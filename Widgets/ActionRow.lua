@@ -32,7 +32,7 @@ end
 
 -- A line of Body text in the row (a count or a note beside the buttons).
 function ActionRow:AddText(side)
-	return self:Add(Widget.CreateText(self, "QuestCompletionGuideFontBody"), side)
+	return self:Add(Widget.CreateText(self, "TheQuestOneFontBody"), side)
 end
 
 function ActionRow:Layout()

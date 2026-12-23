@@ -30,7 +30,7 @@ local GAP = Widget.SPACE.s6
 local function PaintFilter(tab)
 	local active = tab.active
 	tab.face:SetShown(active)
-	tab.label:SetFontObject(active and "QuestCompletionGuideFontBodyMedium" or "QuestCompletionGuideFontBody")
+	tab.label:SetFontObject(active and "TheQuestOneFontBodyMedium" or "TheQuestOneFontBody")
 	Widget.SetTextColor(tab.label, active and COLORS.accent or tab.hovered and COLORS.text or COLORS.textMuted)
 end
 
@@ -53,7 +53,7 @@ function Toolbar:SetFilters(filters, selected, onPick)
 			Widget.PlaceSlices(tab.face, tab)
 			Widget.PaintSlices(tab.face, COLORS.accentWash, COLORS.selected)
 			function tab.face:SetShown(shown) Widget.ShowSlices(self, shown) end
-			tab.label = Widget.CreateText(tab, "QuestCompletionGuideFontBody", "CENTER")
+			tab.label = Widget.CreateText(tab, "TheQuestOneFontBody", "CENTER")
 			tab.label:SetPoint("CENTER")
 			tab:SetScript("OnEnter", function(t) t.hovered = true PaintFilter(t) end)
 			tab:SetScript("OnLeave", function(t) t.hovered = false PaintFilter(t) end)
@@ -68,7 +68,7 @@ function Toolbar:SetFilters(filters, selected, onPick)
 			self.filters[i] = tab
 		end
 		tab.key = info.key
-		tab.label:SetFontObject("QuestCompletionGuideFontBodyMedium") -- measured at the active weight, so tabs never move
+		tab.label:SetFontObject("TheQuestOneFontBodyMedium") -- measured at the active weight, so tabs never move
 		tab.label:SetText(info.text)
 		tab:SetWidth(ceil(tab.label:GetStringWidth()) + 2 * TAB_PAD)
 		tab:ClearAllPoints()

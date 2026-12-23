@@ -44,7 +44,7 @@ function Obj:SetAlpha(a) self.alpha = a end
 function Obj:SetJustifyH(j) self.justify = j end
 function Obj:SetWordWrap(on) self.nowrap = not on end
 local function look(o)
-    local font = fonts[o.font] or fonts.QuestCompletionGuideFontBody
+    local font = fonts[o.font] or fonts.TheQuestOneFontBody
     return font.size, font.file, o.tint or font.tint
 end
 local function strip(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
@@ -70,7 +70,7 @@ function Obj:GetStringHeight() return #self:Wrapped() * look(self) end
 ]==]
 local dump = [==[
 local QCG = ns
-setfenv(assert(loadfile(scenario)), setmetatable({ QCG = QCG, vec = vec, fire = fire, runTimers = runTimers, FRAMES = FRAMES, frame = function() return QuestCompletionGuideGuide end }, { __index = _G, __newindex = _G }))(key)
+setfenv(assert(loadfile(scenario)), setmetatable({ QCG = QCG, vec = vec, fire = fire, runTimers = runTimers, FRAMES = FRAMES, frame = function() return TheQuestOneGuide end }, { __index = _G, __newindex = _G }))(key)
 local F, MARGIN = _G[window], 24
 F.points = {}
 local rect
@@ -96,7 +96,7 @@ local Z = { BACKGROUND = 0, BORDER = 20, ARTWORK = 40, OVERLAY = 60 }
 local STRATA = { DIALOG = 100000 }
 local html = {}
 local function esc(t) return (t:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub("|c%x%x(%x%x%x%x%x%x)", '<span style="color:#%1">'):gsub("|r", "</span>")) end
-local items = QuestCompletionGuideButtons
+local items = TheQuestOneButtons
 for _, o in ipairs(made) do
     local on, clip, strata, alpha, p = o.shown ~= false, nil, 0, o.alpha or 1, o.parent
     while p and p ~= F and p ~= items do
@@ -104,7 +104,7 @@ for _, o in ipairs(made) do
         clip, strata, alpha = clip or p.clips, strata ~= 0 and strata or STRATA[p.strata] or 0, alpha * (p.alpha or 1)
         p = p.parent
     end
-    if on and p and (p == F or F == QuestCompletionGuideGuide) and o.layer and o.layer ~= "HIGHLIGHT" then
+    if on and p and (p == F or F == TheQuestOneGuide) and o.layer and o.layer ~= "HIGHLIGHT" then
         local x, y, w, h = rect(o)
         local holder = o.parent
         local z = strata + (p == items and 5000 or 0) + holder:GetFrameLevel() * 100 + (Z[o.layer] or 40) + o.sub + 10
@@ -117,7 +117,7 @@ for _, o in ipairs(made) do
             local paint = rgba(o.tint or { 1, 1, 1 })
             if o.fade then paint = ("linear-gradient(%s,%s,%s)"):format(o.fade[1] == "VERTICAL" and "to top" or "to right", rgba(o.fade[2]), rgba(o.fade[3])) end
             local name = tostring(o.tex):match("[^\\]+$")
-            if not tostring(o.tex):find("QuestCompletionGuide") then
+            if not tostring(o.tex):find("TheQuestOne") then
                 html[#html + 1] = ('<div style="%sbackground:linear-gradient(135deg,#7a5aa0,#3c2a55)"></div>'):format(style) -- an item's picture
             elseif name == "White" then
                 html[#html + 1] = ('<div style="%sbackground:%s"></div>'):format(style, paint)
