@@ -43,17 +43,17 @@ local function mapName(map)
 end
 
 -- The game's own flight points that this character can use and has discovered, or nil when this
--- client doesn't list them.
+-- client doesn't list them. None at all counts as that: everyone knows the one at home, so then the
+-- game hasn't told us yet.
 local function gameNodes()
     if not (C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap) then return end
     local faction = Enum and Enum.FlightPathFaction or { Neutral = 0, Horde = 1, Alliance = 2 }
     local mine = UnitFactionGroup("player") == "Horde" and faction.Horde or faction.Alliance
-    local maps, seen, out, any = {}, {}, {}, false
+    local maps, seen, out = {}, {}, {}
     for _, map in pairs(QCG.AreaToMap) do maps[map] = true end
     for map in pairs(maps) do
         local ok, nodes = pcall(C_TaxiMap.GetTaxiNodesForMap, map)
         for _, n in ipairs(ok and nodes or {}) do
-            any = true
             local x, y = n.position.x, n.position.y
             -- A map also lists the rest of its continent's, off its edges; "zz" ones are retired.
             if not seen[n.nodeID] and x >= 0 and x <= 1 and y >= 0 and y <= 1 and not n.name:find("^zz") then
@@ -64,7 +64,7 @@ local function gameNodes()
             end
         end
     end
-    return any and out or nil
+    return #out > 0 and out or nil
 end
 
 -- Flight points to use. The game's list says which are discovered; our data says who and where
@@ -234,11 +234,14 @@ function QCG:BoardText(leg, paint)
     return "the " .. leg.how:lower() .. " at " .. paint("place", leg.from.name)
 end
 
--- A flight point discovered: work it all out again.
+-- A flight point discovered, or Re-plan: work it all out again.
+function QCG:ForgetRoutes()
+    net = nil
+    wipe(routes)
+end
 local watch = CreateFrame("Frame")
 for _, e in ipairs({ "TAXI_NODE_STATUS_CHANGED", "TAXIMAP_OPENED", "PLAYER_ENTERING_WORLD" }) do pcall(watch.RegisterEvent, watch, e) end
 watch:SetScript("OnEvent", function()
-    net = nil
-    wipe(routes)
+    QCG:ForgetRoutes()
     if QCG.db then QCG:Invalidate() end
 end)

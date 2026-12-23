@@ -40,6 +40,10 @@ def load(name, default=None):
 qdb = load("Quest.json")
 npcs = load("Npc.json")
 objs = load("Object.json")
+# A spawn table with zone 1 (Dun Morogh) alone was packed as a plain list, being keyed 1 to n.
+for ent in list(npcs.values()) + list(objs.values()):
+    if isinstance(ent.get("spawns"), list):
+        ent["spawns"] = {str(i): pts for i, pts in enumerate(ent["spawns"], 1) if pts}
 items = load("Item.json")
 qc = load("qc.json", {})
 att = load("att.json", {})
@@ -586,15 +590,23 @@ def camps(pts):
     return out
 
 
+# QuestieDB's own "areas" for places that no zone's map shows: their positions are on a map of a
+# continent or of the world. AreaID -> UiMapID; the addon turns them into places of the nearest zone.
+wide_areas = {}
+zone_src = os.path.join(SRC, "areaIdToUiMapId.lua")
+if os.path.exists(zone_src):
+    for a, m in re.findall(r"\[(\d+)\] = (\d+),\s*--[^\n]*\b(?:continent|world) map", open(zone_src, encoding="utf-8").read()):
+        wide_areas[int(a)] = int(m)
+
+
 def spawns(ent):
     out = {}
     sp = ent.get("spawns") or {}
-    if isinstance(sp, list):
-        sp = {}
     for zone, pts in sp.items():
         pts = [p for p in pts if isinstance(p, list) and len(p) >= 2 and p[0] is not None and p[1] is not None]
         if pts:
-            out[int(zone)] = [c for p in camps(pts) for c in (round(p[0], 1), round(p[1], 1))]  # x1,y1,x2,y2,...
+            fine = 2 if int(zone) in wide_areas else 1  # a percent of a continent is hundreds of yards
+            out[int(zone)] = [c for p in camps(pts) for c in (round(p[0], fine), round(p[1], fine))]  # x1,y1,x2,y2,...
     return out
 
 
@@ -692,7 +704,6 @@ for fname, var, data, fields in (
 # an instance's NPCs get no pin on the outdoor map (their coordinates are inside the instance).
 
 area_map = {}
-zone_src = os.path.join(SRC, "areaIdToUiMapId.lua")
 if os.path.exists(zone_src):
     ztext = open(zone_src, encoding="utf-8").read()
     for block in re.findall(r"ZoneDB\.private\.(areaIdToUiMapId\w*) = \[\[return \{(.*?)\}\]\]", ztext, re.S):
@@ -712,6 +723,8 @@ with open(os.path.join(REPO, "Data", "Zones.lua"), "w", encoding="utf-8") as f:
     f.write(HDR)
     f.write("-- AreaID -> UiMapID of the world map that shows it.\n")
     f.write("QCG.AreaToMap={" + ",".join(f"[{a}]={area_map[a]}" for a in sorted(used_areas) if area_map.get(a)) + "}\n")
+    f.write("-- Not areas, but places no zone's map shows, on the map of a continent or the world.\n")
+    f.write("QCG.WideAreas={" + ",".join(f"[{a}]={m}" for a, m in sorted(wide_areas.items()) if a in used_areas) + "}\n")
 report["Area with no outdoor map"] = sorted(a for a in used_areas if not area_map.get(a))
 
 # ---------------------------------------------------------------- flight masters
@@ -739,8 +752,6 @@ CELL_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
 def cells_by_map(ent):
     out = collections.defaultdict(set)
     sp = ent.get("spawns") or {}
-    if isinstance(sp, list):
-        return {}
     for zone, pts in sp.items():
         m = area_map.get(int(zone))
         if not m:

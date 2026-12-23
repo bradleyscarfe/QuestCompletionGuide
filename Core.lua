@@ -1114,6 +1114,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
             safeRegister(e)
         end
         QCG.db.kills = nil -- our own kill counts, no longer kept: the game gives them
+        if QCG.SettleWideAreas then try("placing what no zone's map shows", QCG.SettleWideAreas, QCG) end
         try("reading the character", readPlayer)
         try("reading completed quests", readCompleted)
         try("reading the quest log", readLog)

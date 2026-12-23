@@ -519,6 +519,38 @@ end
 io.write(("travelled: %d steps, %d rides, left %d, %.2fs\n"):format(steps, rides, #QCG:GuideSteps(), os.clock() - t0))
 assert(rides > 0 and #QCG:GuideSteps() == 0)
 
+-- Every place is in a zone, also those only a continent's map shows, and where it really is.
+do
+    local left, moved = 0, 0
+    for _, list in ipairs({ { QCG.Npcs, 3 }, { QCG.Objects, 2 } }) do
+        for _, rec in pairs(list[1]) do
+            for area, points in pairs(rec[list[2]] or {}) do
+                if QCG.WideAreas[area] then left = left + 1 end
+                for i = 1, #points - 1, 2 do
+                    local x, y = points[i], points[i + 1]
+                    if QCG.AreaToMap[area] and (x < 0 or x > 100 or y < 0 or y > 100) then
+                        moved = moved + 1
+                        assert(QCG:WorldPos(QCG.AreaToMap[area], x, y), "a place off a map's edge has no position")
+                    end
+                end
+            end
+        end
+    end
+    local map, x, y = QCG:EnderOf(84137) -- handed in on an island south of Tanaris
+    local _, north, west = QCG:WorldPos(map, x, y)
+    assert(left == 0 and moved > 0 and math.abs(north + 11628) < 5 and math.abs(west + 4663) < 5, "a place only the world map shows is lost")
+    -- No zone's people went missing: of those who start or end a quest, only a few have no known place.
+    local known, unknown = 0, 0
+    for qid, q in pairs(QCG.Quests) do
+        if q[QCG.QuestFields.en_npc] and QCG:Status(qid) ~= "unavailable" then
+            local m, _, _, area = QCG:EnderOf(qid)
+            if m or area then known = known + 1 else unknown = unknown + 1 end
+        end
+    end
+    io.write("hand-ins with a place: ", known, ", without: ", unknown, "\n")
+    assert(unknown < 80, "hand-ins without a place: " .. unknown)
+end
+
 -- Wherever you are, a step in another zone comes with the trip there: from every map, with the flight
 -- points known and with none, after a login and after Re-plan. In its own zone there is no walk.
 LOG, READY, FLAGGED = {}, {}, {}

@@ -364,7 +364,7 @@ local function nearestSpawn(kind, id, near)
 end
 
 local function pickUpSpot(qid)
-    local kind, id, map, x, y = QCG:StarterOf(qid)
+    local kind, id, map, x, y, area = QCG:StarterOf(qid)
     if kind == "item" then
         local item = QCG.Items[id]
         local npc = item and item[2] and item[2][1]
@@ -374,7 +374,7 @@ local function pickUpSpot(qid)
         return { label = label }
     end
     local name = kind == "npc" and QCG:NpcName(id) or kind == "obj" and QCG:ObjectName(id) or "?"
-    return spot(map, x, y, name) or { label = name }
+    return spot(map, x, y, name) or { label = name, area = area }
 end
 
 -- The objective lines of a quest in the log: { text, finished, type } each.
@@ -633,8 +633,8 @@ function QCG:ObjectiveDone(qid, target)
 end
 
 local function turnInSpot(qid)
-    local map, x, y, _, name = QCG:EnderOf(qid)
-    return spot(map, x, y, name or "?") or { label = name or "?" }
+    local map, x, y, area, name = QCG:EnderOf(qid)
+    return spot(map, x, y, name or "?") or { label = name or "?", area = area }
 end
 
 ---------------------------------------------------------------------- ordering
@@ -2065,7 +2065,8 @@ function QCG:StopLines(stop, current)
         if not (kind and name and name ~= "?") then giver = nil; return unknown end
         if not (giver and giver.giver == kind .. name) then
             choices()
-            giver = { icon = kind == "obj" and "use" or "talk", giver = kind .. name, done = true, x = x, names = kind == "npc" and { name } or nil,
+            local lost = not (x.spot and x.spot.map) -- in a dungeon, or not in the data
+            giver = { note = lost and (x.spot.area and "In " .. self:ZoneName(x.spot.area) or "Not known where") or nil, icon = kind == "obj" and "use" or "talk", giver = kind .. name, done = true, x = x, names = kind == "npc" and { name } or nil,
                 text = painted(kind == "obj" and "object" or "friend", name) }
             lines[#lines + 1] = giver
         end
@@ -2200,7 +2201,7 @@ local function sections(steps, stop)
             return
         end
         if lines[1] and lines[1].giver then -- the name is the header, with the zone under it
-            lines[1].note, lines[1].warn = away, true
+            lines[1].note, lines[1].warn = away or lines[1].note, true
             out[#out + 1] = { current = current, lines = lines }
             return
         end
@@ -2350,6 +2351,7 @@ end
 -- Plans again after a quest was skipped or put back.
 local function planAgain()
     GameTooltip:Hide()
+    if QCG.ForgetRoutes then QCG:ForgetRoutes() end
     QCG:GuidePlan(QCG.db.guideZone, true)
     QCG:RefreshGuide()
     QCG:UpdateGuideTarget()

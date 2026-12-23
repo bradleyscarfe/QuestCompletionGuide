@@ -19,31 +19,107 @@ function QCG:WorldPos(map, x, y)
     if not (map and x and y and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return end
     local key = map .. ":" .. x .. ":" .. y
     local c = worldCache[key]
-    if c == nil then
-        local ok, cont, pos = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x / 100, y / 100))
-        if ok and cont and pos then
+    if not c then
+        if x < 0 or x > 100 or y < 0 or y > 100 then -- off the map's edge: carried on from two spots on it
+            local cont, n1, w1 = self:WorldPos(map, 0, 0)
+            local _, n2, w2 = self:WorldPos(map, 50, 50)
+            if not n2 then return end
+            c = { cont, n1 + (n2 - n1) * y / 50, w1 + (w2 - w1) * x / 50 }
+        else
+            local ok, cont, pos = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x / 100, y / 100))
+            if not (ok and cont and pos) then return end -- asked again next time: it may not be loaded yet
             local north, west = pos:GetXY()
             c = { cont, north, west }
-        else
-            c = false
         end
         worldCache[key] = c
     end
-    if c then return c[1], c[2], c[3] end
+    return c[1], c[2], c[3]
+end
+
+-- What the map of the world covers of each continent, in yards: { width, height, its left edge (west),
+-- its top edge (north) }. The game gives no world positions for that map itself.
+local AZEROTH = 947
+local ON_AZEROTH = {
+    [0] = { 44688.53, 29795.12, 32601.03, 9894.93 }, -- Eastern Kingdoms, the right half
+    [1] = { 44878.66, 29916.10, 8723.96, 14824.53 }, -- Kalimdor, the left half
+}
+
+-- Places on the map of a continent or the world (QCG.WideAreas), which no zone's map shows, become
+-- places of the nearest zone, off its map's edge where they are outside it. So the rest of the addon
+-- only knows places in zones. Done once, after login.
+function QCG:SettleWideAreas()
+    local zones = {}
+    for area, map in pairs(self.AreaToMap) do
+        local z = zones[map]
+        if z then
+            z.area = math.min(z.area, area)
+        else
+            local cont, top, left = self:WorldPos(map, 0, 0)
+            local _, bottom, right = self:WorldPos(map, 100, 100)
+            if bottom and top ~= bottom and left ~= right then
+                zones[map] = { area = area, cont = cont, top = top, left = left, bottom = bottom, right = right }
+            end
+        end
+    end
+    local function settle(map, x, y)
+        local cont, north, west
+        if map == AZEROTH then
+            cont = x < 50 and 1 or 0
+            local c = ON_AZEROTH[cont]
+            north, west = c[4] - c[2] * y / 100, c[3] - c[1] * x / 100
+        else
+            cont, north, west = self:WorldPos(map, x, y)
+        end
+        local best, bestOff, bestX, bestY
+        for _, z in pairs(cont and zones or {}) do
+            if z.cont == cont then
+                local zx, zy = (z.left - west) / (z.left - z.right) * 100, (z.top - north) / (z.top - z.bottom) * 100
+                -- Yards outside its map; inside several, the one it is most in the middle of.
+                local out = sqrt((math.max(0, -zx, zx - 100) / 100 * (z.left - z.right)) ^ 2
+                    + (math.max(0, -zy, zy - 100) / 100 * (z.top - z.bottom)) ^ 2)
+                local off = out > 0 and out or math.max(math.abs(zx - 50), math.abs(zy - 50)) / 50 - 1
+                if not best or off < bestOff or off == bestOff and z.area < best.area then best, bestOff, bestX, bestY = z, off, zx, zy end
+            end
+        end
+        return best and best.area, bestX, bestY
+    end
+    for _, list in ipairs({ { self.Npcs, 3 }, { self.Objects, 2 } }) do
+        for _, rec in pairs(list[1]) do
+            local spawns = rec[list[2]]
+            for wide, map in pairs(spawns and self.WideAreas or {}) do
+                local points = spawns[wide]
+                for i = 1, #(points or {}) - 1, 2 do
+                    local area, x, y = settle(map, points[i], points[i + 1])
+                    if area then
+                        spawns[wide] = nil
+                        spawns[area] = spawns[area] or {}
+                        table.insert(spawns[area], x)
+                        table.insert(spawns[area], y)
+                    end
+                end
+            end
+        end
+    end
 end
 
 -- The player's world position, or nil inside instances and where the map has no position.
 function QCG:PlayerWorldPos()
     local map = C_Map.GetBestMapForUnit("player")
-    if not map then return end
-    local pos = C_Map.GetPlayerMapPosition(map, "player")
-    if not pos then return end
-    local px, py = pos:GetXY()
-    if not px or (px == 0 and py == 0) then return end
-    local ok, cont, w = pcall(C_Map.GetWorldPosFromMapPos, map, pos)
-    if not (ok and cont and w) then return end
-    local north, west = w:GetXY()
-    return cont, north, west
+    local pos = map and C_Map.GetPlayerMapPosition(map, "player")
+    local px, py
+    if pos then px, py = pos:GetXY() end
+    if px and not (px == 0 and py == 0) then
+        local ok, cont, w = pcall(C_Map.GetWorldPosFromMapPos, map, pos)
+        if ok and cont and w then
+            local north, west = w:GetXY()
+            return cont, north, west
+        end
+    end
+    -- Off the edge of every zone's map, such as on an island nothing shows.
+    if UnitPosition and IsInInstance and not IsInInstance() then
+        local north, west, _, cont = UnitPosition("player")
+        if north and cont and not (north == 0 and west == 0) then return cont, north, west end
+    end
 end
 
 -- Yards between two world positions; nil when they are on different continents.
@@ -276,7 +352,7 @@ function TargetProvider:RefreshAllData()
     self:RemoveAllData()
     if not target then return end
     local map = self:GetMap():GetMapID()
-    if map == target.map then
+    if map == target.map and target.x >= 0 and target.x <= 100 and target.y >= 0 and target.y <= 100 then
         self:GetMap():AcquirePin(TARGET_TEMPLATE, target)
     end
 end

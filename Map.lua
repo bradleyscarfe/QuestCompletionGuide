@@ -17,13 +17,15 @@ local function addGiver(kind, id, qid)
             if not pins then pins = {}; byMap[map] = pins end
             for i = 1, #points - 1, 2 do -- flat: x1, y1, x2, y2, ...
                 local x, y = points[i], points[i + 1]
-                local key = kind .. id .. ":" .. x .. ":" .. y
-                local giver = pins[key]
-                if not giver then
-                    giver = { kind = kind, id = id, x = x, y = y, quests = {} }
-                    pins[key] = giver
+                if x >= 0 and x <= 100 and y >= 0 and y <= 100 then
+                    local key = kind .. id .. ":" .. x .. ":" .. y
+                    local giver = pins[key]
+                    if not giver then
+                        giver = { kind = kind, id = id, x = x, y = y, quests = {} }
+                        pins[key] = giver
+                    end
+                    giver.quests[#giver.quests + 1] = qid
                 end
-                giver.quests[#giver.quests + 1] = qid
             end
         end
     end
