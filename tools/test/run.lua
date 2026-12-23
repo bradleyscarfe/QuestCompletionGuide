@@ -1107,6 +1107,49 @@ do
     for i = 2, 8 do UNITS["nameplate" .. i].dead = true; fire("NAME_PLATE_UNIT_REMOVED", "nameplate" .. i); UNITS["nameplate" .. i] = nil end
     look(1)
     assert(#rows == 1)
+    -- A click on the radar looks for them by name, all of them after a few clicks, and lists who it finds.
+    local scanner = QuestCompletionGuideScan
+    local function press(there) -- as the game runs the macro: `there` = name -> the unit it gets
+        scanner.scripts.PostClick(scanner, "LeftButton", true)
+        local asked = {}
+        for line in scanner.attributes.macrotext1:gmatch("[^\n]+") do
+            local name = line:match("^/targetexact (.+)$")
+            if name then asked[name] = true; UNITS.target = there[name] or UNITS.target
+            else assert(line == SLASH_QUESTCOMPLETIONGUIDEFOUND1); SlashCmdList.QUESTCOMPLETIONGUIDEFOUND("") end
+        end
+        assert(#scanner.attributes.macrotext1 <= 255)
+        scanner.scripts.PostClick(scanner, "LeftButton", false)
+        UNITS.target = nil
+        runTimers(); look(1)
+        return asked
+    end
+    UNITS.nameplate1.dead = true; look(1); fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+    assert(#rows == 0 and scanner.shown)
+    press({})
+    assert(radar.hint.shown and radar.hint:GetText() == "None near", "a scan that finds nobody doesn't say so")
+    look(4)
+    assert(not radar.hint.shown)
+    local all, there = {}, {}
+    for i, id in ipairs(mobs) do all[QCG:NpcName(id)] = true end
+    for i = 2, 3 do there[QCG:NpcName(mobs[i])] = { guid = "Creature-0-1-2-3-" .. mobs[i] .. "-0000AB" .. i, dead = i == 3 } end
+    for name in pairs(press(there)) do all[name] = nil end
+    assert(#rows == 1 and rows[1].id == "n" .. mobs[2] and rows[1].portrait.shown and not radar.hint.shown, "what the scan found isn't listed, or a dead one is")
+    local many = {}
+    for id in pairs(QCG.Npcs) do if #many < 30 then many[#many + 1] = id; wantedNow["n" .. id] = true; all[QCG:NpcName(id)] = true end end
+    look(1)
+    for _ = 1, 12 do for name in pairs(press({})) do all[name] = nil end end
+    assert(next(all) == nil, "never looks for " .. tostring(next(all)))
+    for _, id in ipairs(many) do wantedNow["n" .. id] = nil end
+    for i = 1, 4 do wantedNow["n" .. mobs[i]] = true end
+    fire("PLAYER_REGEN_DISABLED")
+    assert(not scanner.shown, "the radar takes clicks in a fight")
+    combat = true; look(1); combat = false; fire("PLAYER_REGEN_ENABLED"); look(1)
+    assert(scanner.shown, "no scanning after a fight")
+    x = here[2]; here = { spotNow.map, x + 30, spotNow.y }; look(1)
+    assert(not scanner.shown and #rows == 0, "the scan button stays without the radar")
+    here, UNITS.nameplate1.dead = { spotNow.map, x, spotNow.y }, nil
+    fire("NAME_PLATE_UNIT_ADDED", "nameplate1"); look(1)
+    assert(#rows == 1)
     -- Nobody there: it says so, and the row goes.
     fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
     targetNow, said = false, 0

@@ -72,7 +72,8 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   rares the game marks on the minimap. It finds mobs by their nameplates, and as far as those reach (about
   40 yards), so while the radar is up it turns enemy nameplates on, and puts them back as you had them
   after (Filters > Radar). The five nearest are listed, nearest first, until they are dead or out of
-  range, and a click on one targets it. Clicking a quest, a map pin or a line of the guide that names
+  range, and a click on one targets it. Out of a fight a click on the radar looks for the step's mobs by
+  name, without a nameplate or the mouse on them: it targets one of each kind that is near and lists it. Clicking a quest, a map pin or a line of the guide that names
   nobody points the compass there instead, until you arrive or click its marker on the world map. `/qcg
   compass` turns it on or off.
 - Click a line that names an NPC or mobs to target the nearest of them. On a later step, with

@@ -1,7 +1,8 @@
 --[[ The compass and the radar, at the top of the screen. The compass's needle points the way to the
 waypoint (Nav.lua) and its card turns with you, so straight ahead is up. Where you search for what the
 guide's step wants it becomes a radar, and what the step is after that shows up near you is listed under it
-with its portrait. Only the mobs in that list take the mouse: a click targets them. ]]--
+with its portrait. Only the mobs in that list take the mouse, where a click targets them, and the radar, where a
+click looks for them by name. ]]--
 local ADDON, QCG = ...
 if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
 local Widget, Anim = QCG.UI.Widget, QCG.UI.Anim
@@ -11,6 +12,7 @@ local MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
 local SIZE = 116 -- across
 local FADE, SLIDE = 0.25, 12 -- seconds to come and go, and how far it slides down as it does
 local SWEEP = 2.4 -- seconds for the radar to go round once
+local RUSH, TOLD = 0.6, 2.5 -- seconds it goes round four times as fast after a click, and says that nobody is near
 local LOOK, SCAN = 0.05, 0.25 -- seconds between looks at where you are, and at what is near you
 local RANGE = 40 -- yards you go from where you last saw a mob before it is out of range
 local LINGER = 2 -- seconds a thing to use stays listed after it was last seen, or a mob where the game gives no position
@@ -22,6 +24,7 @@ local mode -- what it is, or is fading to: "compass", "radar" or nothing
 local fight = false -- in one, with mobs in the list: they keep their places, as their buttons can't move
 local bearing, turned -- the way to go, from north; the needle's angle on the screen
 local swept = 0
+local rushUntil, noneUntil = 0, 0 -- after a click on the radar: it goes round faster, and says that it found nobody
 
 ---------------------------------------------------------------------- the frame
 local function picture(parent, name, color, layer)
@@ -81,7 +84,6 @@ local function create()
     radar.sweep = picture(radar, "RadarSweep", COLORS.accent, "OVERLAY")
     radar.hint = Widget.CreateText(radar, "QuestCompletionGuideFontSmall", "CENTER")
     radar.hint:SetPoint("TOP", face, "BOTTOM", 0, -SPACE.s8)
-    radar.hint:SetText("Turn on enemy nameplates to find mobs")
     radar.hint:Hide()
     local rim = part(2)
     rim:SetAlpha(1)
@@ -333,8 +335,9 @@ local function about(u)
     return yards ~= nil and yards <= RANGE
 end
 
--- Lays the buttons that target (Buttons.lua) over the mobs in the list, once they are in their places.
-local function cover()
+-- Lays the buttons (Buttons.lua) over the mobs in the list, once they are in their places, to target them, and over
+-- the radar, to look for more. That one goes when a fight is `starting`.
+local function cover(starting)
     if fight or not QCG.CoverRadar then return end
     local over = {}
     for _, r in ipairs(mode == "radar" and rows or {}) do
@@ -345,6 +348,14 @@ local function cover()
         end
     end
     QCG:CoverRadar(over)
+    local names, had = {}, {}
+    for id in pairs(mode == "radar" and not starting and QCG:WantedNear() or {}) do
+        local name = id:sub(1, 1) == "n" and QCG:NpcName(tonumber(id:sub(2)))
+        if name and not had[name] then had[name] = true; names[#names + 1] = name end
+    end
+    table.sort(names)
+    local left, top = face:GetLeft(), face:GetTop()
+    if left and top then QCG:CoverScan(names, left, top, SIZE) end
 end
 
 -- A click that found nobody: it is not there any more, or not near enough to target.
@@ -367,7 +378,8 @@ local function nearest()
     return out
 end
 
-local function scan()
+-- `keep`: leave the buttons as they are.
+local function scan(keep)
     local wanted = mode == "radar" and QCG:WantedNear() or nil
     for _, u in pairs(known) do u.unit, u.plate = nil, nil end -- a unit can be another one by now
     if wanted then
@@ -391,8 +403,22 @@ local function scan()
     for _, u in ipairs(near) do if listed[u.guid] then enlist(u) end end
     sort(place)
     local off = C_CVar and (C_CVar.GetCVar("nameplateShowEnemies") == "0" or C_CVar.GetCVar("nameplateShowAll") == "0")
-    radar.hint:SetShown(#rows == 0 and off or false)
-    cover()
+    local none = GetTime() < noneUntil
+    radar.hint:SetText(none and "None near" or "Turn on enemy nameplates to find mobs")
+    radar.hint:SetShown(#rows == 0 and (none or off) or false)
+    if not keep then cover() end
+end
+
+-- The click on the radar has targeted one, or nobody new: into the list with it, before it looks for the next.
+function QCG.ScanHit()
+    if mode == "radar" then scan(true) end
+end
+
+function QCG.RadarPressed()
+    rushUntil = GetTime() + RUSH
+    C_Timer.After(0.3, function()
+        if mode == "radar" and #rows == 0 then noneUntil = GetTime() + TOLD end
+    end)
 end
 
 ---------------------------------------------------------------------- nameplates
@@ -447,7 +473,7 @@ local function fightStarts()
         if r.leaving then gone(r) end
     end
     arrange()
-    cover()
+    cover(true)
     fight = #rows > 0
     for _, r in ipairs(rows) do r.fixed = true end
 end
@@ -557,7 +583,7 @@ events:SetScript("OnUpdate", function(_, elapsed)
         end
     end
     if radar:IsShown() then
-        swept = (swept + elapsed / SWEEP) % 1
+        swept = (swept + elapsed / SWEEP * (GetTime() < rushUntil and 4 or 1)) % 1
         radar.sweep:SetRotation(-swept * 2 * pi)
     end
 end)

@@ -297,6 +297,61 @@ function QCG:CoverRadar(over)
     end
 end
 
+-- The radar itself: a click asks the game to target what the step is after by name, one after the other. That needs
+-- no nameplate and no mouse on it, only one near enough for the game to know of. After each the macro stops at
+-- SCAN_HIT, for the radar to note who it got. Not in a fight, where it would take your target away.
+local SCAN_HIT = "/qcgf"
+local scanner, scanFrom = nil, 0
+SLASH_QUESTCOMPLETIONGUIDEFOUND1 = SCAN_HIT
+SlashCmdList.QUESTCOMPLETIONGUIDEFOUND = function() if QCG.ScanHit then QCG.ScanHit() end end
+
+-- As many of the names as fit, from the one after the last click's last; and how many that is.
+local function scanMacro(names)
+    local text, n = nil, 0
+    for i = 1, #names do
+        local line = "/targetexact " .. names[(scanFrom + i - 1) % #names + 1] .. "\n" .. SCAN_HIT
+        local more = text and text .. "\n" .. line or line
+        if #more > MACRO_LIMIT then break end
+        text, n = more, i
+    end
+    return text, n
+end
+
+-- Lays the button over the radar, `size` across, to look for `names`; without any it goes.
+function QCG:CoverScan(names, left, top, size)
+    if InCombatLockdown() then return end
+    if #names == 0 then
+        if scanner then scanner:Hide() end
+        return
+    end
+    if not scanner then
+        scanner = CreateFrame("Button", "QuestCompletionGuideScan", UIParent, "SecureActionButtonTemplate")
+        scanner:SetFrameStrata("LOW")
+        scanner:SetFrameLevel(40)
+        scanner:RegisterForClicks("LeftButtonUp", "LeftButtonDown")
+        scanner:SetAttribute("useOnKeyDown", false)
+        scanner:SetAttribute("type1", "macro")
+        if scanner.SetPassThroughButtons then pcall(scanner.SetPassThroughButtons, scanner, "RightButton") end
+        local light = Widget.CreateTexture(scanner, "HIGHLIGHT", 0, Widget.MEDIA .. "Disc")
+        light:SetAllPoints(scanner)
+        Widget.SetColor(light, Widget.COLORS.hover)
+        scanner:HookScript("PostClick", function(self, _, down)
+            if down then return end
+            scanFrom = scanFrom + self.count
+            QCG.RadarPressed()
+        end)
+    end
+    local macro, count = scanMacro(names)
+    if scanner.macro ~= macro then
+        scanner.macro, scanner.count = macro, count
+        scanner:SetAttribute("macrotext1", macro)
+    end
+    scanner:ClearAllPoints()
+    scanner:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    scanner:SetSize(size, size)
+    scanner:Show()
+end
+
 -- Whether the mouse is on one of them.
 function QCG.OnRadarButton()
     for _, b in ipairs(marks) do if b:IsShown() and b:IsMouseOver() then return true end end
