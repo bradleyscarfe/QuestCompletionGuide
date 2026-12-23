@@ -247,7 +247,55 @@ function QCG:CoverRows(rows, count, bottom)
     end
 end
 
-QCG.ButtonFrames, QCG.CoverFrames = buttons, covers -- for tools/test
+---------------------------------------------------------------------- targeting from the radar
+-- Buttons over the mobs the radar found (Compass.lua). These stay through a fight, as that is when you want
+-- them, so the list keeps its places until it is over.
+local marks, markHolder = {}, nil
+
+local function makeMark(i)
+    if not markHolder then
+        markHolder = CreateFrame("Frame", "QuestCompletionGuideRadarTargets", UIParent)
+        markHolder:SetSize(1, 1)
+    end
+    local b = CreateFrame("Button", nil, markHolder, "SecureActionButtonTemplate")
+    b:SetFrameStrata("LOW") -- as the radar: under every window
+    b:SetFrameLevel(40)
+    b:RegisterForClicks("LeftButtonUp", "LeftButtonDown")
+    b:SetAttribute("useOnKeyDown", false)
+    b:SetAttribute("type1", "macro")
+    if b.SetPassThroughButtons then pcall(b.SetPassThroughButtons, b, "RightButton") end -- to turn the camera
+    Widget.AddRowHighlight(b)
+    b:HookScript("PostClick", function(self, _, down)
+        if down or not self.row or IsModifierKeyDown() or UnitExists("target") then return end
+        if UIErrorsFrame then UIErrorsFrame:AddMessage(self.name .. " isn't near", 1, 0.3, 0.3) end
+        QCG.RadarMissed(self.row)
+    end)
+    marks[i] = b
+    return b
+end
+
+-- `over`: { row, name, left, top, width, height } for each.
+function QCG:CoverRadar(over)
+    if InCombatLockdown() then return end
+    for i, o in ipairs(over) do
+        local b = marks[i] or makeMark(i)
+        b.row = o.row
+        if b.name ~= o.name then
+            b.name = o.name
+            b:SetAttribute("macrotext1", targetMacro({ o.name }))
+        end
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", o.left, o.top)
+        b:SetSize(o.width, o.height)
+        b:Show()
+    end
+    for i = #over + 1, #marks do
+        marks[i].row = nil
+        marks[i]:Hide()
+    end
+end
+
+QCG.ButtonFrames, QCG.CoverFrames, QCG.RadarFrames = buttons, covers, marks -- for tools/test
 
 local watch = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED" }) do pcall(watch.RegisterEvent, watch, e) end

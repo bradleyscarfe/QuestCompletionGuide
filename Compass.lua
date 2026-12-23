@@ -1,7 +1,7 @@
 --[[ The compass and the radar, at the top of the screen. The compass's needle points the way to the
 waypoint (Nav.lua) and its card turns with you, so straight ahead is up. Where you search for what the
 guide's step wants it becomes a radar, and what the step is after that shows up near you is listed under it
-with its portrait. None of it takes the mouse. ]]--
+with its portrait. Only the mobs in that list take the mouse: a click targets them. ]]--
 local ADDON, QCG = ...
 if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
 local Widget, Anim = QCG.UI.Widget, QCG.UI.Anim
@@ -12,12 +12,14 @@ local SIZE = 116 -- across
 local FADE, SLIDE = 0.25, 12 -- seconds to come and go, and how far it slides down as it does
 local SWEEP = 2.4 -- seconds for the radar to go round once
 local LOOK, SCAN = 0.05, 0.25 -- seconds between looks at where you are, and at what is near you
-local LINGER = 2 -- seconds something stays listed after it was last seen
+local RANGE = 40 -- yards you go from where you last saw a mob before it is out of range
+local LINGER = 2 -- seconds a thing to use stays listed after it was last seen, or a mob where the game gives no position
 local ROW, PORTRAIT, MOST = 40, 32, 5 -- the list under the radar: a row, its portrait, and how many rows
 local pi = math.pi
 
 local hud, face, compass, radar, list
 local mode -- what it is, or is fading to: "compass", "radar" or nothing
+local fight = false -- in one, with mobs in the list: they keep their places, as their buttons can't move
 local bearing, turned -- the way to go, from north; the needle's angle on the screen
 local swept = 0
 
@@ -105,11 +107,6 @@ end
 local plates = {} -- the units with a nameplate now
 local LOOKED_AT = { "target", "mouseover", "focus", "softenemy", "softfriend", "softinteract",
     "party1target", "party2target", "party3target", "party4target" }
-local events = CreateFrame("Frame")
-events:RegisterEvent("NAME_PLATE_UNIT_ADDED")
-events:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
-events:SetScript("OnEvent", function(_, event, unit) plates[unit] = event == "NAME_PLATE_UNIT_ADDED" or nil end)
-
 -- The game can keep what it says about a unit from addons (in some fights). Then it is as if it wasn't there.
 local function readable(value)
     if issecretvalue and issecretvalue(value) then return nil end
@@ -125,16 +122,22 @@ local function whatIs(guid)
     return KINDS[kind] and id and KINDS[kind] .. id, guid
 end
 
-local rows, spare = {}, {} -- on the screen, top first: { id, guid, name, seen, open = 0 to 1, leaving }; and to use again
+-- On the screen, top first: { id, units = { [guid] = where and when you last saw it }, strength = 0 to 1, open = 0 to 1
+-- of its height, leaving, fixed = in the list since the fight began }; and the ones to use again.
+local rows, spare = {}, {}
+local width = 0 -- of the widest
 
 -- Puts the rows under each other, as far open as each is, in the middle under the radar.
 local function arrange()
-    local y, wide = 0, 0
-    for _, r in ipairs(rows) do wide = math.max(wide, PORTRAIT + SPACE.s10 + r.text:GetStringWidth()) end
+    local y = 0
+    if not fight then
+        width = 0
+        for _, r in ipairs(rows) do width = math.max(width, PORTRAIT + SPACE.s10 + r.text:GetStringWidth()) end
+    end
     for _, r in ipairs(rows) do
         r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", list, "TOP", -wide / 2, -y)
-        r:SetAlpha(r.open)
+        r:SetPoint("TOPLEFT", list, "TOP", -width / 2, -y)
+        r:SetAlpha(r.strength)
         y = y + ROW * r.open
     end
 end
@@ -170,11 +173,13 @@ local function newRow()
 end
 
 local function opening(r, t)
-    r.open = r.from + ((r.leaving and 0 or 1) - r.from) * t
+    r.strength = r.from + ((r.leaving and 0 or 1) - r.from) * t
+    r.open = r.fixed and 1 or r.strength
     arrange()
 end
 
 local function gone(r)
+    if r.fixed then return end -- its place stays empty until the fight is over
     for i, other in ipairs(rows) do
         if other == r then table.remove(rows, i); break end
     end
@@ -185,18 +190,22 @@ end
 
 local function leave(r)
     if r.leaving then return end
-    r.leaving, r.from = true, r.open
+    r.leaving, r.from = true, r.strength
     Anim.Tween(r, "open", Anim.MOVE, opening, nil, gone)
 end
 
 -- `unit`: to draw its portrait from. Without one it has the guide's icon for what it is.
 local function found(id, guid, unit)
     local r
-    for _, other in ipairs(rows) do if other.id == id then r = other end end
+    local listed = 0
+    for _, other in ipairs(rows) do
+        if other.id == id then r = other end
+        if not other.leaving then listed = listed + 1 end
+    end
     if not r then
-        if #rows >= MOST then return end
+        if listed >= MOST then return end
         r = table.remove(spare) or newRow()
-        r.id, r.guid, r.drawn, r.open, r.from, r.leaving = id, nil, nil, 0, 0, true
+        r.id, r.units, r.drawn, r.strength, r.open, r.from, r.leaving, r.fixed = id, {}, nil, 0, 0, 0, true, nil
         local number = tonumber(id:sub(2))
         r.text:SetText(id:sub(1, 1) == "n" and QCG:NpcName(number) or QCG:ObjectName(number))
         r.portrait:Hide()
@@ -205,15 +214,16 @@ local function found(id, guid, unit)
         rows[#rows + 1] = r
         r:Show()
     end
-    r.seen = GetTime()
-    if unit and id:sub(1, 1) == "n" and not (r.drawn and r.guid == guid) then
+    local cont, north, west = QCG:PlayerWorldPos()
+    r.units[guid] = { cont = cont, north = north, west = west, at = GetTime() }
+    if unit and id:sub(1, 1) == "n" and not r.drawn then
         SetPortraitTexture(r.portrait, unit)
         r.portrait:Show()
         r.icon:Hide()
-        r.guid, r.drawn = guid, true
+        r.drawn = true
     end
     if r.leaving then
-        r.leaving, r.from = nil, r.open
+        r.leaving, r.from = nil, r.strength
         Anim.Tween(r, "open", Anim.MOVE, opening)
     end
 end
@@ -233,17 +243,104 @@ function QCG:EachNear(wanted, fn)
     end
 end
 
+local function died(guid)
+    for _, r in ipairs(rows) do r.units[guid] = nil end
+end
+
+-- Whether any of a row's kind is still about. The game doesn't say when a mob you only looked at walks off or
+-- goes out of sight, so it counts as there until it is dead or you have gone some way from where you saw it.
+local function about(r)
+    local cont, north, west = QCG:PlayerWorldPos()
+    for guid, u in pairs(r.units) do
+        local there
+        if r.id:sub(1, 1) == "n" and cont and u.cont then
+            local yards = QCG:Yards(cont, north, west, u.cont, u.north, u.west)
+            there = yards and yards <= RANGE
+        else
+            there = GetTime() - u.at <= LINGER
+        end
+        if not there then r.units[guid] = nil end
+    end
+    return next(r.units) ~= nil
+end
+
+-- Lays the buttons that target (Buttons.lua) over the mobs in the list, once they are in their places.
+local function cover()
+    if fight or not QCG.CoverRadar then return end
+    local over = {}
+    for _, r in ipairs(mode == "radar" and rows or {}) do
+        local left, top = r:GetLeft(), r:GetTop()
+        if left and top and not r.leaving and r.open == 1 and r.id:sub(1, 1) == "n" then
+            over[#over + 1] = { row = r, name = QCG:NpcName(tonumber(r.id:sub(2))), left = left - SPACE.s8, top = top + (ROW - PORTRAIT) / 2,
+                width = PORTRAIT + SPACE.s10 + r.text:GetStringWidth() + 2 * SPACE.s8, height = ROW }
+        end
+    end
+    QCG:CoverRadar(over)
+end
+
+-- A click that found nobody: it is not there any more, or not near enough to target.
+function QCG.RadarMissed(r)
+    wipe(r.units)
+    leave(r)
+end
+
 local function scan()
     local wanted = mode == "radar" and QCG:WantedNear() or nil
     if wanted then
-        QCG:EachNear(wanted, function(id, guid, unit, dead) if not dead then found(id, guid, unit) end end)
+        QCG:EachNear(wanted, function(id, guid, unit, dead) if dead then died(guid) else found(id, guid, unit) end end)
     end
     radar.hint:SetShown(#rows == 0 and C_CVar and C_CVar.GetCVar("nameplateShowEnemies") == "0" or false)
     for i = #rows, 1, -1 do
         local r = rows[i]
-        if not (wanted and wanted[r.id]) or GetTime() - r.seen > LINGER then leave(r) end
+        if not (wanted and wanted[r.id] and about(r)) then leave(r) end
+    end
+    cover()
+end
+
+-- A fight: whatever is moving is put where it was going, and the buttons over it.
+local function fightStarts()
+    if mode ~= "radar" then return end
+    Anim.Stop(hud, "move")
+    place(0)
+    for i = #rows, 1, -1 do
+        local r = rows[i]
+        Anim.Stop(r, "open")
+        r.strength, r.open = 1, 1
+        if r.leaving then gone(r) end
+    end
+    arrange()
+    cover()
+    fight = #rows > 0
+    for _, r in ipairs(rows) do r.fixed = true end
+end
+local function closing(r, t)
+    r.open = 1 - t
+    arrange()
+end
+local function fightEnds()
+    fight = false
+    for _, r in ipairs(rows) do
+        r.fixed = nil
+        if r.leaving then
+            r.strength = 0
+            Anim.Tween(r, "open", Anim.MOVE, closing, nil, gone)
+        end
     end
 end
+
+local events = CreateFrame("Frame")
+local on = {
+    NAME_PLATE_UNIT_ADDED = function(unit) plates[unit] = true end,
+    NAME_PLATE_UNIT_REMOVED = function(unit)
+        plates[unit] = nil
+        local id, guid = whatIs(UnitGUID(unit))
+        if id and readable(UnitIsDead(unit)) then died(guid) end
+    end,
+    PLAYER_REGEN_DISABLED = fightStarts,
+    PLAYER_REGEN_ENABLED = fightEnds,
+}
+for event in pairs(on) do events:RegisterEvent(event) end
+events:SetScript("OnEvent", function(_, event, ...) on[event](...) end)
 
 ---------------------------------------------------------------------- what it shows
 -- Asks Nav.lua where to go, and shows that: the compass, the radar, or nothing.
@@ -251,6 +348,13 @@ local function look()
     local want, yards, way, words, name = QCG:Heading()
     -- A rare that turns up is worth a look wherever you are going: the radar shows it for a while.
     if QCG.db.arrow and QCG.NewRareNear and QCG:NewRareNear() then want = "radar" end
+    -- It stays for the mobs in its list, until they are dead or out of range, and through a fight: the buttons
+    -- over them can't be taken away in one.
+    if mode == "radar" and want ~= "radar" then
+        local listed = fight
+        for _, r in ipairs(want and rows or {}) do listed = listed or not r.leaving and r.id:sub(1, 1) == "n" end
+        if listed then want = "radar" end
+    end
     if want ~= mode then
         if want and not hud then create() end
         if want then

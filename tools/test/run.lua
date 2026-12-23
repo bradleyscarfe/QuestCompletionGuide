@@ -945,13 +945,50 @@ do
     fire("NAME_PLATE_UNIT_ADDED", "nameplate2"); fire("NAME_PLATE_UNIT_ADDED", "nameplate3")
     look()
     assert(#rows == 2 and rows[2].icon.shown and not rows[2].portrait.shown, "two of a kind are listed twice, or a thing to use isn't")
+    -- A click on a mob targets it; a thing to use can't be targeted.
+    local function clickable()
+        local out = {}
+        for _, b in ipairs(QCG.RadarFrames) do if b.shown then out[#out + 1] = b end end
+        return out
+    end
+    local b = clickable()[1]
+    assert(#clickable() == 1 and b.row == rows[1] and b.attributes.macrotext1:find("/targetexact [noexists][dead] " .. QCG:NpcName(mob), 1, true), "no button over the mob")
+    -- It stays until it is dead or out of range, seen or not; what you only looked at too.
     UNITS.softinteract, UNITS.nameplate1.dead = nil, true
-    fire("NAME_PLATE_UNIT_REMOVED", "nameplate2")
-    look(3)
-    assert(#rows == 0, "still listed once it is dead or gone")
-    UNITS.nameplate1.dead = nil
+    fire("NAME_PLATE_UNIT_REMOVED", "nameplate2"); UNITS.nameplate2 = nil
+    look(6)
+    assert(#rows == 1 and rows[1].strength == 1, "gone while one of them is still in range")
+    local x = here[2]
+    here = { spotNow.map, x + 30, spotNow.y }
+    look()
+    assert(#rows == 0 and #clickable() == 0, "still listed once it is dead or out of range")
+    here, UNITS.nameplate1.dead = { spotNow.map, x, spotNow.y }, nil
+    look()
+    assert(#rows == 1 and #clickable() == 1)
+    -- In a fight it keeps its place, and goes when it dies; the button goes with it afterwards.
+    combat = true; fire("PLAYER_REGEN_DISABLED")
+    targetNow = true; clickable()[1].scripts.PostClick(clickable()[1], "LeftButton", false); look()
+    assert(#rows == 1 and not rows[1].leaving, "gone when it was targeted")
+    UNITS.nameplate1.dead = true; fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+    look()
+    assert(#rows == 1 and rows[1].strength == 0 and rows[1].open == 1, "the dead one still shows, or the list moved in the fight")
+    UNITS.nameplate4 = { guid = "Creature-0-1-2-3-" .. mob .. "-0000EEEE" }; fire("NAME_PLATE_UNIT_ADDED", "nameplate4"); look()
+    assert(#rows == 1 and rows[1].strength == 1, "the next one of its kind doesn't show")
+    UNITS.nameplate4.dead = true; here = { spotNow.map, x + 30, spotNow.y }
+    assert(look() == "radar", "the radar left its buttons behind in a fight")
+    combat = false; fire("PLAYER_REGEN_ENABLED")
+    assert(look(1) == "compass" and #rows == 0 and #clickable() == 0, "a button left behind after the fight")
+    here, UNITS.nameplate4, UNITS.nameplate1 = { spotNow.map, x, spotNow.y }, nil, { guid = "Creature-0-1-2-3-" .. mob .. "-0000AAAA" }
+    fire("NAME_PLATE_UNIT_REMOVED", "nameplate4"); fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
     look()
     assert(#rows == 1)
+    -- Nobody there: it says so, and the row goes.
+    fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+    targetNow, said = false, 0
+    clickable()[1].scripts.PostClick(clickable()[1], "LeftButton", false)
+    look()
+    assert(said == 1 and #rows == 0, "a mob that isn't there stays listed")
+    fire("NAME_PLATE_UNIT_ADDED", "nameplate1"); look()
     QuestCompletionGuideGuide:Hide()
     QCG:ClearTarget()
     assert(look() == nil and #rows == 0 and not hud.shown, "still there with nowhere to go")
