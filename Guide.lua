@@ -1266,9 +1266,9 @@ local SOURCES_HERE = 250 -- yards
 local function howTo(t, at, most)
     if t.verb == "kill" then return { how = "Kill", names = { t.name }, kind = "foe", icon = "kill" } end
     if t.verb == "use" then return { how = "Use", names = { t.name }, kind = "object", icon = "use" } end
-    if t.verb == "place" then return { how = "Discover", names = { t.name }, kind = "object", icon = "explore" } end
+    if t.verb == "place" then return { how = "Discover", names = { t.name }, kind = "object", icon = "place" } end
     if t.verb == "rare" then
-        return { how = QCG:RareSeen(t.ents[1][2]) and "Kill" or "Look for", names = { t.name }, kind = "foe", icon = "kill" }
+        return { how = QCG:RareSeen(t.ents[1][2]) and "Kill" or "Look for", names = { t.name }, kind = "foe", icon = "rare" }
     end
     if not t.item then return { names = {}, icon = "explore" } end
     if not (t.ents and #t.ents > 0) then return { how = "Get", names = {}, icon = "loot" } end
@@ -2618,7 +2618,7 @@ end
 -- Cells of Media/GuideIcons.tga (tools/media/make_guide_icons.py draws it), and each icon's colour.
 local ICONS = {}
 for i, name in ipairs({ "talk", "accept", "turnin", "kill", "loot", "use", "explore", "fly",
-    "boat", "zeppelin", "tram", "goto", "buy", "destroy", "tick", "cross", "replan", "skip" }) do
+    "boat", "zeppelin", "tram", "goto", "buy", "destroy", "tick", "cross", "replan", "skip", "place", "rare" }) do
     local col, row = (i - 1) % 8, math.floor((i - 1) / 8)
     ICONS[name] = { col / 8, (col + 1) / 8, row / 4, (row + 1) / 4 }
 end

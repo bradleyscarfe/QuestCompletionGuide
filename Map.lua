@@ -257,19 +257,19 @@ function QCG:InShape(was)
     return inside or near, { cont = cont, north = bestN, west = bestW }
 end
 
--- The guide's icon on a round tan-edged plate, for a mark on either map.
-local function drawIcon(frame, icon, size)
+-- The guide's icon on a round plate with an edge, both tan or of `color`, for a mark on either map.
+local function drawIcon(frame, icon, size, color)
     if not frame.icon then
         frame.edge = Widget.CreateTexture(frame, "BORDER", 0, Widget.MEDIA .. "Disc")
         frame.edge:SetAllPoints()
-        Widget.SetColor(frame.edge, Widget.COLORS.accent)
         frame.plate = Widget.CreateTexture(frame, "ARTWORK", 0, Widget.MEDIA .. "Disc")
         frame.plate:SetPoint("CENTER")
         Widget.SetColor(frame.plate, Widget.COLORS.fillDeep)
         frame.icon = frame:CreateTexture(nil, "OVERLAY")
         frame.icon:SetPoint("CENTER")
-        Widget.SetColor(frame.icon, Widget.COLORS.accent)
     end
+    Widget.SetColor(frame.edge, color or Widget.COLORS.accent)
+    Widget.SetColor(frame.icon, color or Widget.COLORS.accent)
     frame:SetSize(size, size)
     frame.plate:SetSize(size - 2.5, size - 2.5)
     frame.icon:SetSize(size * 0.62, size * 0.62)
@@ -432,6 +432,101 @@ function AreaProvider:RefreshAllData()
     end
 end
 if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataProvider(AreaProvider) end
+
+---------------------------------------------------------------------- places to discover, and rares
+-- On the world map whatever the step is, until they are done (QCG:WorldMarks in World.lua). A rare has its icon where
+-- it spawns, dots where else it can, and a line along the way it patrols.
+local COLOR = { place = { 0.49, 0.83, 0.99 }, rare = { 1, 0.52, 0.36 } }
+local ON_PATHS = { behind = { 0.05, 0.09, 0.19, 0.85 }, edge = { COLOR.rare[1], COLOR.rare[2], COLOR.rare[3], 1 } }
+local WORLD_ICON, WORLD_DOT = 20, 9
+
+QuestCompletionGuidePathPinMixin = CreateFromMixins(MapCanvasPinMixin)
+local PathPin = QuestCompletionGuidePathPinMixin
+local PATH_TEMPLATE = "QuestCompletionGuidePathPinTemplate"
+
+function PathPin:CheckMouseButtonPassthrough() end -- it takes no mouse
+
+function PathPin:OnAcquired(marks)
+    if not pcall(self.UseFrameLevelType, self, "PIN_FRAME_LEVEL_QUEST_BLOB", 2) then
+        self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
+    end
+    if self.SetIgnoreGlobalPinScale then self:SetIgnoreGlobalPinScale(true) end -- it is as large as the map
+    local width, height = self:GetMap():GetCanvas():GetSize()
+    self:SetSize(width, height)
+    self:SetPosition(0.5, 0.5)
+    self.layer = self.layer or newLayer(self, ON_PATHS)
+    startLayer(self.layer)
+    local thick = height / 300
+    for _, mark in ipairs(marks) do
+        for _, path in ipairs(mark.paths or {}) do
+            for i = 1, #path - 3, 2 do
+                local x1, y1 = path[i] / 100 * width, -path[i + 1] / 100 * height
+                local x2, y2 = path[i + 2] / 100 * width, -path[i + 3] / 100 * height
+                addEdge(self.layer, "TOPLEFT", x1, y1, x2, y2, thick * 2.2, ON_PATHS.behind, 0)
+                addEdge(self.layer, "TOPLEFT", x1, y1, x2, y2, thick, ON_PATHS.edge, 1)
+            end
+        end
+    end
+    endLayer(self.layer)
+end
+
+QuestCompletionGuideWorldPinMixin = CreateFromMixins(MapCanvasPinMixin)
+local WorldPin = QuestCompletionGuideWorldPinMixin
+local WORLD_TEMPLATE = "QuestCompletionGuideWorldPinTemplate"
+WorldPin.CheckMouseButtonPassthrough = StepPin.CheckMouseButtonPassthrough
+
+-- `spot`: one of the other places a rare can be; without it the mark's own.
+function WorldPin:OnAcquired(mark, spot)
+    self.mark, self.spot = mark, spot or mark
+    self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
+    self:SetScalingLimits(1, 1.0, 1.2)
+    self:SetPosition(self.spot.x / 100, self.spot.y / 100)
+    drawIcon(self, mark.kind, spot and WORLD_DOT or WORLD_ICON, COLOR[mark.kind])
+    self.icon:SetShown(not spot)
+    if spot then Widget.SetColor(self.edge, ON_PATHS.behind) end -- a dot is of its color with a dark edge
+    Widget.SetColor(self.plate, spot and COLOR[mark.kind] or Widget.COLORS.fillDeep)
+end
+
+function WorldPin:OnMouseEnter()
+    local tt = GameTooltip
+    tt:SetOwner(self, "ANCHOR_RIGHT")
+    QCG:ErrandTooltip(tt, self.mark.id)
+    if self.mark.paths then
+        tt:AddLine("Patrols along the line", 0.7, 0.7, 0.7)
+    elseif self.mark.spots and #self.mark.spots > 0 then
+        tt:AddLine("Can be in " .. #self.mark.spots + 1 .. " places", 0.7, 0.7, 0.7)
+    end
+    tt:AddLine("Click: waypoint here", 0.5, 0.5, 0.5)
+    tt:Show()
+end
+
+function WorldPin:OnMouseLeave() GameTooltip:Hide() end
+
+function WorldPin:OnMouseClickAction(button)
+    if button ~= "LeftButton" then return end
+    QCG:SetWaypoint(self:GetMap():GetMapID(), self.spot.x, self.spot.y, QCG:ErrandName(self.mark.id))
+end
+
+local WorldProvider = CreateFromMixins(MapCanvasDataProviderMixin)
+function WorldProvider:RemoveAllData()
+    if not self:GetMap() then return end
+    self:GetMap():RemoveAllPinsByTemplate(PATH_TEMPLATE)
+    self:GetMap():RemoveAllPinsByTemplate(WORLD_TEMPLATE)
+end
+function WorldProvider:RefreshAllData()
+    if not self:GetMap() then return end
+    self:RemoveAllData()
+    if not (QCG.db and QCG.WorldMarks and Widget) then return end
+    local marks, patrol = QCG:WorldMarks(self:GetMap():GetMapID()), false
+    for _, mark in ipairs(marks) do patrol = patrol or mark.paths ~= nil end
+    if patrol then self:GetMap():AcquirePin(PATH_TEMPLATE, marks) end
+    for _, mark in ipairs(marks) do -- the icons over the dots
+        for _, spot in ipairs(mark.spots or {}) do self:GetMap():AcquirePin(WORLD_TEMPLATE, mark, spot) end
+    end
+    for _, mark in ipairs(marks) do self:GetMap():AcquirePin(WORLD_TEMPLATE, mark) end
+end
+if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataProvider(WorldProvider) end
+QCG.WorldProviderForTest = WorldProvider -- for tools/test
 
 -- On the minimap it moves with you, cut to the minimap's own shape.
 local ROW, THICK = 2, 1.5
@@ -628,5 +723,6 @@ end
 QCG:OnRefresh(function()
     if WorldMapFrame and WorldMapFrame:IsShown() and Provider:GetMap() then
         Provider:RefreshAllData()
+        if WorldProvider:GetMap() then WorldProvider:RefreshAllData() end
     end
 end)

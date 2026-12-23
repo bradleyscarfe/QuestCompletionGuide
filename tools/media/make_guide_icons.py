@@ -160,9 +160,27 @@ def skip(p):
     p.box(70, 14, 83, 86, 3)
 
 
+def place(p):  # a flag on a peak
+    p.poly([(4, 92), (44, 40), (62, 63), (70, 54), (96, 92)])
+    p.line([(44, 44), (44, 8)], 7)
+    p.poly([(44, 5), (80, 17), (44, 30)])
+
+
+def rare(p):  # a horned skull
+    for m in (lambda x: x, lambda x: 100 - x):
+        p.poly([(m(30), 34), (m(14), 26), (m(8), 4), (m(24), 14), (m(42), 20)])
+    p.dot(50, 46, 31)
+    p.box(33, 62, 67, 94, 6)
+    for x in (38, 62):
+        p.dot(x, 49, 9, 0)
+    p.poly([(50, 58), (56, 69), (44, 69)], 0)
+    for x in (44, 56):
+        p.box(x - 2, 80, x + 2, 95, 0, 0)
+
+
 ICONS = [talk, accept, turnin, kill, loot, use, explore, fly,
          boat, zeppelin, tram, goto, buy, destroy, tick, cross,
-         replan, skip]
+         replan, skip, place, rare]
 
 sheet = Image.new("L", (CELL * COLS, CELL * ROWS), 0)
 for i, draw in enumerate(ICONS):

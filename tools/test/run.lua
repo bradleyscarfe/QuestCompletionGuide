@@ -200,9 +200,9 @@ MapCanvasPinMixin = {}
 local pins = {}
 local mapObj = {
     GetMapID = function() return 1429 end,
-    RemoveAllPinsByTemplate = function(_, template) if not (template:find("Area") or template:find("StepPin")) then pins = {} end end,
+    RemoveAllPinsByTemplate = function(_, template) if template == "QuestCompletionGuidePinTemplate" then pins = {} end end,
     AcquirePin = function(self, template, ...)
-        if template:find("Area") or template:find("StepPin") then return end -- see "the current step on the maps"
+        if template:find("Area") or template:find("StepPin") or template:find("PathPin") or template:find("WorldPin") then return end -- tested on their own
         local pin = CreateFromMixins(template:find("Target") and QuestCompletionGuideTargetPinMixin or QuestCompletionGuidePinMixin)
         pin.Texture = newObj("Texture")
         for _, m in ipairs({"UseFrameLevelType","SetScalingLimits","SetSize"}) do pin[m] = function() end end
@@ -329,6 +329,70 @@ if pins[1] then
     GameTooltip:SetOwner(); pins[1]:OnMouseEnter()
     io.write("--- first pin tooltip ---\n", table.concat(GameTooltip.lines, "\n"), "\n")
     pins[1]:OnMouseClickAction("LeftButton")
+end
+
+-- Places to discover and rares, on every map, whatever the level: until they are done.
+do
+    local maps, was, level = {}, UnitLevel, 0
+    UnitLevel = function() return 1 end
+    for map in pairs(QCG.Explore) do maps[#maps + 1] = map end
+    table.sort(maps)
+    local dump = os.getenv("MARKS") and io.open(os.getenv("MARKS"), "w")
+    local n = { place = 0, rare = 0, patrol = 0, dots = 0 }
+    for _, map in ipairs(maps) do
+        local marks, got = QCG:WorldMarks(map), {}
+        for _, m in ipairs(marks) do
+            assert(not got[m.id] and m.x >= 0 and m.x <= 100 and m.y >= 0 and m.y <= 100, m.id)
+            got[m.id] = true
+            n[m.kind], n.dots = n[m.kind] + 1, n.dots + #(m.spots or {})
+            if m.paths then n.patrol = n.patrol + 1; for _, p in ipairs(m.paths) do assert(#p >= 4 and #p % 2 == 0) end end
+            if dump then
+                dump:write(map, " ", m.kind, " ", m.x, " ", m.y)
+                for _, s in ipairs(m.spots or {}) do dump:write(" d", s.x, ",", s.y) end
+                for _, p in ipairs(m.paths or {}) do dump:write(" p", table.concat(p, ",")) end
+                dump:write("\n")
+            end
+        end
+        for i in ipairs(QCG.Explore[map]) do assert(got["place" .. map .. ":" .. i], "a place without its icon") end
+    end
+    if dump then dump:close() end
+    io.write(("on the world map: %d places, %d rares, %d of them with a patrol, %d dots\n"):format(n.place, n.rare, n.patrol, n.dots))
+    assert(n.rare > 300 and n.patrol > 60)
+    UnitLevel = was
+    QCG.db.mapPlaces, QCG.db.mapRares = false, false
+    assert(#QCG:WorldMarks(1429) == 0, "still there with both turned off")
+    QCG.db.mapPlaces, QCG.db.mapRares = true, true
+    -- Their pins: a click goes there, and the tooltip names them.
+    local got, lines = {}, 0
+    local canvas = { GetSize = function() return 1002, 668 end }
+    local map; map = { GetMapID = function() return 1429 end, GetCanvas = function() return canvas end, RemoveAllPinsByTemplate = function() got = {} end,
+        AcquirePin = function(_, template, ...)
+            local pin = newObj("Frame")
+            for k, v in pairs(template:find("Path") and QuestCompletionGuidePathPinMixin or QuestCompletionGuideWorldPinMixin) do pin[k] = v end
+            pin.GetMap = function() return map end
+            pin.UseFrameLevelType, pin.SetScalingLimits = function() end, function() end
+            pin.SetPosition = function(_, x, y) assert(x >= 0 and x <= 1 and y >= 0 and y <= 1) end
+            pin.CreateLine = function() lines = lines + 1; return newObj("Line") end
+            pin:OnAcquired(...)
+            got[#got + 1] = pin
+        end }
+    local provider = QCG.WorldProviderForTest
+    local real = provider.owningMap
+    provider.owningMap = map
+    provider:RefreshAllData()
+    local icons = 0
+    for _, pin in ipairs(got) do
+        if pin.mark then
+            GameTooltip:SetOwner(); pin:OnMouseEnter()
+            assert(#GameTooltip.lines > 1)
+            if pin.spot == pin.mark then icons = icons + 1 end
+        end
+    end
+    assert(icons == #QCG:WorldMarks(1429))
+    got[#got]:OnMouseClickAction("LeftButton")
+    assert(QCG:GetTarget() and QCG:GetTarget().x == got[#got].spot.x, "a click on an icon sets no waypoint")
+    QCG:ClearTarget()
+    provider.owningMap = real
 end
 
 -- The guide for a few zones: the step you're on is marked, and every action planned is on show once.

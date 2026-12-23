@@ -22,6 +22,7 @@ Usage: python3 -I tools/build_db.py <sources-dir> <repo-dir>
 import collections
 import functools
 import json
+import math
 import os
 import re
 import sys
@@ -816,6 +817,19 @@ def outdoor(by_zone):
     return out
 
 
+def straightened(path, off=0.15):
+    """A path without the points that are on the way anyway, within `off` percent of the map."""
+    if len(path) < 3:
+        return path
+    (ax, ay), (bx, by) = path[0], path[-1]
+    length = math.hypot(bx - ax, by - ay)
+    far, at = max((abs((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / length if length else math.hypot(x - ax, y - ay), i)
+                  for i, (x, y) in enumerate(path[1:-1], 1))
+    if far <= off:
+        return [path[0], path[-1]]
+    return straightened(path[:at + 1], off)[:-1] + straightened(path[at:], off)
+
+
 rares_path = os.path.join(SRC, "rares.json")
 seen_rares = json.load(open(rares_path, encoding="utf-8")) if os.path.exists(rares_path) else {}
 drops = collections.defaultdict(list)
@@ -831,6 +845,11 @@ for nid in sorted(npcs, key=int):
     for m, pts in outdoor({z: [p for path in paths for p in path] for z, paths in (n.get("waypoints") or {}).items()}).items():
         places[m] += pts
     places = {m: flat(thinned(pts, 1.5)) for m, pts in places.items()}
+    paths = collections.defaultdict(list)
+    for zone, walks in (n.get("waypoints") or {}).items():
+        for m, pts in ((m, outdoor({zone: walk})[m]) for walk in walks for m in outdoor({zone: walk})):
+            if len(pts) > 1:
+                paths[m].append(flat((round(x, 1), round(y, 1)) for x, y in straightened([tuple(p) for p in pts])))
     more = seen_rares.get(nid)
     level = n.get("maxLevel") or 0
     if not 0 < level < 100:
@@ -840,7 +859,7 @@ for nid in sorted(npcs, key=int):
         react = None  # QuestieDB has wild animals down as friendly to both sides
     rare_out[int(nid)] = {"name": n["name"], "level": level, "elite": n["rank"] == RARE_ELITE or None,
                           "react": react, "places": {m: p for m, p in places.items() if p},
-                          "drops": sorted(drops[int(nid)])}
+                          "drops": sorted(drops[int(nid)]), "paths": dict(paths)}
     if more:
         if places and more["seen"]:  # players also saw it where it was led away to
             more["seen"] = {m: pts for m, pts in more["seen"].items() if int(m) in places}
@@ -852,8 +871,9 @@ report["Rare with no known place"] = [f"{i} {r['name']}" for i, r in rare_out.it
 report["Rare with no known loot"] = [f"{i} {r['name']}" for i, r in rare_out.items()
                                      if not r["drops"] and not rare_more.get(i, {}).get("loot")]
 for fname, var, data, fields, about in (
-    ("Rares.lua", "Rares", rare_out, ["name", "level", "elite", "react", "places", "drops"],
-     "-- Rare mobs. places: { [UiMapID] = { x, y, ... } } where it spawns and walks. drops: item IDs.\n"),
+    ("Rares.lua", "Rares", rare_out, ["name", "level", "elite", "react", "places", "drops", "paths"],
+     "-- Rare mobs. places: { [UiMapID] = { x, y, ... } } where it spawns and walks. drops: item IDs.\n"
+     "-- paths: { [UiMapID] = { { x, y, ... }, ... } } the ways it patrols.\n"),
     ("RaresSeen.lua", "RaresSeen", rare_more, ["places", "loot", "min", "max"],
      "-- From RareScanner (all rights reserved): not to be passed on, so it isn't in the repository.\n"
      "-- places: where players saw it. loot: \"item:chance in %\", the likeliest first. min, max: seconds until it is back.\n"),
