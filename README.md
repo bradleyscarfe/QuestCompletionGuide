@@ -57,8 +57,8 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   uncovered. A rare is done for good when you kill it, or for now once you have looked in up to three of the places
   it can be; Re-plan looks again for those you didn't find. Hover a rare for what it drops. Any rare that
   comes near, killed before or not, is listed first under the compass or the radar, with a silver dragon around its
-  portrait, whatever the step is ("Rares near you" in the options). What is more than
-  three levels above you waits, and the guide's options turn either off.
+  portrait, whatever the step is ("Rares on the radar" in the options). What is more than
+  three levels above you waits. "Rares in the guide" and "Explore the zone" in the options turn those steps off.
 - Walk among the mobs of a later step and it joins the step you're on, until you leave them.
 - The steps you're shown stay as they are unless something you did opens, closes or
   drops a quest, or a new route is clearly better (shorter, or more in level order).

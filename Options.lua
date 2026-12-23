@@ -25,7 +25,7 @@ local function cards()
     local compass = { title = "Compass and radar",
         { "Compass to the next step", "At the top of the screen. It turns into a radar where the step is done.", at(db, "arrow"), function() QCG:UpdateGuideTarget() end },
         { "Enemy nameplates always on", "Mobs are found by their nameplates, so they are kept on as far as they reach.", at(db, "radarPlates") },
-        { "Rares near you", "Shows a rare that is near you, whatever the step is.", at(db, "radarRares") },
+        { "Rares on the radar", "Lists a rare that is near you, under the compass or the radar, whatever the step is. The guide's own steps for rares have their switch under Guide.", at(db, "radarRares") },
     }
     local maps = { title = "Maps",
         { "Quest givers", "Who has a quest for you.", at(db, "mapPins") },

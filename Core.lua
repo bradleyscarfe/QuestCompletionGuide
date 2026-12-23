@@ -32,7 +32,7 @@ QCG.OPTIONS = {
     { key = "elite", label = "Elite and group quests", tip = "Quests that ask for more than one player. Those that lead to another quest of the guide stay in." },
     { key = "auction", label = "Use the auction house", tip = "Buys what quests ask for first, where it can be sold between players." },
     { key = "skipLow", label = "Skip quests you have outlevelled", tip = "Leaves out quests that are grey to you, unless another quest needs them." },
-    { key = "rares", label = "Check for rares", tip = "Looks for rare mobs of your level on the way." },
+    { key = "rares", label = "Rares in the guide", tip = "Checking for rare mobs of your level becomes a step of the guide." },
     { key = "places", label = "Explore the zone", tip = "Uncovers the parts of the map you haven't been to." },
 }
 
