@@ -295,6 +295,12 @@ function QCG:CoverRadar(over)
     end
 end
 
+-- Whether the mouse is on one of them.
+function QCG.OnRadarButton()
+    for _, b in ipairs(marks) do if b:IsShown() and b:IsMouseOver() then return true end end
+    return false
+end
+
 QCG.ButtonFrames, QCG.CoverFrames, QCG.RadarFrames = buttons, covers, marks -- for tools/test
 
 local watch = CreateFrame("Frame")

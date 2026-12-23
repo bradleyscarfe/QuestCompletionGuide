@@ -122,8 +122,39 @@ local function whatIs(guid)
     return KINDS[kind] and id and KINDS[kind] .. id, guid
 end
 
--- On the screen, top first: { id, units = { [guid] = where and when you last saw it }, strength = 0 to 1, open = 0 to 1
--- of its height, leaving, fixed = in the list since the fight began }; and the ones to use again.
+-- The game doesn't tell an addon how far a mob is, only whether it is in range of an item, whether you have that
+-- item or not. So these, each with the yards it reaches, say between which two of them it is.
+local REACHES = { { 5, 8149 }, { 10, 17626, 10699 }, { 20, 10645, 21519 }, { 25, 13289 }, { 30, 17202, 835, 7734 }, { 35, 18904 }, { 40, 18640 } }
+local BEYOND = 60 -- counts as this far when it is out of range of them all
+local function yardsTo(unit)
+    -- In a fight the game refuses the question for what you can't attack.
+    if not (C_Item and C_Item.IsItemInRange) or readable(UnitCanAttack("player", unit)) ~= true then return end
+    local answered = false
+    for _, reach in ipairs(REACHES) do
+        for i = 2, #reach do
+            local is = readable(C_Item.IsItemInRange(reach[i], unit))
+            if is then return reach[1] end
+            answered = answered or is == false
+        end
+    end
+    return answered and BEYOND or nil
+end
+
+-- A mark on the minimap has a place.
+local function yardsToMark(mark)
+    local map = C_Map.GetBestMapForUnit("player")
+    local at = map and C_VignetteInfo.GetVignettePosition and readable(C_VignetteInfo.GetVignettePosition(mark, map))
+    local x, y = nil, nil
+    if at then x, y = readable(at.x), readable(at.y) end
+    local pc, pn, pw = QCG:PlayerWorldPos()
+    if not (x and y and pc) then return end
+    local cont, north, west = QCG:WorldPos(map, x * 100, y * 100)
+    return cont and QCG:Yards(pc, pn, pw, cont, north, west)
+end
+
+-- On the screen, nearest first: { id, units = { [guid] = where, when and how far off you last saw it }, strength =
+-- 0 to 1, open = 0 to 1 of its height, leaving, fixed = in the list since the fight began, slide = yet to go to
+-- its new place }; and the ones to use again.
 local rows, spare = {}, {}
 local width = 0 -- of the widest
 
@@ -136,7 +167,7 @@ local function arrange()
     end
     for _, r in ipairs(rows) do
         r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", list, "TOP", -width / 2, -y)
+        r:SetPoint("TOPLEFT", list, "TOP", -width / 2, -y - r.slide)
         r:SetAlpha(r.strength)
         y = y + ROW * r.open
     end
@@ -178,6 +209,42 @@ local function opening(r, t)
     arrange()
 end
 
+local function sliding(r, t)
+    r.slide = r.slideFrom * (1 - t)
+    arrange()
+end
+
+-- Puts the nearest first, those as near as each other in the order they have. Not in a fight, as the buttons
+-- can't move along, and not under the mouse, or you would click another one than you meant to.
+local function far(r)
+    local least = math.huge
+    for _, u in pairs(r.units) do least = math.min(least, math.max(u.yards or BEYOND, u.moved)) end
+    return least
+end
+local function sort()
+    if fight or QCG.OnRadarButton and QCG.OnRadarButton() then return end
+    local was, y = {}, 0
+    for i, r in ipairs(rows) do
+        -- One on its way out stays where it is: behind the one before it.
+        r.far = r.leaving and (i > 1 and rows[i - 1].far or 0) or far(r)
+        r.order, was[r] = i, y + r.slide
+        y = y + ROW * r.open
+    end
+    table.sort(rows, function(a, b)
+        if a.far ~= b.far then return a.far < b.far end
+        return a.order < b.order
+    end)
+    y = 0
+    for i, r in ipairs(rows) do
+        if r.order ~= i then
+            r.slideFrom = was[r] - y
+            r.slide = r.slideFrom
+            Anim.Tween(r, "slide", Anim.MOVE, sliding)
+        end
+        y = y + ROW * r.open
+    end
+end
+
 local function gone(r)
     if r.fixed then return end -- its place stays empty until the fight is over
     for i, other in ipairs(rows) do
@@ -194,8 +261,8 @@ local function leave(r)
     Anim.Tween(r, "open", Anim.MOVE, opening, nil, gone)
 end
 
--- `unit`: to draw its portrait from. Without one it has the guide's icon for what it is.
-local function found(id, guid, unit)
+-- `unit`: to draw its portrait from. Without one it has the guide's icon for what it is, and maybe a `mark`.
+local function found(id, guid, unit, mark)
     local r
     local listed = 0
     for _, other in ipairs(rows) do
@@ -205,7 +272,7 @@ local function found(id, guid, unit)
     if not r then
         if listed >= MOST then return end
         r = table.remove(spare) or newRow()
-        r.id, r.units, r.drawn, r.strength, r.open, r.from, r.leaving, r.fixed = id, {}, nil, 0, 0, 0, true, nil
+        r.id, r.units, r.drawn, r.strength, r.open, r.from, r.leaving, r.fixed, r.slide = id, {}, nil, 0, 0, 0, true, nil, 0
         local number = tonumber(id:sub(2))
         r.text:SetText(id:sub(1, 1) == "n" and QCG:NpcName(number) or QCG:ObjectName(number))
         r.portrait:Hide()
@@ -215,7 +282,8 @@ local function found(id, guid, unit)
         r:Show()
     end
     local cont, north, west = QCG:PlayerWorldPos()
-    r.units[guid] = { cont = cont, north = north, west = west, at = GetTime() }
+    local yards = unit and yardsTo(unit) or mark and yardsToMark(mark) or r.units[guid] and r.units[guid].yards
+    r.units[guid] = { cont = cont, north = north, west = west, at = GetTime(), yards = yards, moved = 0 }
     if unit and id:sub(1, 1) == "n" and not r.drawn then
         SetPortraitTexture(r.portrait, unit)
         r.portrait:Show()
@@ -228,7 +296,7 @@ local function found(id, guid, unit)
     end
 end
 
--- Calls fn(id, guid, unit, dead) for everything near you that is in `wanted`. A mark has no unit.
+-- Calls fn(id, guid, unit, dead, mark) for everything near you that is in `wanted`. A mark has no unit.
 function QCG:EachNear(wanted, fn)
     local function look(unit)
         local id, guid = whatIs(UnitGUID(unit))
@@ -239,7 +307,7 @@ function QCG:EachNear(wanted, fn)
     for _, mark in ipairs(C_VignetteInfo and readable(C_VignetteInfo.GetVignettes()) or {}) do
         local info = readable(C_VignetteInfo.GetVignetteInfo(mark))
         local id, guid = whatIs(info and info.objectGUID)
-        if id and wanted[id] and readable(info.onMinimap) then fn(id, guid, nil, readable(info.isDead) or false) end
+        if id and wanted[id] and readable(info.onMinimap) then fn(id, guid, nil, readable(info.isDead) or false, mark) end
     end
 end
 
@@ -256,6 +324,7 @@ local function about(r)
         if r.id:sub(1, 1) == "n" and cont and u.cont then
             local yards = QCG:Yards(cont, north, west, u.cont, u.north, u.west)
             there = yards and yards <= RANGE
+            u.moved = yards or 0 -- at least about as far off as you have gone since
         else
             there = GetTime() - u.at <= LINGER
         end
@@ -270,7 +339,7 @@ local function cover()
     local over = {}
     for _, r in ipairs(mode == "radar" and rows or {}) do
         local left, top = r:GetLeft(), r:GetTop()
-        if left and top and not r.leaving and r.open == 1 and r.id:sub(1, 1) == "n" then
+        if left and top and not r.leaving and r.open == 1 and r.slide == 0 and r.id:sub(1, 1) == "n" then
             over[#over + 1] = { row = r, name = QCG:NpcName(tonumber(r.id:sub(2))), left = left - SPACE.s8, top = top + (ROW - PORTRAIT) / 2,
                 width = PORTRAIT + SPACE.s10 + r.text:GetStringWidth() + 2 * SPACE.s8, height = ROW }
         end
@@ -287,13 +356,14 @@ end
 local function scan()
     local wanted = mode == "radar" and QCG:WantedNear() or nil
     if wanted then
-        QCG:EachNear(wanted, function(id, guid, unit, dead) if dead then died(guid) else found(id, guid, unit) end end)
+        QCG:EachNear(wanted, function(id, guid, unit, dead, mark) if dead then died(guid) else found(id, guid, unit, mark) end end)
     end
     radar.hint:SetShown(#rows == 0 and C_CVar and C_CVar.GetCVar("nameplateShowEnemies") == "0" or false)
     for i = #rows, 1, -1 do
         local r = rows[i]
         if not (wanted and wanted[r.id] and about(r)) then leave(r) end
     end
+    sort()
     cover()
 end
 
@@ -305,7 +375,8 @@ local function fightStarts()
     for i = #rows, 1, -1 do
         local r = rows[i]
         Anim.Stop(r, "open")
-        r.strength, r.open = 1, 1
+        Anim.Stop(r, "slide")
+        r.strength, r.open, r.slide = 1, 1, 0
         if r.leaving then gone(r) end
     end
     arrange()

@@ -88,6 +88,7 @@ function RegisterStateDriver() end
 function IsModifierKeyDown() return false end
 function UnitExists() return targetNow or false end
 UNITS = {} -- the mobs and things near you: unit -> { guid, dead }
+function UnitCanAttack(_, unit) return UNITS[unit] ~= nil and not UNITS[unit].friend end
 function UnitIsDead(unit) return UNITS[unit] and UNITS[unit].dead or false end
 PORTRAITS = 0
 function SetPortraitTexture(_, unit) assert(UNITS[unit]); PORTRAITS = PORTRAITS + 1 end
@@ -138,7 +139,11 @@ C_QuestLog = {
     GetQuestObjectives = function(q) return OBJECTIVES[q] or { { text = "Something: 0/1", numFulfilled = 0, numRequired = 1, finished = false } } end,
     GetMaxNumQuestsCanAccept = function() return 40 end,
 }
-C_Item = { GetItemInfo = function() return nil end, GetItemCount = function(id) return BAGS[id] or 0 end }
+local ITEM_REACH = { [8149] = 5, [17626] = 10, [10645] = 20, [13289] = 25, [835] = 30, [18904] = 35, [18640] = 40 }
+C_Item = { IsItemInRange = function(id, unit)
+    assert(UnitCanAttack("player", unit), "asked for the range to something you can't attack")
+    if ITEM_REACH[id] and UNITS[unit].yards then return UNITS[unit].yards <= ITEM_REACH[id] end
+end, GetItemInfo = function() return nil end, GetItemCount = function(id) return BAGS[id] or 0 end }
 BAGS = {}
 function UnitName() return "Test" end
 function GetRealmName() return "R" end
@@ -982,6 +987,36 @@ do
     fire("NAME_PLATE_UNIT_REMOVED", "nameplate4"); fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
     look()
     assert(#rows == 1)
+    -- Nearest first; not while the mouse is on one, nor in a fight.
+    local mobs, wantedNow = { mob }, { ["n" .. mob] = true }
+    for id in pairs(QCG.Npcs) do if #mobs < 4 and id ~= mob then mobs[#mobs + 1] = id; wantedNow["n" .. id] = true end end
+    QCG.WantedNear = function() return wantedNow end
+    local function near(...)
+        for i, yards in ipairs({ ... }) do
+            local unit = "nameplate" .. i
+            UNITS[unit] = { guid = "Creature-0-1-2-3-" .. mobs[i] .. "-0000AAA" .. i, yards = yards or nil, friend = yards == false }
+            fire("NAME_PLATE_UNIT_ADDED", unit)
+        end
+        look(1)
+        local order = ""
+        for _, r in ipairs(rows) do for i, id in ipairs(mobs) do if r.id == "n" .. id then order = order .. i end end end
+        for _, r in ipairs(rows) do assert(r.slide == 0 and r.open == 1) end
+        return order
+    end
+    assert(near(33, 8, 50, false) == "2134" or near(33, 8, 50, false) == "2143", "not nearest first")
+    assert(near(4, 8, 50, 22) == "1243", "not in the new order")
+    for i, b in ipairs(clickable()) do assert(b.row == rows[i] and b.attributes.macrotext1:find(b.name, 1, true) and b.name == rows[i].text:GetText(), "a button targets another mob than its row") end
+    clickable()[1].IsMouseOver = function() return true end
+    assert(near(33, 8, 50, 22) == "1243", "moved under the mouse")
+    clickable()[1].IsMouseOver = nil
+    assert(near(33, 8, 50, 22) == "2413")
+    combat = true; fire("PLAYER_REGEN_DISABLED")
+    assert(near(4, 8, 50, 22) == "2413", "moved in a fight")
+    combat = false; fire("PLAYER_REGEN_ENABLED")
+    assert(near(4, 8, 50, 22) == "1243")
+    for i = 2, 4 do UNITS["nameplate" .. i].dead = true; look(1); fire("NAME_PLATE_UNIT_REMOVED", "nameplate" .. i); UNITS["nameplate" .. i] = nil end
+    look(1)
+    assert(#rows == 1 and rows[1].id == "n" .. mob)
     -- Nobody there: it says so, and the row goes.
     fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
     targetNow, said = false, 0
