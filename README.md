@@ -91,7 +91,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   In another zone than the step's, going there is the step also when you walk.
 - The world map shows a pin on every quest giver with a quest you can take now.
 - It also shows every place still to discover and every rare you haven't killed, whatever your level or the
-  step: a flag on a peak, and a horned skull where the rare spawns, dots where else it can, and a line along
+  step: a flag on a peak, and a horned skull where the rare spawns, smaller ones where else it can, and a line along
   the way it patrols. Point at one for its drops, click it for a waypoint. Off: Filters > Maps.
 - `/qcg map` turns the pins on or off; `/qcg status` (what the addon sees), `/qcg sync` reads your completed quests again.
 

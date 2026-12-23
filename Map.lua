@@ -199,11 +199,8 @@ end
 -- The step's area: { key, map, cont, lines = the shape's outline or nil, marks }, or nil. `area` is it as the
 -- maps show it: nothing when that is turned off. The radar goes by `step` either way.
 local area, step
--- How a shape looks: the color of its inside, of its edge, and of the dark line behind the edge, if it has one.
--- The world map is tan itself, so there it is blue.
-local TAN = Widget and Widget.COLORS.accent or { 1, 1, 1 }
-local ON_MINIMAP = { fill = { TAN[1], TAN[2], TAN[3], 0.25 }, edge = { TAN[1], TAN[2], TAN[3], 0.9 } }
-local ON_WORLD = { fill = { 0.1, 0.4, 0.92, 0.42 }, edge = { 1, 1, 1, 1 }, behind = { 0.05, 0.09, 0.19, 0.9 } }
+-- How the shape looks on both maps: the color of its inside and of its edge. Blue, as the world map is tan itself.
+local AREA = { fill = { 0.1, 0.4, 0.92, 0.38 }, edge = { 1, 1, 1, 0.95 } }
 
 -- Reads the step again. Whether what the maps show changed.
 local readStep
@@ -257,23 +254,30 @@ function QCG:InShape(was)
     return inside or near, { cont = cont, north = bestN, west = bestW }
 end
 
--- The guide's icon on a round plate with an edge, both tan or of `color`, for a mark on either map.
+-- The guide's icon, white or of `color`, for a mark on either map. A dark line around its own shape, made of
+-- copies a little to each side, makes it stand out from any map.
+local LINE = { 0.03, 0.06, 0.13, 0.9 }
+local AROUND = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 0.7, 0.7 }, { -0.7, 0.7 }, { 0.7, -0.7 }, { -0.7, -0.7 } }
 local function drawIcon(frame, icon, size, color)
     if not frame.icon then
-        frame.edge = Widget.CreateTexture(frame, "BORDER", 0, Widget.MEDIA .. "Disc")
-        frame.edge:SetAllPoints()
-        frame.plate = Widget.CreateTexture(frame, "ARTWORK", 0, Widget.MEDIA .. "Disc")
-        frame.plate:SetPoint("CENTER")
-        Widget.SetColor(frame.plate, Widget.COLORS.fillDeep)
         frame.icon = frame:CreateTexture(nil, "OVERLAY")
         frame.icon:SetPoint("CENTER")
+        frame.around = {}
+        for i, at in ipairs(AROUND) do
+            local tex = frame:CreateTexture(nil, "ARTWORK")
+            tex:SetPoint("CENTER", at[1], at[2])
+            Widget.SetColor(tex, LINE)
+            frame.around[i] = tex
+        end
     end
-    Widget.SetColor(frame.edge, color or Widget.COLORS.accent)
-    Widget.SetColor(frame.icon, color or Widget.COLORS.accent)
     frame:SetSize(size, size)
-    frame.plate:SetSize(size - 2.5, size - 2.5)
-    frame.icon:SetSize(size * 0.62, size * 0.62)
+    frame.icon:SetSize(size, size)
     QCG.SetGuideIcon(frame.icon, icon)
+    Widget.SetColor(frame.icon, color or Widget.COLORS.text)
+    for _, tex in ipairs(frame.around) do
+        tex:SetSize(size, size)
+        QCG.SetGuideIcon(tex, icon)
+    end
 end
 
 -- A layer draws shapes with rows of plain color for the inside and lines for the edge.
@@ -338,9 +342,7 @@ local function drawShape(layer, lines, point, rowHeight, thick, place, span, cut
         end
         if cut then x1, y1, x2, y2 = cut(x1, y1, x2, y2) end
         if x1 then
-            local look = layer.look
-            if look.behind then addEdge(layer, point, x1, y1, x2, y2, thick * 2, look.behind, 0) end
-            addEdge(layer, point, x1, y1, x2, y2, thick, look.edge, 1)
+            addEdge(layer, point, x1, y1, x2, y2, thick, layer.look.edge, 1)
         end
     end
     for r = low or 1, high or 0 do
@@ -373,7 +375,7 @@ function AreaPin:OnAcquired(shown)
     local width, height = canvas:GetSize()
     self:SetSize(width, height)
     self:SetPosition(0.5, 0.5)
-    self.layer = self.layer or newLayer(self, ON_WORLD)
+    self.layer = self.layer or newLayer(self, AREA)
     startLayer(self.layer)
     local function place(north, west)
         return (shown.left - west) / shown.width * width, (north - shown.top) / shown.height * height
@@ -384,7 +386,7 @@ function AreaPin:OnAcquired(shown)
             return x1, y1, x2, y2
         end
     end
-    drawShape(self.layer, shown.lines, "TOPLEFT", height / 330, height / 220, place, span, cut)
+    drawShape(self.layer, shown.lines, "TOPLEFT", height / 330, height / 520, place, span, cut)
     endLayer(self.layer)
 end
 
@@ -403,7 +405,7 @@ function StepPin:OnAcquired(mark)
     self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI", 1)
     self:SetScalingLimits(1, 1.0, 1.2)
     self:SetPosition(mark.x / 100, mark.y / 100)
-    drawIcon(self, mark.icon, 26)
+    drawIcon(self, mark.icon, 20)
 end
 
 function StepPin:OnMouseEnter()
@@ -435,10 +437,10 @@ if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataPro
 
 ---------------------------------------------------------------------- places to discover, and rares
 -- On the world map whatever the step is, until they are done (QCG:WorldMarks in World.lua). A rare has its icon where
--- it spawns, dots where else it can, and a line along the way it patrols.
+-- it spawns, a smaller one where else it can, and a line along the way it patrols.
 local COLOR = { place = { 0.49, 0.83, 0.99 }, rare = { 1, 0.52, 0.36 } }
 local ON_PATHS = { behind = { 0.05, 0.09, 0.19, 0.85 }, edge = { COLOR.rare[1], COLOR.rare[2], COLOR.rare[3], 1 } }
-local WORLD_ICON, WORLD_DOT = 20, 9
+local WORLD_ICON, WORLD_SPOT = 17, 11
 
 QuestCompletionGuidePathPinMixin = CreateFromMixins(MapCanvasPinMixin)
 local PathPin = QuestCompletionGuidePathPinMixin
@@ -481,10 +483,7 @@ function WorldPin:OnAcquired(mark, spot)
     self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
     self:SetScalingLimits(1, 1.0, 1.2)
     self:SetPosition(self.spot.x / 100, self.spot.y / 100)
-    drawIcon(self, mark.kind, spot and WORLD_DOT or WORLD_ICON, COLOR[mark.kind])
-    self.icon:SetShown(not spot)
-    if spot then Widget.SetColor(self.edge, ON_PATHS.behind) end -- a dot is of its color with a dark edge
-    Widget.SetColor(self.plate, spot and COLOR[mark.kind] or Widget.COLORS.fillDeep)
+    drawIcon(self, mark.kind, spot and WORLD_SPOT or WORLD_ICON, COLOR[mark.kind])
 end
 
 function WorldPin:OnMouseEnter()
@@ -520,7 +519,7 @@ function WorldProvider:RefreshAllData()
     local marks, patrol = QCG:WorldMarks(self:GetMap():GetMapID()), false
     for _, mark in ipairs(marks) do patrol = patrol or mark.paths ~= nil end
     if patrol then self:GetMap():AcquirePin(PATH_TEMPLATE, marks) end
-    for _, mark in ipairs(marks) do -- the icons over the dots
+    for _, mark in ipairs(marks) do -- the large icons over the small
         for _, spot in ipairs(mark.spots or {}) do self:GetMap():AcquirePin(WORLD_TEMPLATE, mark, spot) end
     end
     for _, mark in ipairs(marks) do self:GetMap():AcquirePin(WORLD_TEMPLATE, mark) end
@@ -529,14 +528,14 @@ if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataPro
 QCG.WorldProviderForTest = WorldProvider -- for tools/test
 
 -- On the minimap it moves with you, cut to the minimap's own shape.
-local ROW, THICK = 2, 1.5
+local ROW, THICK = 2, 1
 local YARDS = { -- across the minimap at each zoom, for a client that doesn't say
     outdoor = { [0] = 466.7, 400, 333.3, 266.7, 200, 133.3 },
     indoor = { [0] = 300, 240, 180, 120, 80, 50 },
 }
 local mini -- its layer
 local was = {} -- what the picture was made for
-local minis, MINI = {}, 20 -- the marks' frames, and their size
+local minis, MINI = {}, 16 -- the marks' frames, and their size
 local onMini -- the area on the minimap now; a new one comes when the old one has faded out
 local fading = false
 
@@ -652,7 +651,7 @@ updater:SetScript("OnUpdate", function(_, elapsed)
             frame:SetAllPoints()
             frame:SetFrameLevel(Minimap:GetFrameLevel() + 1)
             frame:SetAlpha(0)
-            mini = newLayer(frame, ON_MINIMAP)
+            mini = newLayer(frame, AREA)
         end
         drawMinimap()
     end)
