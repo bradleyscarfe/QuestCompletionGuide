@@ -1,5 +1,5 @@
---[[ What we draw on the maps: the area to search for the guide's step, on the world map and the
-minimap, and quest giver pins on the world map. There is one pin per giver spawn; its tooltip lists
+--[[ What we draw on the maps: where the guide's step is done, on the world map and the minimap
+(the area to search, or an icon where one person, mob or object is), and quest giver pins on the world map. There is one pin per giver spawn; its tooltip lists
 every quest that giver has for this character. ]]--
 local _, QCG = ...
 local F = QCG.QuestFields
@@ -128,8 +128,8 @@ function PinMixin:OnMouseClickAction(button)
     QCG:SetWaypoint(self:GetMap():GetMapID(), g.x, g.y, g.kind == "npc" and QCG:NpcName(g.id) or QCG:ObjectName(g.id))
 end
 
----------------------------------------------------------------------- the area to search
--- One shape around the places where the step's mobs or things are (QCG:SearchPlaces): places near each
+---------------------------------------------------------------------- the current step
+-- One shape around the places where the step's mobs or things are (QCG:StepPlaces): places near each
 -- other flow into one, and what is far from the others gets a shape of its own. A shape is its outline, as
 -- line pieces in world yards: { north, west, north, west }.
 local ROWS = 100000 -- a square of the grid is one number: its row times this, plus its column
@@ -196,28 +196,45 @@ local function outline(places, mapWidth)
     return contour(inside, step)
 end
 
--- What is shown now: { key, map, cont, shapes = { { lines, color }, ... } }, or nil.
+-- What is shown now: { key, map, cont, lines = the shape's outline or nil, marks }, or nil.
 local area
-local AREA_COLORS = { Widget and Widget.COLORS.accent, Widget and Widget.COLORS.positive } -- the step, on the way
+local AREA_COLOR = Widget and Widget.COLORS.accent
 local FILL, EDGE = 0.25, 0.9
 
--- Reads the step again. Whether the area changed.
+-- Reads the step again. Whether what is shown changed.
 local function readArea()
-    local key, map, step, aside
-    if QCG.db and QCG.db.areas and QCG.SearchPlaces then key, map, step, aside = QCG:SearchPlaces() end
+    local key, map, places, marks
+    if QCG.db and QCG.db.areas and QCG.StepPlaces then key, map, places, marks = QCG:StepPlaces() end
     if key == (area and area.key) then return false end
     area = nil
     if key then
         local _, top, left = QCG:WorldPos(map, 0, 0)
         local cont, bottom, right = QCG:WorldPos(map, 100, 100)
         if bottom then
-            area = { key = key, map = map, cont = cont, top = top, left = left, height = top - bottom, width = left - right, shapes = {} }
-            for i, places in ipairs({ step, aside }) do
-                if #places > 0 then area.shapes[#area.shapes + 1] = { lines = outline(places, area.width), color = AREA_COLORS[i] } end
-            end
+            area = { key = key, map = map, cont = cont, top = top, left = left, height = top - bottom, width = left - right, marks = marks }
+            if #places > 0 then area.lines = outline(places, area.width) end
         end
     end
     return true
+end
+
+-- The guide's icon on a round tan-edged plate, for a mark on either map.
+local function drawIcon(frame, icon, size)
+    if not frame.icon then
+        frame.edge = Widget.CreateTexture(frame, "BORDER", 0, Widget.MEDIA .. "Disc")
+        frame.edge:SetAllPoints()
+        Widget.SetColor(frame.edge, Widget.COLORS.accent)
+        frame.plate = Widget.CreateTexture(frame, "ARTWORK", 0, Widget.MEDIA .. "Disc")
+        frame.plate:SetPoint("CENTER")
+        Widget.SetColor(frame.plate, Widget.COLORS.fillDeep)
+        frame.icon = frame:CreateTexture(nil, "OVERLAY")
+        frame.icon:SetPoint("CENTER")
+        Widget.SetColor(frame.icon, Widget.COLORS.accent)
+    end
+    frame:SetSize(size, size)
+    frame.plate:SetSize(size - 2.5, size - 2.5)
+    frame.icon:SetSize(size * 0.62, size * 0.62)
+    QCG.SetGuideIcon(frame.icon, icon)
 end
 
 -- A layer draws shapes with rows of plain color for the inside and lines for the edge.
@@ -265,9 +282,9 @@ end
 
 -- Draws one shape. `place` turns a world position into x, y from `point` of the frame (y up). `span` gives
 -- the first and last x that show at a height, or nil; `cut` cuts an edge to what shows, or returns nil.
-local function drawShape(layer, shape, point, rowHeight, thick, place, span, cut)
+local function drawShape(layer, lines, point, rowHeight, thick, place, span, cut)
     local rows, low, high = {}, nil, nil
-    for _, l in ipairs(shape.lines) do
+    for _, l in ipairs(lines) do
         local x1, y1 = place(l[1], l[2])
         local x2, y2 = place(l[3], l[4])
         local bottom, top = math.min(y1, y2), math.max(y1, y2)
@@ -280,7 +297,7 @@ local function drawShape(layer, shape, point, rowHeight, thick, place, span, cut
             low, high = math.min(low or r, r), math.max(high or r, r)
         end
         if cut then x1, y1, x2, y2 = cut(x1, y1, x2, y2) end
-        if x1 then addEdge(layer, point, x1, y1, x2, y2, thick, shape.color) end
+        if x1 then addEdge(layer, point, x1, y1, x2, y2, thick, AREA_COLOR) end
     end
     for r = low or 1, high or 0 do
         local row = rows[r]
@@ -290,7 +307,7 @@ local function drawShape(layer, shape, point, rowHeight, thick, place, span, cut
             table.sort(row)
             for i = 1, #row - 1, 2 do
                 local x1, x2 = math.max(row[i], from), math.min(row[i + 1], to)
-                if x2 > x1 then addRow(layer, point, x1, (r + 1) * rowHeight, x2 - x1, rowHeight, shape.color) end
+                if x2 > x1 then addRow(layer, point, x1, (r + 1) * rowHeight, x2 - x1, rowHeight, AREA_COLOR) end
             end
         end
     end
@@ -323,21 +340,52 @@ function AreaPin:OnAcquired(shown)
             return x1, y1, x2, y2
         end
     end
-    for _, shape in ipairs(shown.shapes) do
-        drawShape(self.layer, shape, "TOPLEFT", height / 330, height / 330, place, span, cut)
-    end
+    drawShape(self.layer, shown.lines, "TOPLEFT", height / 330, height / 330, place, span, cut)
     endLayer(self.layer)
 end
 
+-- A mark is a pin of its own, over the quest givers.
+QuestCompletionGuideStepPinMixin = CreateFromMixins(MapCanvasPinMixin)
+local StepPin = QuestCompletionGuideStepPinMixin
+local STEP_TEMPLATE = "QuestCompletionGuideStepPinTemplate"
+
+function StepPin:CheckMouseButtonPassthrough(...)
+    if InCombatLockdown() then return end
+    MapCanvasPinMixin.CheckMouseButtonPassthrough(self, ...)
+end
+
+function StepPin:OnAcquired(mark)
+    self.mark = mark
+    self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI", 1)
+    self:SetScalingLimits(1, 1.0, 1.2)
+    self:SetPosition(mark.x / 100, mark.y / 100)
+    drawIcon(self, mark.icon, 26)
+end
+
+function StepPin:OnMouseEnter()
+    if not self.mark.title then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(self.mark.title, 1, 1, 1)
+    GameTooltip:Show()
+end
+
+function StepPin:OnMouseLeave() GameTooltip:Hide() end
+
 local AreaProvider = CreateFromMixins(MapCanvasDataProviderMixin)
 function AreaProvider:RemoveAllData()
-    if self:GetMap() then self:GetMap():RemoveAllPinsByTemplate(AREA_TEMPLATE) end
+    if not self:GetMap() then return end
+    self:GetMap():RemoveAllPinsByTemplate(AREA_TEMPLATE)
+    self:GetMap():RemoveAllPinsByTemplate(STEP_TEMPLATE)
 end
 function AreaProvider:RefreshAllData()
     if not self:GetMap() then return end
     self:RemoveAllData()
     readArea()
-    if area and self:GetMap():GetMapID() == area.map then self:GetMap():AcquirePin(AREA_TEMPLATE, area) end
+    if not area or self:GetMap():GetMapID() ~= area.map then return end
+    if area.lines then self:GetMap():AcquirePin(AREA_TEMPLATE, area) end
+    for _, m in ipairs(area.marks) do
+        if m.x >= 0 and m.x <= 100 and m.y >= 0 and m.y <= 100 then self:GetMap():AcquirePin(STEP_TEMPLATE, m) end
+    end
 end
 if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataProvider(AreaProvider) end
 
@@ -349,6 +397,9 @@ local YARDS = { -- across the minimap at each zoom, for a client that doesn't sa
 }
 local mini -- its layer
 local was = {} -- what the picture was made for
+local minis, MINI = {}, 20 -- the marks' frames, and their size
+local onMini -- the area on the minimap now; a new one comes when the old one has faded out
+local fading = false
 
 local function minimapRadius()
     local ok, yards = pcall(function() return C_Minimap.GetViewRadius() end)
@@ -358,10 +409,21 @@ local function minimapRadius()
 end
 
 local function drawMinimap()
+    if area ~= onMini and not fading then
+        fading = true
+        QCG.UI.Anim.Fade(mini.frame, 0, onMini and 0.2 or 0.01, function(frame)
+            fading, onMini = false, area
+            QCG.UI.Anim.Fade(frame, 1, 0.2)
+        end)
+    end
+    local area = onMini
     local cont, north, west
     if area and Minimap:IsVisible() then cont, north, west = QCG:PlayerWorldPos() end
     if cont ~= (area and area.cont) or not cont then
-        if was.area then wipe(was); startLayer(mini); endLayer(mini) end
+        if was.area then
+            wipe(was); startLayer(mini); endLayer(mini)
+            for _, f in ipairs(minis) do f:Hide() end
+        end
         return
     end
     local getCVar = C_CVar and C_CVar.GetCVar or GetCVar
@@ -409,8 +471,28 @@ local function drawMinimap()
         if t1 > t0 then return x1 + dx * t0, y1 + dy * t0, x1 + dx * t1, y1 + dy * t1 end
     end
     startLayer(mini)
-    for _, shape in ipairs(area.shapes) do drawShape(mini, shape, "CENTER", ROW, THICK, place, span, cut) end
+    if area.lines then drawShape(mini, area.lines, "CENTER", ROW, THICK, place, span, cut) end
     endLayer(mini)
+    for i = 1, math.max(#area.marks, #minis) do
+        local m, f = area.marks[i], minis[i]
+        if m and not f then
+            f = CreateFrame("Frame", nil, mini.frame)
+            f:EnableMouse(false)
+            minis[i] = f
+        end
+        local x, y, on
+        if m then
+            x, y = place(m.north, m.west)
+            local from, to = span(y)
+            on = from and x > from and x < to
+        end
+        f:SetShown(on or false)
+        if on then
+            f:ClearAllPoints()
+            f:SetPoint("CENTER", mini.frame, "CENTER", x, y)
+            drawIcon(f, m.icon, MINI)
+        end
+    end
 end
 
 local updater = CreateFrame("Frame")
@@ -430,6 +512,7 @@ updater:SetScript("OnUpdate", function(_, elapsed)
             local frame = CreateFrame("Frame", nil, Minimap)
             frame:SetAllPoints()
             frame:SetFrameLevel(Minimap:GetFrameLevel() + 1)
+            frame:SetAlpha(0)
             mini = newLayer(frame)
         end
         drawMinimap()
@@ -437,10 +520,10 @@ updater:SetScript("OnUpdate", function(_, elapsed)
     if not ok then -- told once, not on every frame
         broken = true
         if mini then startLayer(mini); endLayer(mini) end
-        geterrorhandler()("QuestCompletionGuide, the area to search: " .. tostring(err))
+        geterrorhandler()("QuestCompletionGuide, the current step on the maps: " .. tostring(err))
     end
 end)
-QCG.AreaForTest = function() readArea(); return area, mini end -- for tools/test
+QCG.AreaForTest = function() readArea(); return area, mini, minis end -- for tools/test
 
 ---------------------------------------------------------------------- data provider
 local Provider = CreateFromMixins(MapCanvasDataProviderMixin)

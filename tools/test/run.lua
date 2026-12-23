@@ -87,6 +87,10 @@ function hooksecurefunc() end
 function RegisterStateDriver() end
 function IsModifierKeyDown() return false end
 function UnitExists() return targetNow or false end
+UNITS = {} -- the mobs and things near you: unit -> { guid, dead }
+function UnitIsDead(unit) return UNITS[unit] and UNITS[unit].dead or false end
+PORTRAITS = 0
+function SetPortraitTexture(_, unit) assert(UNITS[unit]); PORTRAITS = PORTRAITS + 1 end
 tinsert, format = table.insert, string.format
 wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 bit = { band = function(a, b)
@@ -141,7 +145,7 @@ function GetRealmName() return "R" end
 NOW, TALKING, OFFERED, REP, POINTS, SPELLS = 100, nil, {}, {}, 0, {}
 function GetTime() return NOW end
 function UnitClassification() return CLASSIFICATION or "normal" end
-function UnitGUID(u) return u == "player" and "Player-1" or (u == "npc" or u == "target") and TALKING and "Creature-0-1-2-3-" .. TALKING .. "-0000ABCD" or nil end
+function UnitGUID(u) return UNITS[u] and UNITS[u].guid or u == "player" and "Player-1" or (u == "npc" or u == "target") and TALKING and "Creature-0-1-2-3-" .. TALKING .. "-0000ABCD" or nil end
 C_GossipInfo = { GetAvailableQuests = function() local t = {} for _, q in ipairs(OFFERED) do t[#t + 1] = { questID = q } end return t end }
 function GetNumAvailableQuests() return #OFFERED end
 function GetAvailableQuestInfo(i) return false, 1, false, false, OFFERED[i] end
@@ -173,9 +177,9 @@ MapCanvasPinMixin = {}
 local pins = {}
 local mapObj = {
     GetMapID = function() return 1429 end,
-    RemoveAllPinsByTemplate = function(_, template) if not template:find("Area") then pins = {} end end,
+    RemoveAllPinsByTemplate = function(_, template) if not (template:find("Area") or template:find("StepPin")) then pins = {} end end,
     AcquirePin = function(self, template, ...)
-        if template:find("Area") then return end -- see "the area to search"
+        if template:find("Area") or template:find("StepPin") then return end -- see "the current step on the maps"
         local pin = CreateFromMixins(template:find("Target") and QuestCompletionGuideTargetPinMixin or QuestCompletionGuidePinMixin)
         pin.Texture = newObj("Texture")
         for _, m in ipairs({"UseFrameLevelType","SetScalingLimits","SetSize"}) do pin[m] = function() end end
@@ -329,8 +333,8 @@ io.write("--- current stop ---\n", stopText(QCG:CurrentStop(), true), "\n")
 QCG:ToggleGuide()
 QCG:UpdateGuideTarget()
 local t = QCG:GetTarget()
-io.write("arrow target: ", t and (t.title .. " / " .. t.sub .. string.format(" at %d %.1f,%.1f", t.map, t.x, t.y)) or "none", "\n")
-QCG:UpdateArrow()
+io.write("compass target: ", t and (t.title .. " / " .. t.sub .. string.format(" at %d %.1f,%.1f", t.map, t.x, t.y)) or "none", "\n")
+QCG:UpdateCompass()
 
 -- Prep list for Westfall and the Barrens-type hand-ins.
 for _, key in ipairs({ "m1436", "m1433", "m1437" }) do
@@ -835,12 +839,12 @@ UIErrorsFrame = { AddMessage = function() said = said + 1 end }
 local pointed = QCG:GetTarget()
 targetNow = true
 now.scripts.PostClick(now, "LeftButton", false); later.scripts.PostClick(later, "LeftButton", false)
-assert(QCG:GetTarget() == pointed and said == 0, "targeting moved the arrow")
+assert(QCG:GetTarget() == pointed and said == 0, "targeting moved the waypoint")
 targetNow = false
 now.scripts.PostClick(now, "LeftButton", false)
 assert(QCG:GetTarget() == pointed and said == 1)
 later.scripts.PostClick(later, "LeftButton", false)
-assert(QCG:GetTarget() ~= pointed and QCG:GetTarget().source == "manual", "the arrow doesn't go to a later step")
+assert(QCG:GetTarget() ~= pointed and QCG:GetTarget().source == "manual", "the compass doesn't go to a later step")
 now.scripts.OnEnter(now); assert(#GameTooltip.lines > 0)
 QCG:ClearTarget(); QCG:UpdateGuideTarget()
 combat = true
@@ -898,20 +902,52 @@ do
     LOG = savedLog; QCG:Resync(); runTimers()
     QCG:OpenGuide(zoneWas)
 end
--- The arrow: in the window, gone inside the area of an objective, on its own only without the guide.
-local arrow = QuestCompletionGuideArrow
-local area = QCG:ObjectiveTargets(7)[1]
-local spotNow = area.spots[1]
-local function look() QCG:LookForArea(); QCG:UpdateArrow(); return arrow.icon.shown end
-here = { spotNow.map, spotNow.x + 30, spotNow.y }
-QCG:SetTarget(spotNow.map, spotNow.x, spotNow.y, "Kill", "", "guide", area)
-assert(look() and not arrow.title.shown, "no arrow in the guide on the way to the area")
-here = { spotNow.map, spotNow.x, spotNow.y }
-assert(not look(), "the arrow is still there inside the area")
-QuestCompletionGuideGuide:Hide()
-QCG:SetWaypoint(1429, 50, 50, "Mine", "")
-assert(look() and arrow.title.shown, "no arrow for your own waypoint with the guide closed")
-QCG:ClearTarget()
+-- The compass on the way, the radar where the mobs are, and nothing without anywhere to go.
+do
+    local tick
+    for _, f in ipairs(FRAMES) do
+        if f.scripts.OnUpdate and debug.getinfo(f.scripts.OnUpdate, "S").source:find("Compass.lua") then tick = f end
+    end
+    local function look(seconds)
+        for _ = 1, math.ceil((seconds or 0.5) / 0.25) do NOW = NOW + 0.3; tick.scripts.OnUpdate(tick, 0.3) end
+        return (QCG.CompassForTest())
+    end
+    local wasWanted, area = QCG.WantedNear, QCG:ObjectiveTargets(7)[1]
+    local spotNow, mob = area.spots[1], area.ents[1][2]
+    QCG.WantedNear = function() return { ["n" .. mob] = true, o55 = true } end
+    here = { spotNow.map, spotNow.x + 30, spotNow.y }
+    QCG:SetTarget(spotNow.map, spotNow.x, spotNow.y, "Kill", "", "guide", area)
+    UNITS.nameplate1 = { guid = "Creature-0-1-2-3-" .. mob .. "-0000AAAA" }
+    fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+    assert(look() == "compass", "no compass on the way to the area")
+    local _, rows, hud, compass, radar = QCG.CompassForTest()
+    assert(hud.shown and compass.shown and not radar.shown and compass.words:GetText():find("^%d+ yd$") and #rows == 0)
+    here = { spotNow.map, spotNow.x, spotNow.y }
+    assert(look() == "radar" and radar.shown and not compass.shown, "no radar inside the area")
+    assert(#rows == 1 and rows[1].text:GetText() == QCG:NpcName(mob) and rows[1].portrait.shown and PORTRAITS == 1, "the mob beside you isn't listed")
+    UNITS.nameplate2 = { guid = "Creature-0-1-2-3-" .. mob .. "-0000BBBB" }
+    UNITS.nameplate3 = { guid = "Creature-0-1-2-3-999999-0000CCCC" }
+    UNITS.softinteract = { guid = "GameObject-0-1-2-3-55-0000DDDD" }
+    fire("NAME_PLATE_UNIT_ADDED", "nameplate2"); fire("NAME_PLATE_UNIT_ADDED", "nameplate3")
+    look()
+    assert(#rows == 2 and rows[2].icon.shown and not rows[2].portrait.shown, "two of a kind are listed twice, or a thing to use isn't")
+    UNITS.softinteract, UNITS.nameplate1.dead = nil, true
+    fire("NAME_PLATE_UNIT_REMOVED", "nameplate2")
+    look(3)
+    assert(#rows == 0, "still listed once it is dead or gone")
+    UNITS.nameplate1.dead = nil
+    look()
+    assert(#rows == 1)
+    QuestCompletionGuideGuide:Hide()
+    QCG:ClearTarget()
+    assert(look() == nil and #rows == 0 and not hud.shown, "still there with nowhere to go")
+    here = { 1429, 20, 20 }
+    QCG:SetWaypoint(1429, 50, 50, "Mine", "")
+    assert(look() == "compass" and compass.name:GetText() == "Mine", "no compass for your own waypoint")
+    here = { 1429, 50, 50 }
+    assert(look() == nil and not QCG:GetTarget(), "your own waypoint stays when you're there")
+    QCG.WantedNear, UNITS = wasWanted, {}
+end
 BAGS, LOG, READY, FLAGGED = {}, {}, {}, {}
 QCG:Resync(); runTimers()
 C_QuestLog.GetQuestObjectives = realObjectives
@@ -1201,7 +1237,8 @@ do
         here = at
     end
     assert(joined > 0 and left > 0, "nothing to join")
-    -- The maps show the area to search: around every place of what isn't done, cut to the minimap's shape.
+    -- The current step on the maps: around every place of what isn't done, cut to the minimap's shape, or an
+    -- icon where there is only one.
     local drawn
     local function part(kind)
         local p = { kind = kind }
@@ -1241,22 +1278,34 @@ do
         return f
     end
     QuestCompletionGuideGuide:Show()
-    local areas, places, seen = 0, 0, nil
+    local areas, places, icons, seen = 0, 0, {}, nil
     for _, key in ipairs({ "m1413", "m1434", "m1444", "m1446" }) do
         LOG, READY, FLAGGED = {}, {}, {}
         QCG:OpenGuide(key); QCG:GuidePlan(key, true)
         for _ = 1, 40 do
-            local id, map, step, aside = QCG:SearchPlaces()
+            local id, map, step, marks = QCG:StepPlaces()
             drawn = onMinimap
             update(nil, 1)
             local area = QCG.AreaForTest()
             assert((area and area.key) == id, "the area isn't the step's")
+            for _, m in ipairs(id and id ~= seen and marks or {}) do
+                icons[m.icon] = (icons[m.icon] or 0) + 1
+                here = { map, m.x, m.y }
+                GetMinimapShape = function() return "ROUND" end
+                update(nil, 0.1)
+                local _, _, minis = QCG.AreaForTest()
+                local on = 0
+                for _, f in ipairs(minis) do if f.shown then on = on + 1 end end
+                assert(on > 0, "at the one place, but no icon on the minimap")
+            end
+            assert(not id or #step + #marks > 0)
+            if id and id ~= seen and #step == 0 then seen = id end
             if id and id ~= seen then
                 seen, areas = id, areas + 1
                 drawn = pin.parts or {}
                 pin.parts = drawn
                 pin:OnAcquired(area)
-                for _, list in ipairs({ step, aside }) do
+                for _, list in ipairs({ step }) do
                     for i, sp in ipairs(list) do
                         if i % 7 == 1 and sp.x > 0.5 and sp.x < 99.5 and sp.y > 0.5 and sp.y < 99.5 then
                             places = places + 1
@@ -1265,7 +1314,7 @@ do
                     end
                 end
                 -- Standing at one of them, on the minimap: round, then square and lower than it is wide.
-                local at = (step[1] or aside[1])
+                local at = step[1]
                 here = { map, at.x, at.y }
                 for _, shape in ipairs({ "ROUND", "SQUARE" }) do
                     GetMinimapShape = function() return shape end
@@ -1291,7 +1340,10 @@ do
     update(nil, 1)
     for _, p in ipairs(onMinimap) do assert(not p.on, "the area is off, but still on the minimap") end
     QCG.db.areas = true
-    io.write("areas to search: ", areas, ", places in them: ", places, "\n")
+    io.write("areas to search: ", areas, ", places in them: ", places, ", icons:")
+    for name, n in pairs(icons) do io.write(" ", name, " ", n) end
+    io.write("\n")
+    assert(icons.talk and (icons.kill or icons.loot or icons.use), "no icons of one kind")
     CreateFrame, Minimap, GetMinimapShape = create, nil, nil
     io.write("joined on the spot: ", joined, ", left again: ", left, "\n")
     assert(right > wrong * 4, "not in level order: " .. right .. " right, " .. wrong .. " wrong")

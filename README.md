@@ -24,9 +24,8 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   kill, loot or gather for at the same time share a step. Those whose mobs are along the way to
   the next person are a step beside that one, "On the way" or "While you're here"; what isn't
   finished by the time the route leaves those mobs becomes a step of its own.
-- The world map and the minimap color the area to search for the step's kills, loot and objects;
-  what is only on the way has a color of its own. "Area to search" in Filters (or `/qcg area`)
-  turns it off.
+- The world map and the minimap show the current step: the area to search in color, or the guide's icon
+  where one person, mob or object is. "Current step" in Filters (or `/qcg area`) turns it off.
 - Walk among the mobs of a later step and it joins the step you're on, until you leave them.
 - The steps you're shown stay as they are unless something you did opens, closes or
   drops a quest, or a new route is clearly better (shorter, or more in level order).
@@ -60,20 +59,22 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   objectives at the same camp. A step goes once everything in it is done.
 - Clean up: quest items still in your bags that no quest needs any more are listed
   to destroy. Click one to destroy it, a stack for each click. Only true quest items, never gear or trade goods.
-- An arrow in the top of the guide points to the current step, with its distance, and the
-  world map marks the spot. It goes away once you are in the step's area. Clicking a quest,
-  a map pin or a line of the guide that names nobody points it there instead; right-click the arrow to go back
-  to the guide's step. With the guide closed, your own waypoint has the arrow float on its
-  own: drag it anywhere. `/qcg arrow` turns it on or off.
+- A compass at the top of the screen points to the current step, with its distance; its card turns with
+  you, so straight ahead is up. Once you are where the step's mobs or things are it becomes a radar. What the
+  step is after that comes near you is listed under it with its portrait: anything with a nameplate, what you
+  target or point at, things you can interact with, and rares the game marks on the minimap. So it needs enemy
+  nameplates on, and reaches as far as they do. Clicking a quest, a map pin or a line of the guide that names
+  nobody points the compass there instead, until you arrive or click its marker on the world map.
+  `/qcg compass` turns it on or off.
 - Click a line that names an NPC or mobs to target the nearest of them. On a later step, with
-  nobody near, the arrow points there instead. Right-click a line to point the arrow there.
+  nobody near, the compass points there instead. Right-click a line to point the compass there.
   In combat the game doesn't allow targeting from the lines.
 - Buttons along the bottom of the guide use the step's quest items, and items that start a
   quest. In combat they work but can't change, so the bar and the window's size catch up when
   the fight is over.
 - Travel is a step too: where a flight, boat, zeppelin or the tram beats walking,
   the guide adds it, from the flight point nearest you to the one nearest the next
-  stop, using only flight paths you have discovered. The arrow points at the flight
+  stop, using only flight paths you have discovered. The compass points at the flight
   master, and the step goes when you land.
   In another zone than the step's, going there is the step also when you walk.
 - The world map shows a pin on every quest giver with a quest you can take now.

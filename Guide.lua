@@ -553,13 +553,14 @@ end
 QCG.ObjectiveOverlaps = function(_, target, sp) return overlaps(target, sp) end
 
 -- Whether you are where an objective is done: near one of its places, or on ground its mobs spawn on.
--- `was`: it was so a moment ago. It then takes a little more to be out, so the arrow doesn't flicker.
+-- `was`: it was so a moment ago. It then takes a little more to be out, so the radar doesn't flicker.
 function QCG:InStepArea(target, was)
     local map = C_Map.GetBestMapForUnit("player")
     local cont, north, west = self:PlayerWorldPos()
     if not (map and cont) then return false end
     local here = { cont = cont, north = north, west = west }
-    local near = was and AREA_YARDS * 1.5 or AREA_YARDS
+    local reach = target.verb == "go" and 10 or AREA_YARDS -- a place to go to is only there
+    local near = was and reach * 1.5 or reach
     for _, sp in ipairs(target.spots) do
         local d = distance(here, sp)
         if d and d <= near then return true end
@@ -1307,7 +1308,7 @@ local function listNames(names, kind, paint, word, more)
     return table.concat(out, ", ") .. (last and " " .. word .. " " .. last or "")
 end
 
--- One objective in a sentence, for the arrow and the tooltips.
+-- One objective in a sentence, for the map marker and the tooltips.
 -- `h`: how it is done (howTo), when that is known already.
 local function doText(x, most, paint, h)
     paint = paint or plain
@@ -1328,7 +1329,7 @@ local function awayZone(s)
     return info and info.name
 end
 
--- A step in a few words, for the arrow: who or what to go to.
+-- A step in a few words, for the map marker: who or what to go to.
 local function nextAction(x)
     if x.kind == "do" and x.target then return (doText(x, 1)) end
     local verb = x.kind == "accept" and (x.starter and "" or "Accept from ") or x.kind == "turnin" and "Turn in to " or ""
@@ -1957,7 +1958,7 @@ end
 
 -- The stop the guide is on: kept until its own steps are done, so it doesn't jump while you work.
 -- Then the plan is checked, and its first stop is the next one.
--- The window and the arrow both use it.
+-- The window and the compass both use it.
 function QCG:CurrentStop()
     local key = self.db.guideZone
     local stop = currentStop
@@ -2060,29 +2061,79 @@ function QCG:JoinHere()
     return changed
 end
 
--- Where to look for what the current step wants, for the maps (Map.lua): the places of its objectives that
--- aren't done, on the map of the step. First those of the step itself, then those on the way. The key says
--- whether that changed; nil when there is nothing to search for.
-function QCG:SearchPlaces()
-    local stop = frame and frame:IsShown() and self.db.guideZone and self:CurrentStop()
-    local map = stop and stop.spot.map
-    if not map then return end
-    local step, aside, key = {}, {}, "m" .. map
-    for _, x in ipairs(stop.steps) do
-        local target = x.target or x.starter
-        if target and not self:StepDone(x) and not (x.starter and self:ItemCount(x.starter.item) > 0) then
-            local into = x.optional and not x.joined and aside or step
-            local any = false
-            for _, sp in ipairs(target.spots) do
-                if sp.map == map and sp.cont then into[#into + 1] = sp; any = true end
-            end
-            if any then key = key .. (into == aside and " aside " or " ") .. stepKey(x) end
-        end
-    end
-    if #step + #aside > 0 then return key, map, step, aside end
+-- Whether a step of the stop you're on is part of the step itself, and not only near it or on the way there.
+local function isMain(stop, x)
+    return not x.optional or x.there and stop.steps[1] and gathers(stop.steps[1])
 end
 
--- Points the arrow at the current step, or at the flight master or boat that takes you there.
+-- What the maps show of the step you're on (Map.lua): the places to search for its objectives that are
+-- spread out, and marks where one person, mob or object is: { x, y, cont, north, west, icon, title }, with
+-- the guide's icons. The key says whether that changed; nil when there is nothing to show.
+local ONE_PLACE = 30 -- yards: this near each other, spawns are one place
+function QCG:StepPlaces()
+    local stop = frame and frame:IsShown() and self.db.guideZone and self:CurrentStop()
+    if not stop then return end
+    local places, marks = {}, {}
+    local function mark(sp, icon, title)
+        if not (sp and sp.map and sp.cont) then return end
+        for _, m in ipairs(marks) do if distance(m, sp) < 5 then return end end
+        marks[#marks + 1] = { x = sp.x, y = sp.y, cont = sp.cont, north = sp.north, west = sp.west, icon = icon, title = title }
+    end
+    local legs, flying = self:TravelNow()
+    local leg = legs[1]
+    if flying then return end
+    if leg and leg.how ~= "Walk" then
+        mark(leg.from, leg.how:lower(), leg.from.name)
+        if marks[1] then return "trip " .. leg.from.name .. leg.from.map, leg.from.map, places, marks end
+        return
+    end
+    local map = stop.spot.map
+    if not map then return end
+    local key = "m" .. map
+    for _, x in ipairs(stop.steps) do
+        local target = x.target or x.starter
+        if self:StepDone(x) or not isMain(stop, x) then -- nothing to go to for it now
+        elseif isTalk(x) then
+            local kind = x.kind == "turnin" and select(6, self:EnderOf(x.qid)) or x.kind == "accept" and (x.giver or (self:StarterOf(x.qid)))
+            if x.spot and x.spot.map == map then
+                mark(x.spot, kind == "obj" and "use" or "talk", x.spot.label)
+                key = key .. " " .. stepKey(x)
+            end
+        elseif target and not (x.starter and self:ItemCount(x.starter.item) > 0) then
+            local here, one = {}, true
+            for _, sp in ipairs(target.spots) do
+                if sp.map == map and sp.cont then
+                    here[#here + 1] = sp
+                    one = one and distance(here[1], sp) <= ONE_PLACE
+                end
+            end
+            if #here > 0 then
+                key = key .. " " .. stepKey(x)
+                if one then
+                    mark(here[1], howFor(x, target).icon, howFor(x, target).names[1] or target.name)
+                else
+                    for _, sp in ipairs(here) do places[#places + 1] = sp end
+                end
+            end
+        end
+    end
+    if #places + #marks > 0 then return key, map, places, marks end
+end
+
+-- The mobs, people and objects everything you're to do now is done with, on the way too: what the radar looks
+-- out for (Compass.lua). A set of "n" and NPC ids, and "o" and object ids.
+function QCG:WantedNear()
+    local out, stop = {}, self.db.guideZone and self:CurrentStop()
+    for _, x in ipairs(stop and stop.steps or {}) do
+        local target = x.target or x.starter
+        if target and not isTalk(x) and not self:StepDone(x) then
+            for _, e in ipairs(target.ents or {}) do out[e[1] .. e[2]] = true end
+        end
+    end
+    return out
+end
+
+-- Points the compass at the current step, or at the flight master or boat that takes you there.
 function QCG:UpdateGuideTarget()
     if not (self.db and self.db.arrow and frame and frame:IsShown()) then return end
     local step, stop = self:CurrentStep()
@@ -2542,6 +2593,7 @@ local function setIcon(tex, name)
     tex:SetTexture(SHEET)
     tex:SetTexCoord(unpack(ICONS[name] or ICONS["goto"]))
 end
+QCG.SetGuideIcon = setIcon -- for the maps and the radar
 
 local ACTIVE_WORDS = Widget.MixColors(COLORS.textMuted, COLORS.text, 0.45) -- readable on the lit lines
 local HEAD_HEIGHT, LINE_MIN, SKIP_HEIGHT = Widget.BAND_HEIGHT, SPACE.s28, 24
@@ -2833,11 +2885,11 @@ end
 QCG.guideRows = drawn -- for tools/test
 
 -- What a left click does on a line that names someone. Away from the step you're on they are seldom
--- near, and then the arrow points there.
+-- near, and then the compass points there.
 local function targetHint(entry)
     local names = entry.line.names
     return "Click: target " .. (#names > 1 and "the nearest of them" or names[1])
-        .. (entry.section.current and "" or ", or point the arrow there")
+        .. (entry.section.current and "" or ", or point the compass there")
 end
 
 function rowEnter(row)
@@ -2846,13 +2898,13 @@ function rowEnter(row)
     local tt = GameTooltip
     tt:SetOwner(row, "ANCHOR_NONE")
     tt:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
-    local hint = "Click: point the arrow here"
+    local hint = "Click: point the compass here"
     if line.prep then
         local e = line.prep
         tt:AddLine("Buy " .. e.count .. " x " .. QCG:ItemName(e.prep), 1, 0.82, 0)
         tt:AddLine("Handed in for: " .. table.concat(e.quests, ", "), 1, 1, 1, true)
         tt:AddLine(e.vendor and ("Sold by " .. QCG:NpcName(e.vendor) .. ", or the Auction House") or "Auction House", 0.7, 0.7, 0.7, true)
-        hint = e.vendor and "Click: point the arrow at the vendor"
+        hint = e.vendor and "Click: point the compass at the vendor"
     elseif line.leg then
         tt:AddLine(QCG:RideText(line.leg), 1, 0.82, 0)
         if line.leg.from then tt:AddLine("From " .. QCG:BoardText(line.leg) .. " (" .. line.leg.from.name .. ")", 1, 1, 1, true) end
@@ -2886,7 +2938,7 @@ function rowEnter(row)
 end
 
 -- A left click on a line that names someone targets them: Buttons.lua lays a button over it for that,
--- but not in a fight. So on the step you're on, the arrow is on the right button there.
+-- but not in a fight. So on the step you're on, the compass is on the right button there.
 function rowClick(row, mouse)
     local line = row.entry and row.entry.line
     if not line or line.names and row.entry.section.current and mouse ~= "RightButton" then return end
@@ -2976,8 +3028,7 @@ local function createFrame()
     frame:SetScript("OnDragStop", drop)
     QCG.HoldGuide = drop
 
-    -- The title bar: the zone, how much of it is done, and the buttons. The arrow is beside them (Nav.lua).
-    -- The zone is picked in the quest list.
+    -- The title bar: the zone, how much of it is done, and the buttons. The zone is picked in the quest list.
     frame.badge:Hide()
     header = frame.title
     header:SetFontObject("QuestCompletionGuideFontSubtitle")
@@ -3019,9 +3070,8 @@ local function createFrame()
         tt:AddLine("Leaves this out of the guide, with the quests that need it. You can put it back at the bottom of the guide.", 0.7, 0.7, 0.7, true)
     end)
     QCG.guideSkipButton = skipButton -- for tools/test
-    frame.beside = skipButton -- what the arrow stands left of
-    header:SetPoint("RIGHT", skipButton, "LEFT", -96, 0)
-    sub:SetPoint("RIGHT", skipButton, "LEFT", -96, 0)
+    header:SetPoint("RIGHT", skipButton, "LEFT", -SPACE.s8, 0)
+    sub:SetPoint("RIGHT", skipButton, "LEFT", -SPACE.s8, 0)
 
     -- The steps, a card each.
     pane = CreateFrame("Frame", nil, frame)
@@ -3046,15 +3096,13 @@ local function createFrame()
     frame:SetScript("OnShow", function()
         if not QCG.db.guideZone then QCG.db.guideZone = QCG:CurrentZoneKey() end
         QCG:RefreshGuide()
-        QCG:DockArrow(frame)
         QCG:UpdateGuideTarget()
     end)
-    -- The guide's arrow goes with the window. A waypoint you set yourself stays, with the arrow on its own.
+    -- The compass goes with the window, but for a waypoint you set yourself.
     frame:SetScript("OnHide", function()
         if frame:IsShown() then return end -- the whole interface was hidden, not the guide
         local t = QCG:GetTarget()
         if t and t.source == "guide" then QCG:ClearTarget() end
-        QCG:DockArrow(frame)
         QCG:HideButtons()
     end)
 end

@@ -16,4 +16,5 @@
     </Layers>
   </Frame>
   <Frame name="QuestCompletionGuideAreaPinTemplate" hidden="true" enableMouse="false" mixin="QuestCompletionGuideAreaPinMixin" virtual="true"/>
+  <Frame name="QuestCompletionGuideStepPinTemplate" hidden="true" enableMouse="true" mixin="QuestCompletionGuideStepPinMixin" virtual="true"/>
 </Ui>

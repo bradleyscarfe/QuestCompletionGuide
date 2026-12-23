@@ -45,6 +45,7 @@ Widgets\Window.lua
 Core.lua
 List.lua
 Nav.lua
+Compass.lua
 Travel.lua
 Map.lua
 Buttons.lua

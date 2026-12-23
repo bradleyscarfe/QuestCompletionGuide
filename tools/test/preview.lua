@@ -129,7 +129,8 @@ for _, o in ipairs(made) do
                 local sx, sy = w / (c[2] - c[1]), h / (c[4] - c[3])
                 local pic = ("url(%s.png) %.2fpx %.2fpx / %.2fpx %.2fpx no-repeat"):format(name, -c[1] * sx, -c[3] * sy, sx, sy)
                 html[#html + 1] = ('<div style="%stransform:rotate(%.3frad);%s"></div>'):format(style, turn,
-                    (name == "Badge" or name:find("^Art")) and "background:" .. pic or "background:" .. paint .. ";-webkit-mask:" .. pic)
+                    (name == "Badge" or name:find("^Art")) and "background:" .. pic or (name:find("^Compass") or name:find("^Radar"))
+                    and ("background:%s,linear-gradient(%s);background-blend-mode:multiply;-webkit-mask:%s"):format(pic, o.fade and paint:match("%((.*)%)$") or paint .. "," .. paint, pic) or "background:" .. paint .. ";-webkit-mask:" .. pic)
             end
         elseif o.kind == "FontString" and o:GetText() ~= "" then
             local size, file, tint = look(o)

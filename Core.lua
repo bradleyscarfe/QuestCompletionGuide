@@ -34,8 +34,8 @@ local DEFAULTS = {
     listCantTake = false,  -- list shows quests you can't take now: level too low, no profession, holiday not on
     listMissed = true,     -- list shows quests that can no longer be done (skipped breadcrumbs, other branch)
     mapPins = true,
-    areas = true,          -- the world map and the minimap show where the step's mobs and things are
-    arrow = true,          -- the arrow to the guide's next step
+    areas = true,          -- the world map and the minimap show where the current step is done
+    arrow = true,          -- the compass to the guide's next step, and the radar where it is done
     guideOpen = true,      -- the guide window stays open until its close button is pressed
     mapLocked = false,     -- map shows givers of locked quests too, greyed
 }
@@ -960,7 +960,7 @@ function QCG:StarterOf(qid)
     if item then return "item", item end
 end
 
--- QCG:SetWaypoint is in Nav.lua: our own waypoint and arrow.
+-- QCG:SetWaypoint is in Nav.lua: our own waypoint.
 
 ---------------------------------------------------------------------- tooltip
 local function nameList(ids, namer, max)
@@ -1233,11 +1233,11 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
         QCG:Invalidate()
     elseif msg == "guide" then
         if QCG.ToggleGuide then QCG:ToggleGuide() end
-    elseif msg == "arrow" then
-        QCG:ToggleArrow()
+    elseif msg == "compass" or msg == "arrow" then
+        QCG:ToggleCompass()
     elseif msg == "area" then
         QCG.db.areas = not QCG.db.areas
-        print("|cffffd100QuestCompletionGuide|r area to search " .. (QCG.db.areas and "on" or "off"))
+        print("|cffffd100QuestCompletionGuide|r the current step on the maps " .. (QCG.db.areas and "on" or "off"))
     elseif msg == "pins" then
         QCG:PinReport()
     elseif msg == "status" then
@@ -1255,7 +1255,7 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
         QCG:Resync()
         print("|cffffd100QuestCompletionGuide|r completed quests read again")
     elseif msg == "help" then
-        print("|cffffd100QuestCompletionGuide|r /qcg: open the quest list. /qcg guide: open the guide. /qcg map: map pins on or off. /qcg arrow: the arrow on or off. /qcg area: the area to search on the maps on or off. /qcg sync: read completed quests again.")
+        print("|cffffd100QuestCompletionGuide|r /qcg: open the quest list. /qcg guide: open the guide. /qcg map: map pins on or off. /qcg compass: the compass and radar on or off. /qcg area: the current step on the maps on or off. /qcg sync: read completed quests again.")
     elseif QCG.ToggleList then
         QCG:ToggleList()
     end

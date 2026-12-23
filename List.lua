@@ -282,7 +282,7 @@ local function filterItems()
     items[#items + 1] = { title = "Maps" }
     toggle("Quest givers", db, "mapPins")
     toggle("Quests that aren't open yet", db, "mapLocked")
-    toggle("Area to search", db, "areas")
+    toggle("Current step", db, "areas")
     return items
 end
 
@@ -298,7 +298,7 @@ local function createRow(row)
         end
         local who = kind == "npc" and QCG:NpcName(id) or kind == "obj" and QCG:ObjectName(id) or nil
         if map and QCG:SetWaypoint(map, x, y, who or QCG:Name(self.qid)) then
-            statusText:SetText("Arrow set: " .. (who or QCG:Name(self.qid)) .. ", " .. QCG:ZoneName(area))
+            statusText:SetText("Waypoint set: " .. (who or QCG:Name(self.qid)) .. ", " .. QCG:ZoneName(area))
         elseif kind == "item" then
             statusText:SetText("Starts from an item: " .. QCG:ItemName(id))
         else
