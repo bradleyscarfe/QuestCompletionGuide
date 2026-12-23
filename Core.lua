@@ -28,7 +28,8 @@ QCG.CATEGORIES = {
 }
 
 local DEFAULTS = {
-    show = { dungeon = true, raid = true, class = true, profession = true, seasonal = false, pvp = false, repeatable = false, elite = true },
+    show = { dungeon = true, raid = true, class = true, profession = true, seasonal = false, pvp = false, repeatable = false, elite = true,
+        places = true, rares = true }, -- what isn't a quest: World.lua
     listDone = false,      -- list shows completed quests
     listLocked = false,    -- list shows quests whose prerequisites are not met yet
     listCantTake = false,  -- list shows quests you can't take now: level too low, no profession, holiday not on
@@ -223,7 +224,7 @@ end
 -- Whether the game's answer for a quest differs from what we last read: something was missed.
 function QCG:QuestChanged(qid)
     local L = C_QuestLog
-    if not L then return false end
+    if not L or type(qid) == "string" then return false end
     if L.IsOnQuest and not completed[qid] then
         local lost = hasFailed(qid)
         if lost ~= (failed[qid] == true) then return true end
@@ -242,6 +243,7 @@ function QCG:IsFailed(qid) return failed[qid] == true end
 -- Ready to hand in: asked of the game each time (C_QuestLog.IsComplete, IsQuestComplete), with
 -- the quest log's own flag as the fallback.
 function QCG:IsLogComplete(qid)
+    if type(qid) == "string" then return false end
     if completed[qid] or failed[qid] then return false end
     if C_QuestLog and C_QuestLog.IsComplete then
         local ok, r = pcall(C_QuestLog.IsComplete, qid)
@@ -277,7 +279,10 @@ end
 
 ---------------------------------------------------------------------- quest access
 function QCG:Get(qid, field) local q = Quests[qid]; return q and q[F[field]] end
-function QCG:Name(qid) return (Quests[qid] and Quests[qid][F.name]) or ("Quest " .. qid) end
+function QCG:Name(qid)
+    if type(qid) == "string" then return self:ErrandName(qid) end -- a place or a rare: World.lua
+    return (Quests[qid] and Quests[qid][F.name]) or ("Quest " .. qid)
+end
 function QCG:IsRepeatable(qid) return band(self:Flags(qid), FLAG.REPEATABLE) ~= 0 end
 -- A true quest item (item class 12): no use for anything but its quests.
 function QCG:IsQuestItem(id) return (QCG.Items[id] and QCG.Items[id][5]) == 12 end
@@ -359,6 +364,7 @@ local function groupKind(qid)
     return false
 end
 function QCG:GroupKind(qid)
+    if type(qid) == "string" then return nil end
     if groupKinds[qid] == nil then groupKinds[qid] = groupKind(qid) end
     return groupKinds[qid] or nil
 end
@@ -395,7 +401,7 @@ function QCG:SkippedIn(guide)
         local st = self:Status(qid)
         if key:gsub("%+$", "") == guide and st ~= "done" and st ~= "missed" and self:IsSkipped(qid) then out[#out + 1] = qid end
     end
-    table.sort(out)
+    table.sort(out, function(a, b) return tostring(a) < tostring(b) end) -- quests, places and rares
     return out
 end
 
@@ -803,6 +809,7 @@ end
 -- A quest's status for this character, and why when it is not available. One that would close another
 -- that can still be done isn't available yet: that one comes first.
 function QCG:Status(qid)
+    if type(qid) == "string" then return self:ErrandDone(qid) and "done" or "active" end
     local s = statusCache[qid]
     if not s then
         local reason
@@ -978,6 +985,7 @@ local function questNamer(self, id)
 end
 
 function QCG:QuestTooltip(tt, qid)
+    if type(qid) == "string" then return self:ErrandTooltip(tt, qid) end
     local q = Quests[qid]
     if not q then tt:AddLine("Quest " .. qid); return end
     local status, reason = self:Status(qid)

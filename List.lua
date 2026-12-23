@@ -273,6 +273,10 @@ local function filterItems()
     items[1] = { title = "Quest types" }
     for _, cat in ipairs(QCG.CATEGORIES) do toggle(cat.label, db.show, cat.key) end
     items[#items + 1] = { separator = true }
+    items[#items + 1] = { title = "Also in the guide" }
+    toggle("Discovering the map", db.show, "places")
+    toggle("Looking for rares", db.show, "rares")
+    items[#items + 1] = { separator = true }
     items[#items + 1] = { title = "List" }
     toggle("Completed", db, "listDone")
     toggle("Waiting on another quest", db, "listLocked")

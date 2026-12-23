@@ -1,2 +1,4 @@
 __pycache__/
 *.pyc
+# From RareScanner, which keeps all rights: only for the copy on your own PC.
+Data/RaresSeen.lua

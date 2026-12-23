@@ -327,6 +327,7 @@ function QCG:BuildGuide(key, from, order)
     if zoneMap then steps = self:PlaceOutsideSteps(steps, deps, zoneMap) end
     local kept = order and QCG.KeepOrder(steps, order)
     steps = self:KeepStepOrder(kept or steps, deps)
+    if self.WithErrands then steps = self:WithErrands(steps, key, from, kept and order, self.StepKey) end
 
     return steps, kept ~= nil
 end
@@ -559,7 +560,8 @@ function QCG:InStepArea(target, was)
     local cont, north, west = self:PlayerWorldPos()
     if not (map and cont) then return false end
     local here = { cont = cont, north = north, west = west }
-    local reach = target.verb == "go" and 10 or AREA_YARDS -- a place to go to is only there
+    local reach = (target.verb == "go" or target.verb == "place") and 10 -- a place to go to is only there
+        or target.reach and target.reach * 2 or AREA_YARDS -- a rare is looked for from a little before that near it
     local near = was and reach * 1.5 or reach
     for _, sp in ipairs(target.spots) do
         local d = distance(here, sp)
@@ -679,6 +681,7 @@ end
 
 -- The level a step counts as in the order, if it does: picking a quest up can be done whenever you pass.
 local function countsAs(x)
+    if x.errand then return nil end
     local lvl = x.kind ~= "accept" and QCG:Get(x.qid, "level")
     return lvl and lvl > 0 and lvl or nil
 end
@@ -1220,6 +1223,7 @@ end
 
 -- Whether a guide step is already done, from the character's state now.
 function QCG:StepDone(x)
+    if x.errand then return self:ErrandDone(x.qid) end
     local status = self:Status(x.qid)
     if status == "done" or status == "missed" then return true end
     if x.kind == "accept" then return status == "active" end
@@ -1262,6 +1266,10 @@ local SOURCES_HERE = 250 -- yards
 local function howTo(t, at, most)
     if t.verb == "kill" then return { how = "Kill", names = { t.name }, kind = "foe", icon = "kill" } end
     if t.verb == "use" then return { how = "Use", names = { t.name }, kind = "object", icon = "use" } end
+    if t.verb == "place" then return { how = "Discover", names = { t.name }, kind = "object", icon = "explore" } end
+    if t.verb == "rare" then
+        return { how = QCG:RareSeen(t.ents[1][2]) and "Kill" or "Look for", names = { t.name }, kind = "foe", icon = "kill" }
+    end
     if not t.item then return { names = {}, icon = "explore" } end
     if not (t.ents and #t.ents > 0) then return { how = "Get", names = {}, icon = "loot" } end
     local here = {}
@@ -1292,7 +1300,7 @@ end
 
 -- How a step's objective is done, worked out once for each place: it looks at every spawn of every source.
 local function howFor(x, target)
-    if not (x.how and x.how.spot == x.spot) then
+    if not (x.how and x.how.spot == x.spot) or x.errand then
         x.how = howTo(target, x.spot, 3)
         x.how.spot = x.spot
     end
@@ -1338,6 +1346,7 @@ end
 
 local function stepText(x)
     local quest = painted("quest", QCG:Name(x.qid))
+    if x.errand then return doText(x, 1, painted) end
     if x.kind == "do" then return (x.target and doText(x, 1, painted) or "Do") .. ": " .. quest end
     return (x.kind == "accept" and "Accept: " or "Turn in: ") .. quest
 end
@@ -1361,7 +1370,7 @@ end
 -- Whether a step can be done right now, from the character's state.
 local function doableNow(x)
     if x.kind == "accept" then return QCG:Status(x.qid) == "available" and not QCG:FetchLeft(x.qid) end
-    if x.fetch then return not QCG:StepDone(x) end
+    if x.fetch or x.errand then return not QCG:StepDone(x) end
     if x.kind == "do" then return QCG:IsInLog(x.qid) and not QCG:StepDone(x) end
     return QCG:IsLogComplete(x.qid)
 end
@@ -1375,7 +1384,7 @@ local function isTalk(x) return x.kind == "turnin" or x.kind == "accept" and not
 -- side by side. Anything else to do (use this, go there) is a step by itself.
 local function gathers(x)
     local t = x.target or x.starter
-    if not t or t.verb == "use" then return false end
+    if not t or t.verb == "use" or x.errand then return false end
     if t.verb == "kill" then return true end
     local how = howFor(x, t).how
     return how == "Kill" or how == "Collect"
@@ -1708,6 +1717,7 @@ local function stepKey(x)
     local e = x.target and x.target.ents and x.target.ents[1]
     return x.kind .. x.qid .. ":" .. (x.target and x.target.label or "") .. (e and "#" .. e[2] or "")
 end
+QCG.StepKey = stepKey -- for World.lua
 
 -- Each character's route in each guide, so that after something else (another zone, a log out) you go on
 -- where you left off, and not with what happens to be near: { order = { step, ... }, at = place, hub = { hub =
@@ -1726,7 +1736,7 @@ function QCG:SaveRoute()
     local order = {}
     for i, x in ipairs(planCache.steps) do
         local place = ""
-        for n, sp in ipairs(x.kind == "do" and x.target.spots or {}) do
+        for n, sp in ipairs(x.kind == "do" and not x.errand and x.target.spots or {}) do
             if x.spot and sp.map == x.spot.map and sp.x == x.spot.x and sp.y == x.spot.y then place = n; break end
         end
         order[i] = stepKey(x) .. "|" .. place
@@ -1782,6 +1792,7 @@ end
 local function planSignature()
     local parts = { UnitLevel("player") or 0 }
     for _, cat in ipairs(QCG.CATEGORIES) do parts[#parts + 1] = QCG.db.show[cat.key] and 1 or 0 end
+    for _, key in ipairs({ "places", "rares" }) do parts[#parts + 1] = QCG.db.show[key] and 1 or 0 end
     return table.concat(parts, ",")
 end
 
@@ -1797,7 +1808,9 @@ function QCG:GuidePlan(key, force)
         planCache.key, planCache.sig = key, sig
         local new = force == true
         for _, entry in ipairs(not new and savedRoute(key).order or {}) do -- of a choice it had one already
-            leaning[tonumber(entry:match("^%l+(%d+)"))] = true
+            local qid = tonumber(entry:match("^%l+(%d+):")) -- not a place or a rare
+            if entry:find("^do%l") then qid = nil end
+            if qid then leaning[qid] = true end
         end
         local kept
         planCache.steps, kept = self:BuildGuide(key, goOnFrom(key, new), not new and savedRoute(key).order or nil)
@@ -1932,6 +1945,15 @@ function QCG:GuideSteps()
     return out
 end
 
+-- The places to discover and the rares to look for that the route still has.
+function QCG:GuideErrands()
+    local out = {}
+    for _, x in ipairs(planCache.key == self.db.guideZone and planCache.steps or {}) do
+        if x.errand and not self:StepDone(x) then out[#out + 1] = x end
+    end
+    return out
+end
+
 -- The top of the window: the zone, and how much of it is done.
 local function drawHeader(left)
     local key = QCG.db.guideZone
@@ -1976,7 +1998,12 @@ function QCG:CurrentStop()
                 lost = lost or x.kind ~= "accept" and not x.fetch and not taking[x.qid] and self:Status(x.qid) ~= "active"
             end
         end
-        if going and not lost then return stop end
+        if going and not lost then
+            for i, x in ipairs(stop.steps) do -- the next place to look for a rare
+                if x.errand and self:MoveErrand(x) and i == 1 then stop.spot = x.spot end
+            end
+            return stop
+        end
         if not lost then savedRoute(key).at = place(stop.spot) or savedRoute(key).at end
         self:CheckPlan()
     end
@@ -2040,7 +2067,9 @@ function QCG:JoinHere()
     local changed, has = false, {}
     for i = #stop.steps, 1, -1 do
         local x = stop.steps[i]
-        if x.joined and (away or not self:InStepArea(x.target or x.starter, true)) then
+        local stays
+        if x.errand then stays = x.joined and self:RareSeen(x.target.ents[1][2]) else stays = x.joined and not away and self:InStepArea(x.target or x.starter, true) end
+        if x.joined and not stays then
             table.remove(stop.steps, i)
             changed = true
         else
@@ -2050,7 +2079,10 @@ function QCG:JoinHere()
     if away then return changed end
     for _, x in ipairs(self:GuideSteps()) do
         local target = x.target or x.starter
-        if target and not has[stepKey(x)] and not isTalk(x) and gathers(x) and doableNow(x) and self:InStepArea(target) then
+        local here
+        if x.errand == "rare" then here = self:RareSeen(target.ents[1][2]) -- it turned up
+        else here = target and not isTalk(x) and gathers(x) and self:InStepArea(target) end
+        if here and not has[stepKey(x)] and doableNow(x) then
             local copy = {}
             for k, v in pairs(x) do copy[k] = v end
             copy.optional, copy.there, copy.joined = true, true, true
@@ -2130,6 +2162,7 @@ function QCG:WantedNear()
             for _, e in ipairs(target.ents or {}) do out[e[1] .. e[2]] = true end
         end
     end
+    if self.RaresNear then self:RaresNear(out) end -- a rare that turned up, whatever the step is
     return out
 end
 
@@ -2147,6 +2180,7 @@ function QCG:UpdateGuideTarget()
     if leg and leg.how == "Walk" then leg = nil end -- on foot: straight to the step
     local key = tostring(stop) .. ":" .. step.kind .. step.qid .. (step.target and step.target.label .. (step.target.ents and step.target.ents[1] and step.target.ents[1][2] or "") or "")
         .. (leg and (":" .. leg.how .. leg.from.name .. leg.to.name) or "")
+    if step.errand then key = key .. ":" .. step.spot.x .. ":" .. step.spot.y end -- a rare has several places to look
     if cur and cur.source == "guide" and cur.step == key then return end
     if leg then
         local text = self:BoardText(leg)
@@ -2295,6 +2329,7 @@ local function objectiveLines(x, add)
         add({ icon = icon, text = text, done = done })
     end
     local t, done = x.target or x.starter, QCG:StepDone(x)
+    if x.errand then return line(howFor(x, t).icon, objectiveText(x, t), nil, nil, done) end
     local live = QCG:IsInLog(x.qid) and QCG:LiveObjectives(x.qid) or {}
     if t and t.name then
         local own, have, need = x.target and lineFor(live, t.name), nil, nil
@@ -2558,7 +2593,7 @@ local function sections(steps, stop)
                 put[i] = { icon = "replan", text = "Put back " .. painted("quest", QCG:Name(qid)), unskip = qid }
             end
         else
-            put[1] = { text = #skipped .. (#skipped == 1 and " quest" or " quests") .. " skipped", open = "skipped" }
+            put[1] = { text = #skipped .. " skipped", open = "skipped" }
         end
         out[#out + 1] = { lines = put }
     end
@@ -2919,7 +2954,7 @@ function rowEnter(row)
         hint = "Click: pick this one. The route is planned again with it."
     else
         local t = line.x.kind == "do" and line.x.target or line.x.starter
-        if t then tt:AddLine(doText({ target = t, spot = line.x.spot }, 6, painted), 1, 1, 1, true) end
+        if t and not line.x.errand then tt:AddLine(doText({ target = t, spot = line.x.spot }, 6, painted), 1, 1, 1, true) end
         QCG:QuestTooltip(tt, line.x.qid)
         if line.x.why then tt:AddLine(line.x.why, 1, 0.6, 0.2, true) end
         if not (line.x.spot and line.x.spot.map) then hint = nil end
@@ -2986,7 +3021,10 @@ end
 QCG.GuideRowEnter, QCG.GuideRowClick = rowEnter, rowClick -- for Buttons.lua
 
 local function createFrame()
-    local replan = { icon = "refresh", onClick = planAgain }
+    local replan = { icon = "refresh", onClick = function()
+        if QCG.LookAgain then QCG:LookAgain() end
+        planAgain()
+    end }
     local skipInfo = { icon = SHEET, onClick = function() QCG:SkipStep() end }
     frame = Widget.Window:New(UIParent, { name = "QuestCompletionGuideGuide", width = WIDTH, height = HEIGHT,
         buttons = { skipInfo, replan }, footer = false, art = "Quests", stayInCombat = true })
@@ -3055,7 +3093,7 @@ local function createFrame()
     tip(frame.close, function(tt) tt:AddLine("Close") end)
     tip(replan.button, function(tt)
         tt:AddLine("Re-plan")
-        tt:AddLine("Works the route out again from where you are.", 1, 1, 1, true)
+        tt:AddLine("Works the route out again from where you are, and looks again for rares that weren't there.", 1, 1, 1, true)
         tt:AddLine(string.format("Planned route: about %d yards. A step that names a zone is outside this one.", QCG.lastTravel or 0), 0.7, 0.7, 0.7, true)
     end)
     skipButton = skipInfo.button

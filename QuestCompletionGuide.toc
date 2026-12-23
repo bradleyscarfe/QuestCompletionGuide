@@ -15,6 +15,9 @@ Data\Items.lua
 Data\Zones.lua
 Data\Areas.lua
 Data\Flights.lua
+Data\Rares.lua
+Data\RaresSeen.lua
+Data\Explore.lua
 
 UI.lua
 Widgets\Config.lua
@@ -43,6 +46,7 @@ Widgets\ActionRow.lua
 Widgets\Window.lua
 
 Core.lua
+World.lua
 List.lua
 Nav.lua
 Compass.lua

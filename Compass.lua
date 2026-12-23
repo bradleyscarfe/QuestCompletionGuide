@@ -218,20 +218,25 @@ local function found(id, guid, unit)
     end
 end
 
+-- Calls fn(id, guid, unit, dead) for everything near you that is in `wanted`. A mark has no unit.
+function QCG:EachNear(wanted, fn)
+    local function look(unit)
+        local id, guid = whatIs(UnitGUID(unit))
+        if id and wanted[id] then fn(id, guid, unit, readable(UnitIsDead(unit)) or false) end
+    end
+    for unit in pairs(plates) do look(unit) end
+    for _, unit in ipairs(LOOKED_AT) do look(unit) end
+    for _, mark in ipairs(C_VignetteInfo and readable(C_VignetteInfo.GetVignettes()) or {}) do
+        local info = readable(C_VignetteInfo.GetVignetteInfo(mark))
+        local id, guid = whatIs(info and info.objectGUID)
+        if id and wanted[id] and readable(info.onMinimap) then fn(id, guid, nil, readable(info.isDead) or false) end
+    end
+end
+
 local function scan()
     local wanted = mode == "radar" and QCG:WantedNear() or nil
     if wanted then
-        local function look(unit)
-            local id, guid = whatIs(UnitGUID(unit))
-            if id and wanted[id] and not readable(UnitIsDead(unit)) then found(id, guid, unit) end
-        end
-        for unit in pairs(plates) do look(unit) end
-        for _, unit in ipairs(LOOKED_AT) do look(unit) end
-        for _, mark in ipairs(C_VignetteInfo and readable(C_VignetteInfo.GetVignettes()) or {}) do
-            local info = readable(C_VignetteInfo.GetVignetteInfo(mark))
-            local id, guid = whatIs(info and info.objectGUID)
-            if id and wanted[id] and readable(info.onMinimap) and not readable(info.isDead) then found(id, guid) end
-        end
+        QCG:EachNear(wanted, function(id, guid, unit, dead) if not dead then found(id, guid, unit) end end)
     end
     radar.hint:SetShown(#rows == 0 and C_CVar and C_CVar.GetCVar("nameplateShowEnemies") == "0" or false)
     for i = #rows, 1, -1 do
@@ -244,6 +249,8 @@ end
 -- Asks Nav.lua where to go, and shows that: the compass, the radar, or nothing.
 local function look()
     local want, yards, way, words, name = QCG:Heading()
+    -- A rare that turns up is worth a look wherever you are going: the radar shows it for a while.
+    if QCG.db.arrow and QCG.NewRareNear and QCG:NewRareNear() then want = "radar" end
     if want ~= mode then
         if want and not hud then create() end
         if want then

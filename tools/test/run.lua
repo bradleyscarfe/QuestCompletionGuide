@@ -172,6 +172,18 @@ C_Map.GetPlayerMapPosition = function() return vec(0.42, 0.65) end
 function GetPlayerFacing() return 0 end
 function UnitPosition() return 0, 0, 0, 0 end
 UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { m, x, y } end }
+-- The pieces of map art uncovered so far: EXPLORED[map .. ":" .. index of the place].
+EXPLORED = {}
+C_MapExplorationInfo = {
+    GetExploredMapTextures = function(map)
+        local out, P = {}, QuestCompletionGuide.ExploreFields
+        for i, p in ipairs(QuestCompletionGuide.Explore[map] or {}) do
+            if EXPLORED[map .. ":" .. i] then out[#out + 1] = { fileDataIDs = p[P.files], offsetX = p[P.ox] or 0, offsetY = p[P.oy] or 0 } end
+        end
+        return out
+    end,
+    GetExploredAreaIDsAtPosition = function() return nil end,
+}
 function CreateFromMixins(...) local t = {} for _, m in ipairs({ ... }) do for k, v in pairs(m) do t[k] = v end end return t end
 MapCanvasPinMixin = {}
 local pins = {}
@@ -203,8 +215,9 @@ local ns = {}
 for line in io.lines("QuestCompletionGuide.toc") do
     local f = line:match("^([%w_\\]+%.lua)%s*$")
     if f then
-        local chunk = assert(loadfile((f:gsub("\\", "/"))))
-        chunk("QuestCompletionGuide", ns)
+        local chunk, why = loadfile((f:gsub("\\", "/")))
+        assert(chunk or f:find("RaresSeen"), why) -- that one is only in a copy built with RareScanner's data
+        if chunk then chunk("QuestCompletionGuide", ns) end
     end
 end
 ns.UI.Anim.Fade = function(f, to, _, done) f:SetAlpha(to); if done then done(f) end end -- at once: no frames pass here
@@ -241,6 +254,7 @@ fire("PLAYER_LOGIN")
 runTimers()
 
 local QCG = ns
+QCG.db.show.places, QCG.db.show.rares = false, false -- the quests first; the last test turns them on
 local counts = {}
 for qid in pairs(QCG.Quests) do local s = QCG:Status(qid); counts[s] = (counts[s] or 0) + 1 end
 local parts = {}
@@ -1351,4 +1365,124 @@ do
     C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = best, position
     LOG, READY, FLAGGED, DONE, BAGS = {}, {}, {}, {}, {}
     QCG:Resync(); runTimers()
+end
+
+do -- places to discover and rares to look for
+    local best, position = C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition
+    local here = { 1429, 42, 65 }
+    C_Map.GetBestMapForUnit = function() return here[1] end
+    C_Map.GetPlayerMapPosition = function() return vec(here[2] / 100, here[3] / 100) end
+    local R, P = QCG.RaresFields, QCG.ExploreFields
+    local function count(show)
+        local n = { place = 0, rare = 0, quest = 0 }
+        for _, x in ipairs(QCG:GuideSteps()) do local k = x.errand or "quest"; n[k] = n[k] + 1 end
+        return n, show
+    end
+    local function walk(x)
+        here = { x.spot.map, x.spot.x, x.spot.y }
+        QCG:CheckErrands()
+        NOW = NOW + 7
+        QCG:CheckErrands()
+        runTimers()
+    end
+    QuestCompletionGuideGuide:Show()
+    for _, key in ipairs({ "m1429", "m1413", "m1434" }) do
+        QCG:OpenGuide(key)
+        local map = tonumber(key:sub(2))
+        QCG:GuidePlan(key, true)
+        local none = count()
+        assert(none.place + none.rare == 0, "turned off, but in the guide")
+        QCG.db.show.places, QCG.db.show.rares = true, true
+        QCG:GuidePlan(key)
+        local all = count()
+        assert(all.quest == none.quest and all.place > 0 and all.rare > 0, "no places or rares in " .. key)
+        -- Nothing too hard, nobody of your own side, and rare elites only with the elites.
+        for _, x in ipairs(QCG:GuideSteps()) do
+            if x.errand then assert((x.level or 0) <= LEVEL + 3, "too hard: " .. QCG:Name(x.qid)) end
+            if x.errand == "rare" then
+                local r = QCG.Rares[x.target.ents[1][2]]
+                assert(r[R.react] ~= "A" and r[R.react] ~= "AH", "a rare of your own side: " .. r[1])
+                assert(x.spot and x.spot.map == map and x.target.reach, "nowhere to look for " .. r[1])
+            end
+        end
+        QCG.db.show.elite = false; QCG:GuidePlan(key)
+        for _, x in ipairs(QCG:GuideSteps()) do
+            assert(x.errand ~= "rare" or not QCG.Rares[x.target.ents[1][2]][R.elite], "a rare elite, with those turned off")
+        end
+        QCG.db.show.elite = true; QCG:GuidePlan(key)
+        -- The saved order keeps them where they were.
+        local before = {}
+        for i, x in ipairs(QCG:GuideSteps()) do before[i] = QCG.StepKey(x) end
+        QCG:SaveRoute()
+        QCG:GuidePlan(key, "keep")
+        for i, x in ipairs(QCG:GuideSteps()) do assert(before[i] == QCG.StepKey(x), "the saved order moved at " .. i .. ": " .. before[i]) end
+        -- Doing them, one by one.
+        local todo, places, rares, looks = QCG:GuideErrands(), 0, 0, 0
+        for _ = 1, 400 do
+            local x
+            for _, y in ipairs(QCG:GuideErrands()) do x = x or y end
+            if not x then break end
+            local lines = {}
+            for _, l in ipairs(QCG:StopLines({ steps = { x }, spot = x.spot }, true)) do lines[#lines + 1] = l.text end
+            assert(#lines == 1 and lines[1]:find(x.errand == "place" and "^Discover " or "^Look for "), "not one line: " .. table.concat(lines, "/"))
+            GameTooltip:SetOwner()
+            QCG:QuestTooltip(GameTooltip, x.qid)
+            assert(#GameTooltip.lines > 1)
+            if x.errand == "place" then
+                EXPLORED[x.qid:match("^place(.*)$")] = true
+                NOW = NOW + 3
+                fire("MAP_EXPLORATION_UPDATED"); runTimers()
+                places = places + 1
+                assert(QCG:StepDone(x), "uncovered, but not done")
+            else
+                QCG:MoveErrand(x)
+                walk(x)
+                looks = looks + 1
+                if QCG:StepDone(x) then rares = rares + 1 end
+            end
+        end
+        assert(#QCG:GuideErrands() == 0, "errands left over")
+        for _, x in ipairs(todo) do assert(QCG:StepDone(x), "left the guide, but isn't done: " .. x.qid) end
+        io.write("besides quests in ", key, ": ", places, " places, ", rares, " rares in ", looks, " places to look\n")
+        QCG:LookAgain(); QCG:GuidePlan(key, true)
+        assert(count().rare == all.rare, "not looked for again")
+        QCG.db.show.places, QCG.db.show.rares = false, false
+    end
+    -- A rare that turns up: the radar, a line of its own to kill it, and done for good once it is dead.
+    QCG.db.show.rares = true
+    LOG, READY, FLAGGED = {}, {}, {}
+    QCG:Resync(); runTimers()
+    QCG:OpenGuide("m1429"); QCG:GuidePlan("m1429", true)
+    local rare
+    for _, x in ipairs(QCG:GuideSteps()) do if x.errand == "rare" then rare = x end end
+    local npc = rare.target.ents[1][2]
+    local current = QCG:CurrentStep()
+    here = { 1429, current.spot.x, current.spot.y }
+    UNITS.nameplate9 = { guid = "Creature-0-1-2-3-" .. npc .. "-0000ABCD" }
+    fire("NAME_PLATE_UNIT_ADDED", "nameplate9")
+    QCG:CheckErrands()
+    assert(QCG:RareSeen(npc) and QCG:NewRareNear() and QCG:WantedNear()["n" .. npc], "a rare beside you, and nothing says so")
+    QCG:JoinHere()
+    local stop, line = QCG:CurrentStop(), nil
+    for _, l in ipairs(QCG:StopLines(stop, true)) do if l.x and l.x.qid == rare.qid then line = l.text end end
+    assert(current.qid == rare.qid or line and line:find("^Kill "), "it turned up, but isn't there to kill")
+    NOW = NOW + 30
+    QCG:JoinHere()
+    for _, x in ipairs(QCG:CurrentStop().steps) do assert(x.qid ~= rare.qid or not x.joined, "gone, but still there to kill") end
+    QCG:CheckErrands()
+    UNITS.nameplate9.dead = true
+    QCG:CheckErrands(); runTimers()
+    assert(QCG:StepDone(rare), "killed, but not done")
+    QCG:LookAgain()
+    assert(QCG:StepDone(rare), "killed, but looked for again")
+    fire("NAME_PLATE_UNIT_REMOVED", "nameplate9"); UNITS.nameplate9 = nil
+    -- Skipped, and put back.
+    for _, x in ipairs(QCG:GuideSteps()) do if x.errand then rare = x end end
+    QCG.SkipInGuide(rare.qid)
+    for _, x in ipairs(QCG:GuideSteps()) do assert(x.qid ~= rare.qid, "skipped, but still in the guide") end
+    assert(#QCG:SkippedIn("m1429") > 0, "skipped, but not at the bottom to put back")
+    QCG:RefreshGuide()
+    QCG:UnskipQuest(rare.qid)
+    QCG.db.show.rares = false
+    C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = best, position
 end

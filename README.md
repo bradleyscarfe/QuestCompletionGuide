@@ -26,6 +26,12 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   finished by the time the route leaves those mobs becomes a step of its own.
 - The world map and the minimap show the current step: the area to search in color, or the guide's icon
   where one person, mob or object is. "Current step" in Filters (or `/qcg area`) turns it off.
+- Uncovering the zone's map and checking for its rares are steps too, "Discover Skull Rock" and "Look for
+  Morgaine the Sly", put on the route where they add the least walking. A place is done when the game has it
+  uncovered. A rare is done for good when you kill it, or for now once you have looked in up to three of the places
+  it can be; Re-plan looks again for those you didn't find. Hover a rare for what it drops. Any rare that
+  comes near turns the compass into the radar and is listed there, whatever the step is. What is more than
+  three levels above you waits, and Filters > Also in the guide turns either off.
 - Walk among the mobs of a later step and it joins the step you're on, until you leave them.
 - The steps you're shown stay as they are unless something you did opens, closes or
   drops a quest, or a new route is clearly better (shorter, or more in level order).

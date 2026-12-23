@@ -14,6 +14,7 @@ assert(loadstring(src..[[
 local part, parts = ...
 local QCG = ns
 if not QuestCompletionGuideGuide or not QuestCompletionGuideGuide:IsShown() then QCG:ToggleGuide() end
+local besides=not (os.getenv("MODE") or os.getenv("QUESTS")) QCG.db.show.places,QCG.db.show.rares=besides,besides -- QUESTS=1: only quests
 local keys={} for k in pairs(QCG:GetGroups()) do keys[#keys+1]=k end table.sort(keys)
 -- You walk from step to step. MODE=fixed keeps the first plan, MODE=always plans anew after each stop;
 -- without it the guide decides, as in the game. For comparing how far each way walks.
@@ -66,7 +67,15 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
       if s.turnin then bad=bad+1 end s[x.kind]=true end
     local played,arrow,walked=0,0,0 local last local lostOnce={}
     while played<900 do
-      local stop=QCG:CurrentStop() if not stop then break end
+      local stop=QCG:CurrentStop()
+      -- Places to discover and rares to look for, done as the guide has them.
+      for _=1,200 do local e=stop and stop.steps[1] if not (e and e.errand) then break end
+        local c,a,b=QCG:PlayerWorldPos() walked=walked+(QCG:Yards(c,a,b,e.spot.cont,e.spot.north,e.spot.west) or 20000)
+        here={e.spot.map,e.spot.x,e.spot.y} errands=(errands or 0)+1
+        if e.errand=="place" then EXPLORED[e.qid:match("^place(.*)$")]=true NOW=NOW+3 fire("MAP_EXPLORATION_UPDATED")
+        else QCG:CheckErrands() NOW=NOW+2 QCG:CheckErrands() end
+        runTimers() stop=QCG:CurrentStop() if stop and stop.steps[1]==e and _==200 then error("stuck at "..QCG:Name(e.qid)) end end
+      if not stop then break end
       local x for _,y in ipairs(stop.steps) do if not y.optional and not QCG:StepDone(y) then x=y break end end
       if not x then error("stop with nothing to do") end
       for _,y in ipairs(stop.steps) do if not y.optional and y~=stop.steps[1] and not QCG.SameAction(stop.steps[1],y) then
@@ -246,4 +255,4 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
   if not ok then io.write("FAIL ",key," ",tostring(err),"\n") end
 end end
 for why,n in pairs(whys) do io.write("WHY ",why," = ",n,"\n") end
-io.write("FETCHED FIRST ",fetched or 0,"\n") io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("NOT OFFERED ",refused or 0,"\n") io.write("LISTS CHECKED ",twice or 0,"\n") io.write("STEPS SKIPPED ",stepsSkipped or 0,"\n") io.write("SKIPPED ",skippedAll or 0,", waiting on a skipped one ",waiting or 0,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)
+io.write("ERRANDS ",errands or 0,"\n") io.write("FETCHED FIRST ",fetched or 0,"\n") io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("NOT OFFERED ",refused or 0,"\n") io.write("LISTS CHECKED ",twice or 0,"\n") io.write("STEPS SKIPPED ",stepsSkipped or 0,"\n") io.write("SKIPPED ",skippedAll or 0,", waiting on a skipped one ",waiting or 0,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)

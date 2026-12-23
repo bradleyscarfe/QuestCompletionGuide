@@ -40,10 +40,11 @@ def load(name, default=None):
 qdb = load("Quest.json")
 npcs = load("Npc.json")
 objs = load("Object.json")
-# A spawn table with zone 1 (Dun Morogh) alone was packed as a plain list, being keyed 1 to n.
+# A table of spawns or paths with zone 1 (Dun Morogh) alone was packed as a plain list, being keyed 1 to n.
 for ent in list(npcs.values()) + list(objs.values()):
-    if isinstance(ent.get("spawns"), list):
-        ent["spawns"] = {str(i): pts for i, pts in enumerate(ent["spawns"], 1) if pts}
+    for key in ("spawns", "waypoints"):
+        if isinstance(ent.get(key), list):
+            ent[key] = {str(i): pts for i, pts in enumerate(ent[key], 1) if pts}
 items = load("Item.json")
 qc = load("qc.json", {})
 att = load("att.json", {})
@@ -787,6 +788,128 @@ with open(os.path.join(REPO, "Data", "Areas.lua"), "w", encoding="utf-8") as f:
             f.write(f"[{oid}]={lua(c)},\n")
     f.write("}}\n")
 
+# ---------------------------------------------------------------- rares
+# Every rare: where it spawns and walks, and what it drops. RareScanner knows more (where players saw
+# them, the chance of each drop, how long they take to come back), but its data may not be passed on:
+# that goes in a file of its own, which is in .gitignore. The addon works without it.
+RARE_ELITE, RARE = 2, 4  # rank
+
+
+def thinned(points, apart):
+    """The points without those close to one already kept, in percent of the map."""
+    kept = []
+    for x, y in points:
+        if x >= 0 and y >= 0 and all(abs(x - a) >= apart or abs(y - b) >= apart for a, b in kept):
+            kept.append((round(x, 1), round(y, 1)))
+    return kept
+
+
+def flat(points):
+    return [c for p in points for c in p]
+
+
+def outdoor(by_zone):
+    out = collections.defaultdict(list)
+    for zone, pts in (by_zone or {}).items():
+        if area_map.get(int(zone)):
+            out[area_map[int(zone)]] += [p[:2] for p in pts if len(p) >= 2 and p[0] is not None and p[1] is not None]
+    return out
+
+
+rares_path = os.path.join(SRC, "rares.json")
+seen_rares = json.load(open(rares_path, encoding="utf-8")) if os.path.exists(rares_path) else {}
+drops = collections.defaultdict(list)
+for iid, it in items.items():
+    for n in ids(it.get("npcDrops")):
+        drops[n].append(int(iid))
+rare_out, rare_more = {}, {}
+for nid in sorted(npcs, key=int):
+    n = npcs[nid]
+    if n.get("rank") not in (RARE, RARE_ELITE) or "DNT" in n["name"]:
+        continue
+    places = outdoor(n.get("spawns"))
+    for m, pts in outdoor({z: [p for path in paths for p in path] for z, paths in (n.get("waypoints") or {}).items()}).items():
+        places[m] += pts
+    places = {m: flat(thinned(pts, 1.5)) for m, pts in places.items()}
+    more = seen_rares.get(nid)
+    level = n.get("maxLevel") or 0
+    if not 0 < level < 100:
+        level = more and more.get("level") or 0
+    react = n.get("friendlyToFaction")
+    if react == "AH" and not (more and len(more["friendly"]) == 2):
+        react = None  # QuestieDB has wild animals down as friendly to both sides
+    rare_out[int(nid)] = {"name": n["name"], "level": level, "elite": n["rank"] == RARE_ELITE or None,
+                          "react": react, "places": {m: p for m, p in places.items() if p},
+                          "drops": sorted(drops[int(nid)])}
+    if more:
+        if places and more["seen"]:  # players also saw it where it was led away to
+            more["seen"] = {m: pts for m, pts in more["seen"].items() if int(m) in places}
+        rare_more[int(nid)] = {"places": {int(m): flat(thinned(pts, 1.5)) for m, pts in (more["seen"] or {}).items()} if more["seen"] else {},
+                               "loot": " ".join(f"{i}:{c}" for i, c in sorted((more["loot"] or {}).items(), key=lambda e: (-e[1], int(e[0])))) if more["loot"] else None,
+                               "min": more.get("min"), "max": more.get("max")}
+report["Rare with no known place"] = [f"{i} {r['name']}" for i, r in rare_out.items()
+                                      if not r["places"] and not rare_more.get(i, {}).get("places")]
+report["Rare with no known loot"] = [f"{i} {r['name']}" for i, r in rare_out.items()
+                                     if not r["drops"] and not rare_more.get(i, {}).get("loot")]
+for fname, var, data, fields, about in (
+    ("Rares.lua", "Rares", rare_out, ["name", "level", "elite", "react", "places", "drops"],
+     "-- Rare mobs. places: { [UiMapID] = { x, y, ... } } where it spawns and walks. drops: item IDs.\n"),
+    ("RaresSeen.lua", "RaresSeen", rare_more, ["places", "loot", "min", "max"],
+     "-- From RareScanner (all rights reserved): not to be passed on, so it isn't in the repository.\n"
+     "-- places: where players saw it. loot: \"item:chance in %\", the likeliest first. min, max: seconds until it is back.\n"),
+):
+    with open(os.path.join(REPO, "Data", fname), "w", encoding="utf-8") as f:
+        f.write(HDR if var == "Rares" else HDR.split("\n")[0] + "\nlocal _, QCG = ...\n")
+        f.write(about + f"QCG.{var}Fields={{" + ",".join(f"{n}={i + 1}" for i, n in enumerate(fields)) + "}\n")
+        f.write(f"QCG.{var}={{\n")
+        for i, r in data.items():
+            f.write(f"[{i}]={row(r, fields)},\n")
+        f.write("}\n")
+
+# ---------------------------------------------------------------- places to discover
+# What uncovers each zone's map. The levels say how dangerous a place is for each side: that of the mobs
+# (and the other side's guards) round it, so the guide leaves it for later when they are too high.
+NEAR_X, NEAR_Y = 4, 6  # percent of the map: a zone's map is half as wide again as it is high
+explore_path = os.path.join(SRC, "explore.json")
+explore = json.load(open(explore_path, encoding="utf-8")) if os.path.exists(explore_path) else {}
+CAPITALS = {"A": {1519, 1537, 1657}, "H": {1637, 1638, 1497}}  # whose city it is
+GUARDS = 55
+hostile = {"A": collections.defaultdict(list), "H": collections.defaultdict(list)}
+friends = {"A": collections.defaultdict(list), "H": collections.defaultdict(list)}
+for nid, n in npcs.items():
+    if n.get("rank") in (RARE, RARE_ELITE) or not 1 < (n.get("minLevel") or 0) < 100:
+        continue
+    for m, pts in outdoor(n.get("spawns")).items():
+        for side in "AH":
+            of = friends if side in (n.get("friendlyToFaction") or "") else hostile
+            of[side][m] += [(x, y, n["minLevel"]) for x, y in pts]
+
+
+def danger(side, m, p):
+    if CAPITALS["H" if side == "A" else "A"] & set(p["areas"]):
+        return GUARDS
+    near, mates = (sorted(lvl for a, b, lvl in of[side][m] if abs(a - p["x"]) <= NEAR_X and abs(b - p["y"]) <= NEAR_Y)
+                   for of in (hostile, friends))
+    return near[len(near) * 3 // 4] if len(near) > len(mates) else 0  # else one of its own towns
+
+
+places_out = {}
+for m, z in sorted(explore.items(), key=lambda e: int(e[0])):
+    places_out[int(m)] = [{"name": p["name"], "x": round(p["x"], 1), "y": round(p["y"], 1), "areas": p["areas"], "files": p["files"],
+                           "ox": p["ox"], "oy": p["oy"], "lvlA": danger("A", int(m), p),
+                           "lvlH": danger("H", int(m), p)} for p in z["places"]]
+with open(os.path.join(REPO, "Data", "Explore.lua"), "w", encoding="utf-8") as f:
+    fields = ["name", "x", "y", "areas", "files", "ox", "oy", "lvlA", "lvlH"]
+    f.write("-- GENERATED by tools/build_db.py. Do not edit.\n"
+            "-- Places and map pieces from OpenMap (MIT, (c) 2026 OpenMap contributors), by way of Forever Explorer.\n"
+            "local _, QCG = ...\n"
+            "-- What uncovers each map, by UiMapID. areas: AreaIDs. files, ox, oy: the piece of map art it uncovers.\n"
+            "-- lvlA, lvlH: the level of what is hostile round it to the Alliance and the Horde.\n")
+    f.write("QCG.ExploreFields={" + ",".join(f"{n}={i + 1}" for i, n in enumerate(fields)) + "}\nQCG.Explore={\n")
+    for m, places in places_out.items():
+        f.write(f"[{m}]={{" + ",\n".join(row(p, fields) for p in places) + "},\n")
+    f.write("}\n")
+
 # ---------------------------------------------------------------- report
 os.makedirs(os.path.join(REPO, "docs"), exist_ok=True)
 fc = collections.Counter()
@@ -808,7 +931,8 @@ for r in quests.values():
     cov["with quest items"] += bool(r["qitems"])
 with open(os.path.join(REPO, "docs", "data-report.md"), "w", encoding="utf-8") as f:
     f.write("# Quest database build report\n\nGenerated by `tools/build_db.py`.\n\n")
-    f.write(f"Quests in the database: **{len(quests)}**. NPCs: {len(npc_out)}. Objects: {len(obj_out)}. Items: {len(item_out)}.\n\n")
+    f.write(f"Quests in the database: **{len(quests)}**. NPCs: {len(npc_out)}. Objects: {len(obj_out)}. Items: {len(item_out)}. "
+            f"Rares: {len(rare_out)}. Places to discover: {sum(len(p) for p in places_out.values())}.\n\n")
     f.write("## Quests seen in each source\n\n| Source | Quests |\n|---|---|\n")
     for n, v in contrib.most_common():
         f.write(f"| {n} | {v} |\n")
