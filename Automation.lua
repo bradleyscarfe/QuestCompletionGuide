@@ -1,6 +1,6 @@
 --[[ What the addon does for you at quest givers and flight masters, each its own switch in the options window
-(QCG.db.auto): take quests, hand them in, choose the reward, go through what people have to say, and fly where the
-guide goes. Holding Shift while you talk to someone leaves it to you.
+(QCG.db.auto): take and hand in the quests of the guide, choose the reward, go through what people have to say, and
+fly where the guide goes. Holding Shift while you talk to someone leaves it to you.
 Nothing is taken or handed in that could cost you another quest: those stay open for you to look at. ]]--
 local _, QCG = ...
 local band = bit.band
@@ -10,9 +10,8 @@ local QUEST_LABEL = 1 -- Enum.GossipOptionRecFlags.QuestLabelPrepend: the game m
 local TAXI_ICON = 132057 -- Interface/GossipFrame/TaxiGossipIcon
 
 QCG.AUTOMATION = {
-    { key = "accept", label = "Accept quests", tip = "Takes the quests a giver has for you, of the kinds that are switched on. "
-        .. "Not one that would close another quest you can still do, one you skipped, or one of several to choose from." },
-    { key = "turnin", label = "Turn in quests", tip = "Hands in what is ready. Not a repeatable quest, one that costs money, or one that has to stay in your log for another quest." },
+    { key = "accept", label = "Accept quests", tip = "Takes the quests that are steps of the guide you have open, now or later on. Not one of several to choose from, until you pick it." },
+    { key = "turnin", label = "Turn in quests", tip = "Hands in what is ready and a step of the guide you have open, now or later on. Not a repeatable quest, one that costs money, or one that has to stay in your log for another quest." },
     { key = "reward", label = "Choose the reward", tip = "While turning in quests: the biggest upgrade for you by item level, or if there is none, what sells for the most. "
         .. "It can't be undone. A line in the chat says what was taken." },
     { key = "gossip", label = "Go through gossip", tip = "Picks what to say when there is only one thing to say, or only one for a quest. Not in dungeons, where it can start a fight." },
@@ -22,15 +21,24 @@ QCG.AUTOMATION = {
 local function on(key) return QCG.db and QCG.db.auto[key] end
 
 ---------------------------------------------------------------------- which quests
--- One the addon doesn't know is left to you.
+-- Whether the guide that is open has taking a quest ("accept") or handing it in ("turnin") among the steps it still
+-- has. Only those are done for you, so what you skipped or switched off is left alone too.
+local function isStep(kind, qid)
+    if not (QCG.db.guideOpen and QCG.db.guideZone) then return false end
+    for _, x in ipairs(QCG:GuideSteps()) do
+        if x.kind == kind and x.qid == qid then return true end
+    end
+    return false
+end
+
 local function mayTake(qid)
-    return QCG:Status(qid) == "available" and QCG:CategoryShown(qid) and not QCG:OutLevelled(qid) and not QCG:IsSkipped(qid)
+    return QCG:Status(qid) == "available" and isStep("accept", qid)
         and (QCG:IsPicked(qid) or not QCG:ChoicesOf(qid))
         and QCG:LogCount() < (C_QuestLog.GetMaxNumQuestsCanAccept and C_QuestLog.GetMaxNumQuestsCanAccept() or math.huge)
 end
 
 local function mayHandIn(qid)
-    if QCG:IsRepeatable(qid) then return false end
+    if QCG:IsRepeatable(qid) or not isStep("turnin", qid) then return false end
     for _, other in ipairs(QCG:FinishBefore(qid)) do -- only given while you have this one
         if QCG:CanStillDo(other) then return false end
     end

@@ -32,9 +32,9 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   class, profession, seasonal, PvP, repeatable), the automation, and the settings of the maps, the compass and the radar.
   Buttons at the top of each window open the others, and the first two at the top of the guide open the setup and the options.
 - Automation, each its own switch in the options; hold Shift while you talk to someone to do it yourself:
-  - Accept quests: of the kinds that are switched on. Not one that would close another quest you can still do, one you
-    skipped, one of several to choose from, a PvP quest, or one somebody shares with you.
-  - Turn in quests: not repeatable ones, ones that cost money, or one that must stay in your log for another quest.
+  - Accept quests: those that are steps of the guide you have open, now or later on. Not one of several to choose from
+    until you pick it, one that flags you for PvP, or one somebody shares with you.
+  - Turn in quests: those that are steps of the guide you have open. Not repeatable ones, ones that cost money, or one that must stay in your log for another quest.
   - Choose the reward (off to begin with, as it can't be undone): the biggest upgrade by item level among what your class
     wears, or if there is none, what sells for the most. The chat says what was taken.
   - Go through gossip: when there is only one thing to say, or only one for a quest. Not in dungeons.

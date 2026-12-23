@@ -30,6 +30,16 @@ local function status(want, more)
 end
 local function plain(qid) return not QCG:ChoicesOf(qid) and #QCG:FinishBefore(qid) == 0 and #QCG:DoBefore(qid) == 0 and not QCG:FetchLeft(qid) end
 
+-- Until the flights every quest is a step of the guide, but for LEFT_OUT.
+local realSteps, left_out = QCG.GuideSteps, {}
+QCG.db.guideOpen, QCG.db.guideZone = true, "m1429"
+function QCG:GuideSteps()
+    local out = {}
+    for _, qid in ipairs(OFFERED) do if not left_out[qid] then out[#out + 1] = { kind = "accept", qid = qid } end end
+    for qid in pairs(READY) do if not left_out[qid] then out[#out + 1] = { kind = "turnin", qid = qid } end end
+    return out
+end
+
 is(auto.reward, false, "choosing the reward starts off")
 for _, k in ipairs({ "accept", "turnin", "gossip", "flight" }) do is(auto[k], true, k .. " starts") end
 
@@ -43,7 +53,8 @@ auto.accept = false; is(talk("QUEST_DETAIL"), "", "switched off"); auto.accept =
 SHIFT = true; is(talk("QUEST_DETAIL"), "", "with Shift held"); SHIFT = false
 PAGE = { pvp = true }; is(talk("QUEST_DETAIL"), "", "a PvP quest")
 PAGE = { shared = true }; is(talk("QUEST_DETAIL"), "", "a shared quest"); PAGE = {}
-QCG:SkipQuest(a, "m1"); is(talk("QUEST_DETAIL"), "", "a skipped quest"); QCG:UnskipQuest(a); forget()
+left_out[a] = true; is(talk("QUEST_DETAIL") .. talk("GOSSIP_SHOW") .. talk("QUEST_GREETING"), "", "not a step of the guide"); left_out[a] = nil
+QCG.db.guideOpen = false; is(talk("QUEST_DETAIL"), "", "with the guide closed"); QCG.db.guideOpen = true
 local held = status("locked", function(qid) return QCG:HeldBy(qid) end)
 OFFERED = { held }; is(talk("QUEST_DETAIL"), "", "a quest that closes another"); forget()
 local choice = status("available", function(qid) return QCG:ChoicesOf(qid) end)
@@ -51,6 +62,7 @@ OFFERED = { choice }; is(talk("QUEST_DETAIL"), "", "one of a choice")
 QCG:PickQuest(choice); is(talk("QUEST_DETAIL"), "accept", "the one picked of a choice"); QCG:UnpickQuest(choice); forget()
 local again
 for qid in pairs(QCG.Quests) do if QCG:IsRepeatable(qid) and QCG:Status(qid) == "available" then again = qid end end
+left_out[again] = true -- of a kind that is off
 OFFERED = { again }; is(talk("QUEST_DETAIL"), "", "a repeatable quest"); forget()
 OFFERED = { 1 }; is(QCG:Status(1), "unknown", "quest 1"); is(talk("QUEST_DETAIL"), "", "a quest the data doesn't have")
 do -- the page of a follow-up comes before the news that opens it
@@ -71,6 +83,7 @@ is(talk("GOSSIP_SHOW"), "open " .. a, "ready"); is(talk("QUEST_GREETING"), "open
 OFFERED = { a } -- the page's quest
 is(talk("QUEST_PROGRESS"), "complete", "its page")
 is(talk("QUEST_COMPLETE"), "reward 0", "without a choice")
+left_out[a] = true; is(talk("QUEST_PROGRESS") .. talk("QUEST_COMPLETE") .. talk("GOSSIP_SHOW"), "", "ready, but not a step"); left_out[a] = nil
 PAGE = { money = 5 }; is(talk("QUEST_PROGRESS") .. talk("QUEST_COMPLETE"), "", "one that costs money"); PAGE = {}
 auto.turnin = false; is(talk("QUEST_PROGRESS") .. talk("QUEST_COMPLETE"), "", "switched off"); auto.turnin = true
 local keep
@@ -127,6 +140,25 @@ OPTIONS = { option(7) }; INSIDE = true; is(talk("GOSSIP_SHOW"), "", "in a dungeo
 OFFERED = { again }; is(talk("GOSSIP_SHOW"), "", "with a quest left to look at"); OFFERED = {}
 auto.gossip = false; is(talk("GOSSIP_SHOW"), "", "switched off"); auto.gossip = true
 
+-- With a real guide
+QCG.GuideSteps, OPTIONS = realSteps, {}
+QCG:StartGuide("complete", "m1451"); runTimers()
+if not QCG.db.guideOpen then QCG:ToggleGuide() end
+do
+    local inIt = {}
+    for _, x in ipairs(QCG:GuideSteps()) do if x.kind == "accept" then inIt[x.qid] = true end end
+    local mine = status("available", function(qid) return inIt[qid] and plain(qid) end)
+    local other = status("available", function(qid) return not inIt[qid] and plain(qid) end)
+    OFFERED = { other, mine }
+    is(talk("GOSSIP_SHOW"), "open " .. mine, "the guide's quest beside another")
+    OFFERED = { other }; is(talk("QUEST_DETAIL"), "", "a quest of another zone")
+    OFFERED = { mine }; is(talk("QUEST_DETAIL"), "accept", "a quest of the guide")
+    LOG, READY = { mine, other }, { [mine] = true, [other] = true }; forget()
+    ACTIVE, OFFERED = { mine }, { mine }; is(talk("QUEST_PROGRESS"), "complete", "handing in a quest of the guide")
+    QCG.SkipInGuide(mine); runTimers(); is(talk("QUEST_PROGRESS"), "", "one that was skipped"); QCG:UnskipQuest(mine)
+    LOG, READY, ACTIVE, OFFERED = {}, {}, {}, {}; forget()
+end
+
 -- Flights
 local from, to = QCG.Flights[1], nil
 C_TaxiMap = { GetTaxiNodesForMap = function(m)
@@ -140,8 +172,7 @@ fire("TAXI_NODE_STATUS_CHANGED"); runTimers()
 C_Map.GetBestMapForUnit = function() return HERE[1] end
 C_Map.GetPlayerMapPosition = function() return vec(HERE[2] / 100, HERE[3] / 100) end
 HERE = { 1429, 42, 65 }
-QCG:StartGuide("complete", "m1451"); runTimers()
-if not QCG.db.guideOpen then QCG:ToggleGuide() end
+QCG:GuidePlan("m1451", true)
 local leg
 for _ = 1, 4 do -- to the flight master
     leg = QCG:TravelNow()[1]
