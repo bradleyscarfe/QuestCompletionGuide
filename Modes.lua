@@ -246,7 +246,7 @@ RULES.dungeon = {
     end,
     errands = function(key, has)
         local out, maps = {}, {}
-        if not (QCG.ErrandsOn and (QCG:Option("rares") or QCG:Option("places"))) then return out end
+        if not QCG.ErrandsOn then return out end
         local places = placesOf(key, has)
         for _, p in pairs(places) do if p.map then maps[#maps + 1] = p.map end end
         table.sort(maps)

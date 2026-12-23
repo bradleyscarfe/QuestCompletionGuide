@@ -75,6 +75,7 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
         here={e.spot.map,e.spot.x,e.spot.y} errands=(errands or 0)+1
         if e.errand=="auction" then fire("AUCTION_HOUSE_CLOSED") bought=(bought or 0)+1
         elseif e.errand=="place" then EXPLORED[e.qid:match("^place(.*)$")]=true NOW=NOW+3 fire("MAP_EXPLORATION_UPDATED")
+        elseif e.errand=="flight" then fire("UI_INFO_MESSAGE",1,ERR_NEWTAXIPATH) learned=(learned or 0)+1
         else QCG:CheckErrands() NOW=NOW+2 QCG:CheckErrands() end
         runTimers() stop=QCG:CurrentStop() if _==200 then error("stuck at "..QCG:Name(e.qid)) end end
       if not stop then break end
@@ -258,4 +259,4 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
   if not ok then io.write("FAIL ",key," ",tostring(err),"\n") end
 end end
 for why,n in pairs(whys) do io.write("WHY ",why," = ",n,"\n") end
-io.write("ERRANDS ",errands or 0,"\n") io.write("AUCTION HOUSES ",bought or 0,"\n") io.write("FETCHED FIRST ",fetched or 0,"\n") io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("NOT OFFERED ",refused or 0,"\n") io.write("LISTS CHECKED ",twice or 0,"\n") io.write("STEPS SKIPPED ",stepsSkipped or 0,"\n") io.write("SKIPPED ",skippedAll or 0,", waiting on a skipped one ",waiting or 0,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)
+io.write("ERRANDS ",errands or 0,"\n") io.write("FLIGHT PATHS ",learned or 0,"\n") io.write("AUCTION HOUSES ",bought or 0,"\n") io.write("FETCHED FIRST ",fetched or 0,"\n") io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("NOT OFFERED ",refused or 0,"\n") io.write("LISTS CHECKED ",twice or 0,"\n") io.write("STEPS SKIPPED ",stepsSkipped or 0,"\n") io.write("SKIPPED ",skippedAll or 0,", waiting on a skipped one ",waiting or 0,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)

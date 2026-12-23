@@ -42,13 +42,54 @@ local function mapName(map)
     return info and info.name or "?"
 end
 
--- The game's own flight points that this character can use and has discovered, or nil when this
--- client doesn't list them. None at all counts as that: everyone knows the one at home, so then the
--- game hasn't told us yet.
+-- Which flight paths each character knows. The game only shows it on the flight map of a flight master, for that
+-- continent, so it is kept from there: { known = { [flight master, "map:name", or the game's id] = true },
+-- read = { [continent] = true } }. A flight path isn't forgotten, so what was known once stays.
+local function mine()
+    local who = UnitGUID and UnitGUID("player") or "?"
+    QCG.db.flights = QCG.db.flights or {}
+    QCG.db.flights[who] = QCG.db.flights[who] or { known = {}, read = {} }
+    return QCG.db.flights[who]
+end
+-- Whether the flight map of a continent was seen.
+function QCG:FlightsRead(cont) return mine().read[cont] or false end
+function QCG:KnowsFlight(key) return mine().known[key] or false end
+
+-- The flight masters of your side, all of them or those of one map.
+local masters
+function QCG:FlightMasters(map)
+    if not masters then
+        local side = UnitFactionGroup("player") == "Horde" and "H" or "A"
+        masters = {}
+        for _, f in ipairs(QCG.Flights) do
+            local p = f[5]:find(side, 1, true) and place(f[1], f[2], f[3], mapName(f[1]))
+            if p then
+                p.npc, p.key = f[4], f[1] .. ":" .. f[4]
+                masters[#masters + 1] = p
+            end
+        end
+    end
+    if not map then return masters end
+    local out = {}
+    for _, m in ipairs(masters) do if m.map == map then out[#out + 1] = m end end
+    return out
+end
+local BESIDE, ON_FLIGHT_MAP = 250, 500 -- yards: how far the game's flight points are from ours, there and on the flight map
+local function masterAt(cont, north, west, within)
+    local best, bestD
+    for _, m in ipairs(QCG:FlightMasters()) do
+        local d = QCG:Yards(cont, north, west, m.cont, m.north, m.west)
+        if d and d < within and (not bestD or d < bestD) then best, bestD = m, d end
+    end
+    return best
+end
+
+-- The flight points the game's maps have for this character, or nil when this client doesn't list them. They say
+-- where a flight goes to by the game's id. That one isn't discovered yet can be believed, that it is can't.
 local function gameNodes()
     if not (C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap) then return end
     local faction = Enum and Enum.FlightPathFaction or { Neutral = 0, Horde = 1, Alliance = 2 }
-    local mine = UnitFactionGroup("player") == "Horde" and faction.Horde or faction.Alliance
+    local own = UnitFactionGroup("player") == "Horde" and faction.Horde or faction.Alliance
     local maps, seen, out = {}, {}, {}
     for _, map in pairs(QCG.AreaToMap) do maps[map] = true end
     for map in pairs(maps) do
@@ -58,9 +99,9 @@ local function gameNodes()
             -- A map also lists the rest of its continent's, off its edges; "zz" ones are retired.
             if not seen[n.nodeID] and x >= 0 and x <= 1 and y >= 0 and y <= 1 and not n.name:find("^zz") then
                 seen[n.nodeID] = true
-                if not n.isUndiscovered and (n.faction == faction.Neutral or n.faction == mine) then
+                if n.faction == faction.Neutral or n.faction == own then
                     local p = place(map, x * 100, y * 100, n.name)
-                    if p then p.id = n.nodeID; out[#out + 1] = p end
+                    if p then p.id, p.undiscovered = n.nodeID, n.isUndiscovered; out[#out + 1] = p end
                 end
             end
         end
@@ -68,32 +109,59 @@ local function gameNodes()
     return #out > 0 and out or nil
 end
 
--- Flight points to use. The game's list says which are discovered; our data says who and where
--- the flight master is. Without the game's list, every flight master of the faction counts.
-local function flightNodes()
-    local side = UnitFactionGroup("player") == "Horde" and "H" or "A"
-    local masters = {}
-    for _, f in ipairs(QCG.Flights) do
-        if f[5]:find(side, 1, true) then
-            local p = place(f[1], f[2], f[3], mapName(f[1]))
-            if p then p.npc = f[4]; masters[#masters + 1] = p end
-        end
+-- Reads the flight map that is open. Whether that told anything new.
+function QCG:ReadFlights()
+    local map, cont, north, west = GetTaxiMapID and GetTaxiMapID(), QCG:PlayerWorldPos()
+    local ok, nodes = pcall(function() return C_TaxiMap.GetAllTaxiNodes(map) end)
+    if not (map and cont and ok and nodes) then return false end
+    local state, here, w = Enum and Enum.FlightPathState or { Current = 0, Reachable = 1 }, false, mine()
+    local new = false
+    local function know(key)
+        if key and not w.known[key] then w.known[key], new = true, true end
     end
-    local nodes = gameNodes()
-    QCG.flightsKnown = nodes ~= nil
-    if not nodes then return masters end
     for _, node in ipairs(nodes) do
-        local best, bestD
-        for _, m in ipairs(masters) do
-            local d = QCG:Yards(node.cont, node.north, node.west, m.cont, m.north, m.west)
-            if d and d < 250 and (not bestD or d < bestD) then best, bestD = m, d end
-        end
-        if best then
-            node.npc, node.map, node.x, node.y = best.npc, best.map, best.x, best.y
-            node.north, node.west = best.north, best.west
+        if node.state == state.Current or node.state == state.Reachable then
+            local at = node.position and place(map, node.position.x * 100, node.position.y * 100)
+            local m = node.state == state.Current and masterAt(cont, north, west, BESIDE)
+                or at and masterAt(at.cont, at.north, at.west, ON_FLIGHT_MAP)
+            know(node.nodeID)
+            know(m and m.key)
+            here = here or node.state == state.Current
         end
     end
-    return nodes
+    for _, node in ipairs(new and gameNodes() or {}) do -- and by its place on the zone's own map, which is more exact
+        local m = w.known[node.id] and masterAt(node.cont, node.north, node.west, BESIDE)
+        know(m and m.key)
+    end
+    if here and not w.read[cont] then w.read[cont], new = true, true end
+    return new
+end
+
+-- Flight points to use: those you know. On a continent whose flight map you haven't seen yet, any of them may be one,
+-- so a trip there goes to the nearest flight master to look (`unread`). Our data says who and where the flight master is.
+local function flightNodes()
+    local nodes, out, w = gameNodes(), {}, mine()
+    if nodes then
+        for _, node in ipairs(nodes) do
+            local m = masterAt(node.cont, node.north, node.west, BESIDE)
+            if m then
+                node.npc, node.key, node.map, node.x, node.y = m.npc, m.key, m.map, m.x, m.y
+                node.north, node.west = m.north, m.west
+            end
+        end
+    else
+        nodes = {}
+        for i, m in ipairs(QCG:FlightMasters()) do
+            nodes[i] = {}
+            for k, v in pairs(m) do nodes[i][k] = v end
+        end
+    end
+    for _, node in ipairs(nodes) do
+        local known = node.id and w.known[node.id] or node.key and w.known[node.key]
+        node.unread = not w.read[node.cont]
+        if known or node.unread and not node.undiscovered then out[#out + 1] = node end
+    end
+    return out
 end
 
 ---------------------------------------------------------------------- routes
@@ -178,7 +246,7 @@ local function findRoute(from, to, keep)
     local legs = {}
     while prev[last] do
         local h = how[prev[last]][last]
-        if h then table.insert(legs, 1, { how = h, from = nodes[prev[last]], to = nodes[last] }) end
+        if h then table.insert(legs, 1, { how = h, from = nodes[prev[last]], to = nodes[last], unread = h == "Fly" and nodes[last].unread or nil }) end
         last = prev[last]
     end
     return legs
@@ -256,9 +324,11 @@ function QCG:WithWalk(rides, from, to)
     return legs
 end
 
+-- `unread`: the flight map there has to be looked at first, to know where you can fly.
 -- `paint` colours the name of who or where: paint(kind, name).
 local function bare(_, name) return name end
 function QCG:RideText(leg, paint)
+    if leg.unread then return "Open the " .. (paint or bare)("place", "flight map") end
     return (leg.how == "Walk" and "Go" or leg.how) .. " to " .. (paint or bare)("place", leg.to.name)
 end
 
@@ -275,9 +345,21 @@ function QCG:ForgetRoutes()
     wipe(routes)
     wipe(reach)
 end
-local watch = CreateFrame("Frame")
-for _, e in ipairs({ "TAXI_NODE_STATUS_CHANGED", "TAXIMAP_OPENED", "PLAYER_ENTERING_WORLD" }) do pcall(watch.RegisterEvent, watch, e) end
-watch:SetScript("OnEvent", function()
+local function learned()
     QCG:ForgetRoutes()
-    if QCG.db then QCG:Invalidate() end
+    QCG:Invalidate()
+end
+local watch = CreateFrame("Frame")
+for _, e in ipairs({ "TAXI_NODE_STATUS_CHANGED", "TAXIMAP_OPENED", "PLAYER_ENTERING_WORLD", "UI_INFO_MESSAGE" }) do pcall(watch.RegisterEvent, watch, e) end
+watch:SetScript("OnEvent", function(_, event, _, message)
+    if not QCG.db then return end
+    if event == "UI_INFO_MESSAGE" then -- the first talk with a flight master teaches you the flight path, and shows no map
+        if not ERR_NEWTAXIPATH or message ~= ERR_NEWTAXIPATH then return end
+        local cont, north, west = QCG:PlayerWorldPos()
+        local m = cont and masterAt(cont, north, west, BESIDE)
+        if m then mine().known[m.key] = true end
+    elseif event == "TAXIMAP_OPENED" then
+        if not QCG:ReadFlights() then return end
+    end
+    learned()
 end)

@@ -96,5 +96,43 @@ while #db.guides > 0 do QCG:CloseGuide(1); runTimers(); look() end
 is(db.guide or db.guideZone or db.guideMode, nil, "nothing left"); is(#QCG:GuideSteps(), 0, "steps"); is(QCG:CurrentStop(), nil, "a step")
 assert(QuestCompletionGuideGuide:IsShown(), "the window closed with the last guide")
 QCG:StartGuide("complete", "m1423"); runTimers(); is(names(), "cm1423*", "a new one")
+
+-- What is in your log for another zone's guide and is handed in beside the step you are on: in the zone of the guide it
+-- is a step too, on a trip elsewhere it isn't.
+local prepare, seen = QCG.AuctionStep, { home = 0, trip = 0 }
+QCG.AuctionStep = nil
+for i = 1, #many do
+    if seen.trip == 4 then break end
+    local key = many[i]
+    QCG:StartGuide("complete", key); runTimers()
+    local stop, inPlan = QCG:CurrentStop(), {}
+    for _, y in ipairs(QCG:GuideSteps()) do inPlan[y.qid] = true end
+    local at = stop and stop.steps[1].spot
+    local other
+    for qid in pairs(at and at.map and QCG.Quests or {}) do
+        if not inPlan[qid] and QCG:Status(qid) == "available" and #QCG:RivalsOf(qid) == 0 and (not other or qid < other) then
+            local map, px, py = QCG:EnderOf(qid)
+            if map == at.map and math.abs(px - at.x) < 0.2 and math.abs(py - at.y) < 0.2 then other = qid end
+        end
+    end
+    if other then
+        QCG:CloseGuide(QCG.db.guide) -- the step you are on is kept otherwise
+        LOG, READY = { other }, { [other] = true }
+        QCG:Resync(); fire("QUEST_LOG_UPDATE"); runTimers()
+        QCG:StartGuide("complete", key); runTimers()
+        local home, found = "m" .. at.map == key, false
+        for _, list in ipairs({ QCG:CurrentStop().steps, QCG:CurrentStop().after or {} }) do
+            for _, y in ipairs(list) do found = found or y.qid == other end
+        end
+        if not home then is(found, false, key .. ": a hand-in of another guide, " .. QCG:Name(other)) end
+        seen[home and "home" or "trip"] = seen[home and "home" or "trip"] + 1
+        LOG, READY = {}, {}
+        QCG:Resync(); fire("QUEST_LOG_UPDATE"); runTimers()
+    end
+    QCG:CloseGuide(QCG.db.guide)
+end
+QCG.AuctionStep = prepare
+assert(seen.trip > 0, "no trip to try it on")
+io.write("hand-ins of other guides beside a step: ", seen.trip, " on trips, ", seen.home, " in the zone\n")
 io.write("guides open: ", checks, " checks\n")
 ]]))()

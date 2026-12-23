@@ -42,7 +42,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   - Choose the reward (off to begin with, as it can't be undone): the biggest upgrade by item level among what your class
     wears, or if there is none, what sells for the most. The chat says what was taken.
   - Go through gossip: when there is only one thing to say, or only one for a quest. Not in dungeons.
-  - Take flights: at a flight master, to where the guide goes next.
+  - Take flights: at a flight master, to where the guide goes next. It opens the flight map when the guide needs to see it.
 - Under the tabs the guide counts its quests that are done, also those that lead there from other zones. A quest counts
   once it is handed in. Levelling only says how many are worth doing here now.
 - A step is one thing: one person to talk to, one object to use or one place to go. The name is
@@ -123,8 +123,12 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   the fight is over.
 - Travel is a step too: where a flight, boat, zeppelin or the tram beats walking,
   the guide adds it, from the flight point nearest you to the one nearest the next
-  stop, using only flight paths you have discovered. The compass points at the flight
+  stop, using only flight paths you know. The compass points at the flight
   master, and the step goes when you land.
+- The game shows which flight paths you know only on the flight map of a flight master, for that continent. The guide
+  remembers it for each character. Until it has seen the one of a continent, a trip there says "Open the flight map" at the
+  nearest flight master, and is planned again with what is on it. Flight paths you don't know are steps of the guide:
+  "Learn the flight path", for those of its zone and any you come past. They can be skipped like other steps.
   In another zone than the step's, going there is the step also when you walk.
 - The world map shows a pin on every quest giver with a quest you can take now.
 - `/qcg map` turns the pins on or off; `/qcg status` (what the addon sees), `/qcg sync` reads your completed quests again.
@@ -169,7 +173,7 @@ list, tooltips and map pins. `python3 tools/test/preview.py m1452 out.png` draws
 and `QuestCompletionGuideList` for the quest list) to look at without the game.
 `tools/test/formula.lua` checks the route of every guide against the rules above, `tools/test/zones.lua` plays every
 guide to the end, `tools/test/modes.lua` plays the dungeon and levelling guides from level 1 to 60,
-`tools/test/whole.lua` one character through the whole game, `tools/test/tabs.lua` opens, changes between and closes several guides, and `tools/test/talk.lua` tries the automation with quest
+`tools/test/whole.lua` one character through the whole game, `tools/test/tabs.lua` opens, changes between and closes several guides, `tools/test/flights.lua` tries which flight paths you know, and `tools/test/talk.lua` tries the automation with quest
 givers and flight masters; how to run each is at its top.
 
 ## Licence

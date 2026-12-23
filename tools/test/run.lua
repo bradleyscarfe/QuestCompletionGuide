@@ -297,6 +297,15 @@ local function fire(event, ...)
 end
 fire("ADDON_LOADED", "QuestCompletionGuide")
 fire("PLAYER_LOGIN")
+-- KNOW(maps): every flight path is known, or those of these maps, and every flight map was seen. FLIGHTS=new starts with none.
+ERR_NEWTAXIPATH = "New flight path discovered!"
+function KNOW(maps)
+    local w = { known = {}, read = {} }
+    for _, m in ipairs(ns:FlightMasters()) do w.known[m.key], w.read[m.cont] = not maps or maps[m.map] or nil, true end
+    ns.db.flights = { [UnitGUID("player")] = w }
+    ns:ForgetRoutes()
+end
+if os.getenv("FLIGHTS") ~= "new" then KNOW() end
 runTimers()
 
 local QCG = ns
@@ -534,7 +543,7 @@ C_TaxiMap = { GetTaxiNodesForMap = function(m)
     end
     return out
 end }
-fire("TAXI_NODE_STATUS_CHANGED"); runTimers()
+KNOW(known); fire("TAXI_NODE_STATUS_CHANGED"); runTimers()
 local function at(m, x, y) local c, n, w = QCG:WorldPos(m, x, y); return { cont = c, north = n, west = w } end
 local function show(legs)
     local t = {}
@@ -549,7 +558,7 @@ local trips = { show(QCG:Route(ungoro, at(1449, 60, 60))), show(QCG:Route(ungoro
 io.write("travel in Un'Goro: [", trips[1], "] to Darkshore: [", trips[2], "] to Ironforge: [", trips[3], "]\n")
 assert(trips[1] == "" and trips[2]:find("^Fly to FP1439 from FP1449") and trips[3]:find("^Fly to FP1439.*Boat to"))
 
-local t0, steps, rides = os.clock(), 0, 0
+local t0, steps, rides, learned = os.clock(), 0, 0, 0
 LOG, READY, FLAGGED = { 3914 }, {}, {}
 QCG:Resync()
 fire("QUEST_LOG_UPDATE"); runTimers()
@@ -584,15 +593,18 @@ while steps < 600 do
     else
         for _, y in ipairs(stop.steps) do if not y.optional and not QCG:StepDone(y) then x = y; break end end
     end
-    if x.kind == "accept" then take(x.qid); fire("QUEST_ACCEPTED", x.qid)
+    if x.errand == "flight" then fire("UI_INFO_MESSAGE", 1, ERR_NEWTAXIPATH); learned = learned + 1
+    elseif x.kind == "accept" then take(x.qid); fire("QUEST_ACCEPTED", x.qid)
     elseif x.fetch then BAGS[x.target.item] = x.target.count; fire("BAG_UPDATE_DELAYED")
     elseif x.kind == "do" then READY[x.qid] = true; fire("QUEST_LOG_UPDATE")
     else drop(x.qid); FLAGGED[x.qid] = true; fire("QUEST_TURNED_IN", x.qid); fire("QUEST_LOG_UPDATE") end
     runTimers()
     steps = steps + 1
 end
+assert(learned > 0, "came past no flight master to learn from")
 io.write(("travelled: %d steps, %d rides, left %d, %.2fs\n"):format(steps, rides, #QCG:GuideSteps(), os.clock() - t0))
 assert(rides > 0 and #QCG:GuideSteps() == 0)
+KNOW()
 
 -- Every place is in a zone, also those only a continent's map shows, and where it really is.
 do

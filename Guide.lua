@@ -1479,6 +1479,7 @@ local function howTo(t, at, most)
     if t.verb == "use" then return { how = "Use", names = { t.name }, kind = "object", icon = "use" } end
     if t.verb == "place" then return { how = "Discover", names = { t.name }, kind = "object", icon = "place" } end
     if t.verb == "buy" then return { how = "Buy at", names = { t.name }, kind = "object", icon = "buy" } end
+    if t.verb == "learn" then return { names = {}, icon = "fly" } end -- its label says it all
     if t.verb == "rare" then
         return { how = QCG:RareSeen(t.ents[1][2]) and "Kill" or "Look for", names = { t.name }, kind = "foe", icon = "rare" }
     end
@@ -1833,8 +1834,16 @@ function nextStop(steps, last)
             end
         end
     end
-    -- Quests in your log, done, handed in here.
-    for qid in pairs(QCG.Quests) do
+    -- A flight path you don't know yet is learned wherever you come past its flight master.
+    for _, x in ipairs(QCG.FlightsToLearn and QCG:FlightsToLearn(anchor.map) or {}) do
+        if near(x.spot, PICKUP_AREA) and not has["do" .. x.qid] and x ~= first then
+            x.extra = true
+            take(x)
+        end
+    end
+    -- Quests in your log, done, handed in here. A zone's guide does that only in the zone itself: on a trip elsewhere
+    -- the quests of other zones are for the guides of those.
+    for qid in pairs((inZone or QCG:GuideMode() ~= "complete") and QCG.Quests or {}) do
         if not inPlan[qid] and QCG:IsInLog(qid) and QCG:IsLogComplete(qid) and not QCG:IsSkipped(qid) and opens({ kind = "turnin", qid = qid }) then
             local map, x, y, _, name = QCG:EnderOf(qid)
             local sp = spot(map, x, y, name)
@@ -1947,8 +1956,15 @@ function savedLeft(key, left)
     if left then r.left = left end
     return r.left or {}
 end
+local function place(sp) return sp and sp.map and sp.x and { sp.map, sp.x, sp.y } or nil end
 function QCG:SaveRoute()
     if not planCache.steps then return end
+    -- Left with part of the stop done: the others at its place still come first.
+    local stop, begun = currentStop, false
+    for _, x in ipairs(stop and stop.zone == planCache.key and stop.hub and stop.steps or {}) do
+        begun = begun or not x.optional and self:StepDone(x)
+    end
+    if begun then savedRoute(planCache.key).hub = { hub = place(stop.hub), spot = place(stop.spot), took = stop.took } end
     local order = {}
     for i, x in ipairs(planCache.steps) do
         local place = ""
@@ -1969,7 +1985,7 @@ function QCG:InRoute(key)
     end
     for _, entry in ipairs(savedRoute(key).order or {}) do
         local qid = tonumber(entry:match("^%l+(%d+):"))
-        if qid then out[qid] = true end
+        if qid and not entry:find("^do%l") then out[qid] = true end -- not a place, a rare or a flight master
     end
     return out
 end
@@ -1991,7 +2007,6 @@ function QCG:LeaveAuction()
     self:Invalidate()
 end
 
-local function place(sp) return sp and sp.map and sp.x and { sp.map, sp.x, sp.y } or nil end
 local function lastHub(key)
     local h = savedRoute(key).hub
     local hub, sp = h and h.hub and spot(unpack(h.hub)), h and h.spot and spot(unpack(h.spot))
@@ -3051,6 +3066,9 @@ function QCG:StopLines(stop, current)
             local early = current and not done and self:IsInLog(x.qid) and not self:IsLogComplete(x.qid)
             add({ icon = "turnin", text = "Turn in " .. quest, done = done,
                 note = early and "Its objectives aren't done yet" or why, warn = early })
+        elseif x.errand == "flight" then
+            giverLine(x, "npc")
+            add({ icon = "fly", text = x.target.does:gsub("flight %l+", function(what) return painted("object", what) end), done = done })
         else
             giver = nil
             objectiveLines(x, function(line)
@@ -3099,6 +3117,7 @@ local function rideLines(legs, flying)
                 leg = leg, names = leg.how == "Fly" and leg.from.npc and { leg.from.npc } or nil }
         end
         lines[#lines + 1] = { icon = walk and "goto" or leg.how:lower(), text = QCG:RideText(leg, painted), leg = leg }
+        if leg.unread then break end -- where to fly is known once you have seen it
     end
     return lines
 end
@@ -3549,8 +3568,8 @@ function rowEnter(row)
     elseif line.leg then
         tt:AddLine(QCG:RideText(line.leg), 1, 0.82, 0)
         if line.leg.from then tt:AddLine("From " .. QCG:BoardText(line.leg) .. " (" .. line.leg.from.name .. ")", 1, 1, 1, true) end
-        if line.leg.how == "Fly" and not QCG.flightsKnown then
-            tt:AddLine("The game didn't say which flight paths you know, so this may be one you don't.", 1, 0.6, 0.2, true)
+        if line.leg.unread then
+            tt:AddLine("The flight map shows which flight paths you know on this continent. The guide remembers them, and plans the rest of the trip with those.", 1, 1, 1, true)
         end
     elseif line.unskip then
         QCG:QuestTooltip(tt, line.unskip)

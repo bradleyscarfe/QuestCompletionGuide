@@ -2,8 +2,9 @@
 house. Each is an "errand": a step of its own, ordered with the quests' steps (OrderActions in Guide.lua). A
 place is done when the game has it uncovered. A rare is done when you kill it, or once you have looked in up
 to MOST_STOPS of the places it can be and it wasn't there. The auction house is done when you have been there,
-or there is nothing left to buy. An errand's id is a string where a quest's is a number: "place1411:3" (the
-third of map 1411), "rare3270" (the NPC) or "auction", so everything that asks about a step by its id can tell. ]]--
+or there is nothing left to buy. A flight path is done when you know it (Travel.lua). An errand's id is a string
+where a quest's is a number: "place1411:3" (the third of map 1411), "rare3270" (the NPC), "flight1452:Maethrya"
+(the map and the flight master) or "auction", so everything that asks about a step by its id can tell. ]]--
 local _, QCG = ...
 if not (QCG.UI and QCG.Rares and QCG.Explore) then return end -- new files: missing until the game is restarted
 local P, R, S = QCG.ExploreFields, QCG.RaresFields, QCG.RaresSeenFields
@@ -63,11 +64,13 @@ local function readMap(map)
     return known
 end
 
--- An errand's id apart: "place", map, index; "rare", npc; or "auction".
+-- An errand's id apart: "place", map, index; "rare", npc; "flight", flight master; or "auction".
 local function whatIs(id)
     if id == "auction" then return id end
     local map, i = id:match("^place(%d+):(%d+)$")
     if map then return "place", tonumber(map), tonumber(i) end
+    local master = id:match("^flight(.+)$")
+    if master then return "flight", master end
     return "rare", tonumber(id:match("^rare(%d+)$"))
 end
 
@@ -80,6 +83,7 @@ function QCG:ErrandDone(id)
         return true
     end
     if kind == "rare" then return mine().killed[n] or mine().looked[n] or false end
+    if kind == "flight" then return not self.KnowsFlight or self:KnowsFlight(n) end
     if mine().been[id] or uncovered[n] and uncovered[n][i] then return true end
     if not askedAt[n] or GetTime() - askedAt[n] >= AGAIN then readMap(n) end
     return uncovered[n][i] or false
@@ -89,6 +93,7 @@ function QCG:ErrandName(id)
     local kind, n, i = whatIs(id)
     if kind == "auction" then return "the auction house" end
     if kind == "rare" then return self:NpcName(n) end
+    if kind == "flight" then return "the flight path of " .. n:match("^%d+:(.*)$") end
     local p = self.Explore[n] and self.Explore[n][i]
     if not p then return "?" end
     local area = p[P.areas] and p[P.areas][1]
@@ -212,6 +217,21 @@ function QCG:ErrandsOn(map)
             if target then out[#out + 1] = step(id, target, level) end
         end
     end
+    for _, x in ipairs(self:FlightsToLearn(map)) do out[#out + 1] = x end
+    return out
+end
+
+-- The flight masters of a map whose flight path you don't know, or can't tell yet, as steps.
+function QCG:FlightsToLearn(map)
+    local out = {}
+    for _, m in ipairs(self.FlightMasters and self:FlightMasters(map) or {}) do
+        local id = "flight" .. m.key
+        if not self:IsSkipped(id) and not self:ErrandDone(id) then
+            local does = self:FlightsRead(m.cont) and "Learn the flight path" or "Open the flight map"
+            local sp = { map = m.map, x = m.x, y = m.y, cont = m.cont, north = m.north, west = m.west, label = m.npc }
+            out[#out + 1] = step(id, { label = does .. ": " .. m.npc, does = does, name = m.npc, verb = "learn", count = 1, spots = { sp }, ents = {} })
+        end
+    end
     return out
 end
 
@@ -332,7 +352,7 @@ function QCG:CheckErrands()
     local me, moved = {}, false
     me.cont, me.north, me.west = self:PlayerWorldPos()
     if not me.cont then return end
-    for _, x in ipairs(self:GuideErrands()) do moved = x.errand ~= "auction" and lookedAt(x, me, GetTime()) or moved end
+    for _, x in ipairs(self:GuideErrands()) do moved = (x.errand == "rare" or x.errand == "place") and lookedAt(x, me, GetTime()) or moved end
     if moved then changed() end
 end
 C_Timer.NewTicker(0.5, function() QCG:CheckErrands() end)
@@ -394,6 +414,11 @@ function QCG:ErrandTooltip(tt, id)
     if kind == "auction" then
         tt:AddLine("The auction house", 1, 0.82, 0)
         tt:AddLine("Buy what is on the list before you start. What you don't buy is a step on the way.", 1, 1, 1, true)
+        return
+    end
+    if kind == "flight" then
+        tt:AddLine(n:match("^%d+:(.*)$"), 1, 0.82, 0)
+        tt:AddLine("Talking to a flight master teaches you the flight path. The flight map there shows which others you know on this continent, and the guide flies you only by those.", 1, 1, 1, true)
         return
     end
     if kind == "place" then

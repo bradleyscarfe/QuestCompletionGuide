@@ -145,10 +145,21 @@ local function flightNow()
     if not (on("flight") and QCG.db.guideOpen and QCG.db.guideZone and QCG.TravelNow) then return end
     local legs, flying = QCG:TravelNow()
     local leg = legs[1]
-    if not flying and leg and leg.how == "Fly" and leg.from.id and leg.to.id then return leg end
+    if not flying and leg and leg.how == "Fly" and not leg.unread and leg.from.id and leg.to.id then return leg end
+end
+
+-- Whether the guide has you at a flight master: to fly, to learn the flight path or to see which ones you know.
+local function flightMapWanted()
+    if not (on("flight") and QCG.db.guideOpen and QCG.db.guideZone and QCG.TravelNow) then return end
+    local legs, flying = QCG:TravelNow()
+    if flying then return end
+    if legs[1] then return legs[1].how == "Fly" end
+    local step = QCG:CurrentStep()
+    return step and step.errand == "flight"
 end
 
 local function fly()
+    if QCG.ReadFlights and QCG:ReadFlights() then QCG:ForgetRoutes(); QCG:Invalidate() end -- what you know decides where to
     local leg, map = flightNow(), GetTaxiMapID and GetTaxiMapID()
     if not (leg and map) then return end
     local state, here, there = Enum and Enum.FlightPathState or { Current = 0, Reachable = 1 }, false, nil
@@ -180,7 +191,7 @@ local function gossip()
         local id = option.gossipOptionID
         return id and option.status == AVAILABLE and GetTime() - (said[id] or -ROUND) >= ROUND
     end
-    if flightNow() then
+    if flightMapWanted() then
         for _, option in ipairs(options) do
             if option.icon == TAXI_ICON and open(option) then return say(option) end
         end
