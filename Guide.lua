@@ -2535,25 +2535,28 @@ function QCG:StepPlaces()
     end
     local map = stop.spot.map
     if not map then return end
-    local steps = {}
+    local steps, extra = {}, {}
     for _, x in ipairs(stop.steps) do
-        if not self:StepDone(x) and isMain(stop, x) then steps[#steps + 1] = x end
+        if not self:StepDone(x) then table.insert(isMain(stop, x) and steps or extra, x) end
     end
-    local sections, key = sectionsOf(steps, map), "m" .. map
-    for _, s in ipairs(sections) do
-        for _, x in ipairs(s.steps) do key = key .. " " .. stepKey(x) end
-        if s.pin then key = key .. "@" .. s.pin.x .. "," .. s.pin.y end
+    local sections, key, byId = sectionsOf(steps, map), "m" .. map, {}
+    for _, s in ipairs(sections) do byId[s.id] = s end
+    -- What is on the way, or to do while you're here, is shown too, but the compass doesn't go by it. The same mobs
+    -- or person as for the step itself have one icon.
+    for _, s in ipairs(sectionsOf(extra, map)) do
+        local same = byId[s.id]
+        if same then
+            for _, x in ipairs(s.steps) do table.insert(same.steps, x) end
+        else
+            s.extra = true
+            sections[#sections + 1] = s
+        end
     end
     if #sections == 0 then return end
-    -- A rare or a place to look at on the way has its icon too, but no area, and the compass doesn't go by it.
-    local extra = {}
-    for _, x in ipairs(stop.steps) do
-        if x.errand and not self:StepDone(x) and not isMain(stop, x) then extra[#extra + 1] = x end
-    end
-    for _, s in ipairs(sectionsOf(extra, map)) do
-        s.extra = true
-        sections[#sections + 1] = s
-        key = key .. " +" .. s.id
+    for _, s in ipairs(sections) do
+        if s.extra then key = key .. " +" end
+        for _, x in ipairs(s.steps) do key = key .. " " .. stepKey(x) end
+        if s.pin then key = key .. "@" .. s.pin.x .. "," .. s.pin.y end
     end
     return key, map, sections
 end

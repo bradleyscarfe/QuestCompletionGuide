@@ -1518,7 +1518,7 @@ do
     end
     QuestCompletionGuideGuide:Show()
     local areas, places, icons, seen = 0, 0, {}, nil
-    local several = 0
+    local several, aside = 0, 0
     local inShape = { 0, 0, 0 } -- spots tried, inside, and where the radar and the map differ
     for _, key in ipairs({ "m1413", "m1434", "m1444", "m1446" }) do
         LOG, READY, FLAGGED = {}, {}, {}
@@ -1530,6 +1530,18 @@ do
                 assert((s.spots ~= nil) ~= (s.at ~= nil) or s.spots, "a section with no place")
                 if s.spots then spread = spread + 1 else marks[#marks + 1] = { icon = s.icon, x = s.at.x, y = s.at.y } end
                 for _, sp in ipairs(s.spots or {}) do step[#step + 1] = sp end
+            end
+            -- Everything that is highlighted in the guide is on its map, what is on the way too.
+            for _, x in ipairs(id and id:find("^m") and QCG:CurrentStop().steps or {}) do
+                local there = false
+                for _, sp in ipairs(QCG.Gathers(x) and x.target and x.target.spots or {}) do there = there or sp.map == map and sp.cont ~= nil end
+                if there and not QCG:StepDone(x) and not x.spot.inside then
+                    local shown = false
+                    for _, s in ipairs(sections) do
+                        for _, y in ipairs(s.steps) do if y == x then shown = true; if s.extra and id ~= seen then aside = aside + 1 end end end
+                    end
+                    assert(shown, "to do now, but not on the map: " .. QCG:Name(x.qid))
+                end
             end
             if spread > 1 and id ~= seen then several = several + 1 end
             drawn = onMinimap
@@ -1568,7 +1580,13 @@ do
                         end
                     end
                 end
-                -- The radar goes by the same shape: on wherever the map is colored, off elsewhere.
+                -- The radar goes by the same shape, without what is on the way: on wherever the step is colored, off elsewhere.
+                local own, only = {}, CreateFromMixins(QuestCompletionGuideAreaPinMixin, drawing())
+                for _, s in ipairs(area.sections) do if not s.extra then own[#own + 1] = s end end
+                for _, name in ipairs({ "UseFrameLevelType", "SetSize", "SetPosition" }) do only[name] = function() end end
+                only.GetMap = pin.GetMap
+                drawn = {}; only.parts = drawn
+                only:OnAcquired(setmetatable({ sections = own }, { __index = area }))
                 for i = 1, #marks == 0 and 80 or 0 do
                     local x, y = 1 + (i * 37 + i * i * 13) % 98, 1 + (i * 61 + i * i * 7) % 98
                     if i % 2 == 0 then local sp = step[1 + i % #step]; x, y = sp.x + (i % 9 - 4) * 0.7, sp.y + (i % 7 - 3) * 0.7 end
@@ -1577,7 +1595,7 @@ do
                     if inside ~= nil and x > 1 and x < 99 and y > 1 and y < 99 then
                         inShape[1] = inShape[1] + 1
                         if inside then inShape[2] = inShape[2] + 1 end
-                        if inside ~= covers(pin.parts, x * 10, -y * 6.6) then inShape[3] = inShape[3] + 1 end
+                        if inside ~= covers(only.parts, x * 10, -y * 6.6) then inShape[3] = inShape[3] + 1 end
                     end
                 end
                 -- Standing at one of them, on the minimap: round, then square and lower than it is wide.
@@ -1610,7 +1628,8 @@ do
     for _, p in ipairs(onMinimap) do assert(not p.on, "the area is off, but still on the minimap") end
     QCG.db.areas = true
     assert(several > 0, "no step with several areas")
-    io.write("steps with several areas: ", several, "\n")
+    assert(aside > 0, "nothing on the way")
+    io.write("steps with several areas: ", several, ", on the way beside a step: ", aside, "\n")
     io.write("areas to search: ", areas, ", places in them: ", places, ", icons:")
     for name, n in pairs(icons) do io.write(" ", name, " ", n) end
     io.write("\n")

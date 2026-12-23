@@ -202,7 +202,8 @@ end
 -- have `lines`, the outline of their area. `area` is it as the maps show it: nothing when that is turned off.
 -- The radar goes by `step` either way.
 local area, step
-local AREA = { 0.1, 0.4, 0.92, 0.4 } -- blue, as the world map is tan itself; darker where areas lie over each other
+-- Blue, as the world map is tan itself; darker where areas lie over each other, and lighter for what is on the way.
+local AREA, ON_THE_WAY = { 0.1, 0.4, 0.92, 0.4 }, { 0.1, 0.4, 0.92, 0.28 }
 
 -- The outline of a section's area. Kept by its mobs: it takes a moment to work out.
 local outlines = {}
@@ -352,20 +353,21 @@ function readStep()
         local cont, bottom, right = QCG:WorldPos(map, 100, 100)
         if bottom then
             step = { key = key, map = map, cont = cont, top = top, left = left, height = top - bottom, width = left - right, sections = sections }
-            for _, s in ipairs(sections) do s.lines = s.spots and not s.extra and linesOf(s, map, step.width) end
+            for _, s in ipairs(sections) do s.lines = s.spots and linesOf(s, map, step.width) end
             placeIcons(sections, step, {})
         end
     end
 end
 
 -- Whether you are in the shape the maps have for the step you're on, or at one of its places without an area. Nil
--- when it has no area. `was`: you were a moment ago. Then it takes a few yards to be out, so the radar doesn't flicker.
+-- when it has no area. What is on the way there doesn't count. `was`: you were a moment ago. Then it takes a few yards
+-- to be out, so the radar doesn't flicker.
 -- Second value: the nearest place that is in it, { cont, north, west }, for the compass.
 local LEAVE, AT_MARK = 15, 40 -- yards
 function QCG:InShape(was)
     readStep()
     local first
-    for _, s in ipairs(step and step.sections or {}) do first = first or s.lines and s.lines[1] end
+    for _, s in ipairs(step and step.sections or {}) do first = first or not s.extra and s.lines and s.lines[1] end
     if not first then return nil end
     local cont, north, west = self:PlayerWorldPos()
     local inside, near = false, false
@@ -374,11 +376,12 @@ function QCG:InShape(was)
     end
     local best, bestN, bestW = math.huge, nil, nil
     for _, s in ipairs(step.sections) do
-        for _, l in ipairs(s.lines or {}) do
+        local lines = not s.extra and s.lines or {}
+        for _, l in ipairs(lines) do
             local away = (l[1] - north) ^ 2 + (l[2] - west) ^ 2
             if away < best then best, bestN, bestW = away, l[1], l[2] end
         end
-        inside = inside or s.lines and isInside(s.lines, north, west) or false
+        inside = inside or isInside(lines, north, west)
     end
     if was and best < LEAVE * LEAVE then near = true end
     for _, s in ipairs(step.sections) do
@@ -462,11 +465,11 @@ local function addLine(layer, color, point, x1, y1, x2, y2, thick)
     line:Show()
 end
 
--- Draws one shape. `place` turns a world position into x, y from `point` of the frame (y up). `span` gives
+-- Draws the area of a section. `place` turns a world position into x, y from `point` of the frame (y up). `span` gives
 -- the first and last x that show at a height, or nil.
-local function drawShape(layer, lines, point, rowHeight, place, span)
+local function drawShape(layer, section, point, rowHeight, place, span)
     local rows, low, high = {}, nil, nil
-    for _, l in ipairs(lines) do
+    for _, l in ipairs(section.lines) do
         local x1, y1 = place(l[1], l[2])
         local x2, y2 = place(l[3], l[4])
         local bottom, top = math.min(y1, y2), math.max(y1, y2)
@@ -487,7 +490,7 @@ local function drawShape(layer, lines, point, rowHeight, place, span)
             table.sort(row)
             for i = 1, #row - 1, 2 do
                 local x1, x2 = math.max(row[i], from), math.min(row[i + 1], to)
-                if x2 > x1 then addRow(layer, AREA, point, x1, (r + 1) * rowHeight, x2 - x1, rowHeight) end
+                if x2 > x1 then addRow(layer, section.extra and ON_THE_WAY or AREA, point, x1, (r + 1) * rowHeight, x2 - x1, rowHeight) end
             end
         end
     end
@@ -517,7 +520,7 @@ function AreaPin:OnAcquired(shown) -- `shown`: the step, as `step` has it
     local function span(y) if y < 0 and y > -height then return 0, width end end
     local r, g, b = unpack(Widget.COLORS.fill)
     for _, s in ipairs(shown.sections) do
-        if s.lines then drawShape(self.layer, s.lines, "TOPLEFT", height / 330, place, span) end
+        if s.lines then drawShape(self.layer, s, "TOPLEFT", height / 330, place, span) end
         for _, path in ipairs(s.paths or {}) do
             for i = 1, #path - 3, 2 do
                 addLine(self.layer, { r, g, b, 1 }, "TOPLEFT", path[i] / 100 * width, -path[i + 1] / 100 * height,
@@ -652,7 +655,7 @@ local function drawMinimap()
     end
     startLayer(mini)
     for _, s in ipairs(area.sections) do
-        if s.lines then drawShape(mini, s.lines, "CENTER", ROW, place, span) end
+        if s.lines then drawShape(mini, s, "CENTER", ROW, place, span) end
     end
     endLayer(mini)
     for i = 1, math.max(#area.sections, #minis) do

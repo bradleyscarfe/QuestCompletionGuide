@@ -46,10 +46,11 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   kill, loot or gather for at the same time share a step. Those whose mobs are along the way to
   the next person are a step beside that one, "On the way" or "While you're here"; what isn't
   finished by the time the route leaves those mobs becomes a step of its own.
-- The world map and the minimap show the current step and nothing of the others: the area to search, with the
-  guide's icon in a tan circle, or only the circle where one person, mob or object is. The circle is where the game
-  itself has the quest. A rare or a place to discover shows only when the step has it, a rare with the way it
-  patrols, and a navy circle when it is on the way. Point at one for what to do there; click for a waypoint.
+- The world map and the minimap show the current step, with what is on the way or to do while you're there, and
+  nothing of the steps after it: the area to search, with the guide's icon in a tan circle, or only the circle where
+  one person, mob or object is. The circle is where the game itself has the quest. What is on the way has a navy circle
+  and a lighter area; the compass and the radar go by the step itself. A rare or a place to discover shows only when the
+  step has it, a rare with the way it patrols. Point at one for what to do there; click for a waypoint.
   "Current step" in the options (or `/qcg area`) turns it off.
 - Uncovering the zone's map and checking for its rares are steps too, "Discover Skull Rock" and "Look for
   Morgaine the Sly", part of the route like the quests. A place is done when the game has it
