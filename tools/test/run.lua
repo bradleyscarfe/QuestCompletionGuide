@@ -487,7 +487,7 @@ while steps < 600 do
         for _ = 1, 9 do
             for _, fn in ipairs(tickers) do fn() end
             local legs = QCG:TravelNow()
-            if #legs == 0 then break end
+            if #legs == 0 or legs[1].how == "Walk" then break end
             local leg, t = legs[1], QCG:GetTarget()
             assert(t and t.map == leg.from.map and t.x == leg.from.x, "the arrow is not at the " .. leg.how)
             here = { leg.from.map, leg.from.x, leg.from.y }
@@ -518,6 +518,49 @@ while steps < 600 do
 end
 io.write(("travelled: %d steps, %d rides, left %d, %.2fs\n"):format(steps, rides, #QCG:GuideSteps(), os.clock() - t0))
 assert(rides > 0 and #QCG:GuideSteps() == 0)
+
+-- Wherever you are, a step in another zone comes with the trip there: from every map, with the flight
+-- points known and with none, after a login and after Re-plan. In its own zone there is no walk.
+LOG, READY, FLAGGED = {}, {}, {}
+QCG:Resync(); runTimers()
+local wasKnown, wasZone, trodden = known, QCG.db.guideZone, 0
+for _, flights in ipairs({ wasKnown, {} }) do
+    known = flights
+    for _, zone in ipairs(flights == wasKnown and { 1449, 1436, 1433, 1452 } or { 1433 }) do
+        QCG:OpenGuide("m" .. zone)
+        for _, spot in ipairs({ { 1449, 45, 8 }, { 1446, 50, 50 }, { 1439, 40, 40 }, { 1429, 42, 65 }, { 1432, 50, 50 }, { 1455, 50, 50 }, { 1434, 40, 10 } }) do
+            here = spot
+            fire("PLAYER_ENTERING_WORLD"); runTimers()
+            for _, fn in ipairs(tickers) do fn() end
+            for pass = 1, 2 do
+                local step, legs = QCG:CurrentStep(), QCG:TravelNow()
+                if step then
+                    local last = legs[#legs]
+                    local where = last and last.to.map or here[1]
+                    local a, b = at(where, last and last.to.x or here[2], last and last.to.y or here[3]), step.spot
+                    assert(where == b.map or (QCG:Yards(a.cont, a.north, a.west, b.cont, b.north, b.west) or 1e9) < 300,
+                        "no trip from " .. here[1] .. " to the step in " .. b.map)
+                    if last and last.how == "Walk" then
+                        trodden = trodden + 1
+                        assert(here[1] ~= b.map or #legs > 1, "a walk to the zone you're in")
+                    end
+                    local s
+                    for _, r in ipairs(QCG.guideRows) do if r.section.current then s = r.section break end end
+                    assert(#legs == 0 or s and s.title and s.title:find("^Travel to ") and s.lines[1].active, "the trip isn't the step shown")
+                    for _, fn in ipairs(#legs > 0 and legs[1].how == "Walk" and tickers or {}) do fn() end
+                    local t = QCG:GetTarget()
+                    assert(t and (#legs == 0 or legs[1].from or t.map == b.map and t.x == b.x), "on foot the arrow is not at the step")
+                end
+                if pass == 1 then QCG:GuidePlan("m" .. zone, true); QCG:RefreshGuide(); QCG:UpdateGuideTarget() end
+            end
+        end
+    end
+end
+QCG:OpenGuide(wasZone)
+known = wasKnown
+assert(trodden > 0, "no trip on foot came up")
+io.write("in the wrong zone: ", trodden, " trips on foot\n")
+LOG = { 3914 }
 
 -- With every quest event missed, the two-second check still notices.
 LOG, READY, FLAGGED = { 3914 }, {}, {}

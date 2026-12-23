@@ -1805,7 +1805,7 @@ end
 
 -- A trip you skipped stays away while its step is the current one, and until you're in the zone it goes to.
 local tripSkipped
--- The rides to take from here to the current step (Travel.lua). Second value: on a flight now.
+-- The way from here to the current step when it is a trip: rides, and the walk to its zone (Travel.lua). Second value: on a flight now.
 function QCG:TravelNow()
     local step, stop = self:CurrentStep()
     if tripSkipped then
@@ -1814,7 +1814,8 @@ function QCG:TravelNow()
         tripSkipped = nil
     end
     if not self.RouteFromHere then return {} end -- a new file: missing until the game is restarted
-    return self:RouteFromHere(step and step.spot)
+    local rides, flying = self:RouteFromHere(step and step.spot)
+    return step and self:WithWalk(rides, hereSpot(), step.spot) or rides, flying
 end
 
 -- Points the arrow at the current step, or at the flight master or boat that takes you there.
@@ -1828,6 +1829,7 @@ function QCG:UpdateGuideTarget()
     end
     local legs, flying = self:TravelNow()
     local leg = not flying and legs[1]
+    if leg and leg.how == "Walk" then leg = nil end -- on foot: straight to the step
     local key = tostring(stop) .. ":" .. step.kind .. step.qid .. (step.target and step.target.label or "")
         .. (leg and (":" .. leg.how .. leg.from.name .. leg.to.name) or "")
     if cur and cur.source == "guide" and cur.step == key then return end
@@ -2148,11 +2150,12 @@ end
 local function rideLines(legs, flying)
     local lines = {}
     for i, leg in ipairs(legs) do
-        if not (flying and i == 1) then
+        local walk = leg.how == "Walk"
+        if not walk and not (flying and i == 1) then
             lines[#lines + 1] = { icon = "goto", text = "Go to " .. QCG:BoardText(leg, painted), note = leg.how == "Fly" and leg.from.name or nil,
                 leg = leg, names = leg.how == "Fly" and leg.from.npc and { leg.from.npc } or nil }
         end
-        lines[#lines + 1] = { icon = leg.how:lower(), text = QCG:RideText(leg, painted), leg = leg }
+        lines[#lines + 1] = { icon = walk and "goto" or leg.how:lower(), text = QCG:RideText(leg, painted), leg = leg }
     end
     return lines
 end
@@ -2226,7 +2229,7 @@ local function sections(steps, stop)
     end
     local at = stop and stop.spot
     for _, g in ipairs(groupSteps(rest)) do
-        local ride = at and at.cont and QCG.Route and QCG:Route(at, g.spot) or {}
+        local ride = at and at.cont and QCG.Route and QCG:WithWalk(QCG:Route(at, g.spot), at, g.spot) or {}
         if #ride > 0 then trip(ride) end
         place(g)
         if g.spot.cont then at = g.spot end
@@ -2586,7 +2589,7 @@ function rowEnter(row)
         hint = e.vendor and "Click: point the arrow at the vendor"
     elseif line.leg then
         tt:AddLine(QCG:RideText(line.leg), 1, 0.82, 0)
-        tt:AddLine("From " .. QCG:BoardText(line.leg) .. " (" .. line.leg.from.name .. ")", 1, 1, 1, true)
+        if line.leg.from then tt:AddLine("From " .. QCG:BoardText(line.leg) .. " (" .. line.leg.from.name .. ")", 1, 1, 1, true) end
         if line.leg.how == "Fly" and not QCG.flightsKnown then
             tt:AddLine("The game didn't say which flight paths you know, so this may be one you don't.", 1, 0.6, 0.2, true)
         end
@@ -2651,8 +2654,9 @@ function rowClick(row, mouse)
         if vendor then map, x, y = QCG:SpawnOf("npc", vendor) end
         if map then QCG:SetTarget(map, x, y, QCG:NpcName(vendor), "Buy " .. QCG:ItemName(line.prep.prep), "manual") end
     elseif line.leg then
-        local from = line.leg.from
-        QCG:SetTarget(from.map, from.x, from.y, QCG:BoardText(line.leg), QCG:RideText(line.leg), "manual")
+        local from, ride = line.leg.from, QCG:RideText(line.leg)
+        local go = from or line.leg.to -- no `from`: on foot
+        QCG:SetTarget(go.map, go.x, go.y, from and QCG:BoardText(line.leg) or ride, from and ride, "manual")
     elseif line.x and line.x.kind then
         local sp = line.x.spot
         if not (sp and sp.map and QCG:SetTarget(sp.map, sp.x, sp.y, nextAction(line.x), stepText(line.x), "manual")) then
@@ -2835,7 +2839,7 @@ C_Timer.NewTicker(2, function()
     end
     local legs, flying = QCG:TravelNow()
     local ride = flying and "flying" or ""
-    for _, leg in ipairs(legs) do ride = ride .. ":" .. leg.how .. leg.from.name .. leg.to.name end
+    for _, leg in ipairs(legs) do ride = ride .. ":" .. leg.how .. (leg.from and leg.from.name or "") .. leg.to.name end
     if ride ~= lastRide then
         lastRide = ride
         QCG:RefreshGuide()

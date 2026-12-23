@@ -8,6 +8,7 @@ local FLY_COST, FLY_FIXED = 0.2, 150 -- a flight is about five times faster, plu
 local DOCK_COST = 700 -- waiting for the boat and the crossing
 local WORTH_IT = 0.8 -- a ride has to come to less than this share of the walk
 local MIN_WALK = 600 -- yards: anything nearer is walked
+local NEXT_DOOR = 300 -- yards: this near, a spot over the border of a zone is no trip
 
 -- Docks, zeppelin towers and the tram: { map, x, y, name, map, x, y, name, kind, faction, one way }.
 -- As they run on WoW Forever, which has some that Classic Era doesn't.
@@ -197,10 +198,33 @@ function QCG:RouteFromHere(to)
     return trip
 end
 
+-- The zone a map is in: a cave or a cellar can have a map of its own.
+local function zoneOf(map)
+    local info = C_Map.GetMapInfo(map)
+    while info and info.mapType == 5 and info.parentMapID and info.parentMapID > 0 do
+        map = info.parentMapID
+        info = C_Map.GetMapInfo(map)
+    end
+    return map
+end
+
+-- The rides from one spot to another, with going to its zone on foot as the last leg where they don't
+-- end in it: { how = "Walk", to = spot with the zone's name }. So being in another zone is always a
+-- trip, also when no ride beats walking there or none is known.
+function QCG:WithWalk(rides, from, to)
+    local last = rides[#rides] and rides[#rides].to or from
+    if not (last.cont and last.map and to.map) or zoneOf(last.map) == zoneOf(to.map) then return rides end
+    local yards = self:Yards(last.cont, last.north, last.west, to.cont, to.north, to.west)
+    if yards and yards < NEXT_DOOR then return rides end
+    local legs = { unpack(rides) }
+    legs[#legs + 1] = { how = "Walk", to = { map = to.map, x = to.x, y = to.y, name = mapName(zoneOf(to.map)) } }
+    return legs
+end
+
 -- `paint` colours the name of who or where: paint(kind, name).
 local function bare(_, name) return name end
 function QCG:RideText(leg, paint)
-    return leg.how .. " to " .. (paint or bare)("place", leg.to.name)
+    return (leg.how == "Walk" and "Go" or leg.how) .. " to " .. (paint or bare)("place", leg.to.name)
 end
 
 -- Where to go to take a ride.
