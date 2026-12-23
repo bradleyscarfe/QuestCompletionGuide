@@ -47,6 +47,7 @@ local function act(x)
     if x.kind == "accept" then
         if FLAGGED[x.qid] and not QCG:HasFlag(x.qid, FLAG.REPEATABLE) then error("done already: " .. x.qid) end
         LOG[#LOG + 1] = x.qid
+    elseif x.fetch then BAGS[x.target.item] = x.target.count
     elseif x.kind == "do" then READY[x.qid] = true
     else
         for n, q in ipairs(LOG) do if q == x.qid then table.remove(LOG, n); break end end

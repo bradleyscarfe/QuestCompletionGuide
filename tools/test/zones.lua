@@ -61,7 +61,8 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
     local total=#QCG:GuideSteps()
     local seen,bad={},0
     for _,x in ipairs(QCG:GuideSteps()) do local s=seen[x.qid] or {} seen[x.qid]=s
-      if x.kind~="accept" and not s.accept and QCG:Status(x.qid)~="active" then bad=bad+1 end
+      if x.fetch and (s.accept or not QCG:FetchLeft(x.qid)) or x.kind=="accept" and QCG:FetchLeft(x.qid) and not s["do"] then bad=bad+1 end
+      if x.kind~="accept" and not x.fetch and not s.accept and QCG:Status(x.qid)~="active" then bad=bad+1 end
       if s.turnin then bad=bad+1 end s[x.kind]=true end
     local played,arrow,walked=0,0,0 local last local lostOnce={}
     while played<900 do
@@ -70,6 +71,9 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
       if not x then error("stop with nothing to do") end
       for _,y in ipairs(stop.steps) do if not y.optional and y~=stop.steps[1] and not QCG.SameAction(stop.steps[1],y) then
         error("two things in one step: "..stop.steps[1].kind.." "..QCG:Name(stop.steps[1].qid).." and "..y.kind.." "..QCG:Name(y.qid)) end end
+      if x.spot and x.spot.label and x.kind~="do" then for id,n in pairs(QCG.Npcs) do if n[1]==x.spot.label and (n[4]=="A" or n[4]=="H") and not QCG:CanMeet(id) then
+        for _,f in ipairs({"st_npc","en_npc"}) do local ids,mine,ok=QCG:Get(x.qid,f) or {} for _,i in ipairs(ids) do mine=mine or i==id ok=ok or QCG:CanMeet(i) end
+          if (x.kind=="accept")==(f=="st_npc") and mine and ok and not (function() for _,i in ipairs(ids) do if QCG:CanMeet(i) and QCG:NpcName(i)==n[1] then return true end end end)() then error("sent to the other side's "..n[1].." for "..x.qid) end end end end end
       -- What was on the way is done before the route goes to another map without its mobs.
       if last and last~=stop and stop.spot.map and stop.spot.map~=last.spot.map then
         for _,y in ipairs(last.steps) do
@@ -117,7 +121,8 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
         here={x.spot.map,x.spot.x,x.spot.y}
       end
       local st=QCG:Status(x.qid)
-      if x.kind=="accept" and st~="available" or x.kind~="accept" and st~="active" then error("not possible yet: "..x.kind.." "..x.qid.." "..st) end
+      if (x.kind=="accept" or x.fetch) and st~="available" or x.kind~="accept" and not x.fetch and st~="active" then error("not possible yet: "..x.kind.." "..x.qid.." "..st) end
+      if x.kind=="accept" and QCG:FetchLeft(x.qid) then error("not offered without its item: "..x.qid) end
       local took=x.qid
       if x.kind=="turnin" then
         for _,v in ipairs(shutsEnd[x.qid] or {}) do
@@ -204,7 +209,7 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
       end
       if goto_next then goto_next=nil played=played+1 else
       -- Now and then a quest fails: the guide must have it taken again, and say to abandon it first.
-      local fails=x.kind=="do" and not lostOnce[x.qid] and played%5==0 and not os.getenv("MODE")
+      local fails=x.kind=="do" and not x.fetch and not lostOnce[x.qid] and played%5==0 and not os.getenv("MODE")
       if fails then
         lostOnce[x.qid]=true FAILED[x.qid]=true fire("QUEST_LOG_UPDATE") runTimers()
         local again for _,y in ipairs(QCG:GuideSteps()) do
@@ -218,7 +223,7 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
         FAILED[x.qid]=nil for i,q in ipairs(LOG) do if q==x.qid then table.remove(LOG,i) break end end
       end
       if fails then -- nothing gained
-      elseif x.kind=="accept" then table.insert(LOG,took) elseif x.kind=="do" then READY[x.qid]=true
+      elseif x.kind=="accept" then table.insert(LOG,took) elseif x.fetch then BAGS[x.target.item]=x.target.count fire("BAG_UPDATE_DELAYED") fetched=(fetched or 0)+1 elseif x.kind=="do" then READY[x.qid]=true
       else for i,q in ipairs(LOG) do if q==x.qid then table.remove(LOG,i) break end end FLAGGED[x.qid]=true fire("QUEST_TURNED_IN",x.qid) end
       fire("QUEST_LOG_UPDATE") 
       runTimers() played=played+1
@@ -240,4 +245,4 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
   if not ok then io.write("FAIL ",key," ",tostring(err),"\n") end
 end end
 for why,n in pairs(whys) do io.write("WHY ",why," = ",n,"\n") end
-io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("NOT OFFERED ",refused or 0,"\n") io.write("LISTS CHECKED ",twice or 0,"\n") io.write("STEPS SKIPPED ",stepsSkipped or 0,"\n") io.write("SKIPPED ",skippedAll or 0,", waiting on a skipped one ",waiting or 0,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)
+io.write("FETCHED FIRST ",fetched or 0,"\n") io.write("CHOICES ",offered,", picked another ",switched,", took another ",elsewhere,"\n") io.write("NOT OFFERED ",refused or 0,"\n") io.write("LISTS CHECKED ",twice or 0,"\n") io.write("STEPS SKIPPED ",stepsSkipped or 0,"\n") io.write("SKIPPED ",skippedAll or 0,", waiting on a skipped one ",waiting or 0,"\n") io.write("FAILED ON PURPOSE ",failures,"\n") io.write("END\n")]]))(part,parts)

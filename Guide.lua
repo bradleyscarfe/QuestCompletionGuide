@@ -27,10 +27,8 @@ end
 function QCG:EnderOf(qid)
     local q = QCG.Quests[qid]
     if not q then return end
-    for _, id in ipairs(q[F.en_npc] or {}) do
-        local map, x, y, area = self:SpawnOf("npc", id)
-        if map or area then return map, x, y, area, self:NpcName(id), "npc" end
-    end
+    local who, m, px, py, zone = self:FirstNpc(q[F.en_npc], true)
+    if who then return m, px, py, zone, self:NpcName(who), "npc" end
     for _, id in ipairs(q[F.en_obj] or {}) do
         local map, x, y, area = self:SpawnOf("obj", id)
         if map or area then return map, x, y, area, self:ObjectName(id), "obj" end
@@ -67,6 +65,8 @@ function QCG:QuestsWithObjectivesOn(map)
                 for n, id in ipairs(item and item[2] or {}) do if n <= 6 then mapsOf("n", id, maps) end end
                 for n, id in ipairs(item and item[3] or {}) do if n <= 6 then mapsOf("o", id, maps) end end
             end
+            local fetch = self:Fetch(qid)
+            for _, e in ipairs(fetch and fetch.ents or {}) do mapsOf(e[1], e[2], maps) end
             local n = 0
             for _ in pairs(maps) do n = n + 1 end
             if n <= 2 then
@@ -80,16 +80,15 @@ function QCG:QuestsWithObjectivesOn(map)
     return objectivesOnMap[map] or {}
 end
 
--- Both the giver and the hand-in have a known place, and neither is an enemy-faction NPC.
+-- Both the giver and the hand-in have a known place, and neither is only an enemy-faction NPC.
 local function canVisit(qid)
-    local side = UnitFactionGroup("player") == "Horde" and "H" or "A"
     local _, _, startMap = QCG:StarterOf(qid)
     if not (startMap and QCG:EnderOf(qid)) then return false end
     for _, field in ipairs({ F.st_npc, F.en_npc }) do
-        for _, id in ipairs(QCG.Quests[qid][field] or {}) do
-            local react = QCG.Npcs[id] and QCG.Npcs[id][4]
-            if react and react ~= "" and not react:find(side, 1, true) then return false end
-        end
+        local ids = QCG.Quests[qid][field] or {}
+        local met = #ids == 0
+        for _, id in ipairs(ids) do met = met or QCG:CanMeet(id) end
+        if not met then return false end
     end
     return true
 end
@@ -575,6 +574,18 @@ function QCG:InStepArea(target, was)
     return false
 end
 
+-- For a quest only offered while you have an item (QCG:Fetch): where it is found, as a target.
+local function fetchTarget(qid)
+    local f = QCG:Fetch(qid)
+    if not f then return end
+    local spots = {}
+    for _, e in ipairs(f.ents) do
+        for _, sp in ipairs(allSpawns(e[1] == "n" and "npc" or "obj", e[2])) do spots[#spots + 1] = sp end
+    end
+    local name = QCG:ItemName(f.item)
+    return { label = "Find " .. name, name = name, spots = spots, ents = f.ents, item = f.item, count = f.count }
+end
+
 -- For a quest that starts from a dropped item: where the item drops, as a target.
 local function starterTarget(qid)
     local kind, id = QCG:StarterOf(qid)
@@ -667,13 +678,21 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished)
         local t = { kind = "turnin", qid = qid, spot = turnInSpot(qid) }
         a.done = self:Status(qid) == "active"
         t.done = unfinished and unfinished[qid]
+        -- What has to be found before the quest is offered is an objective done before it is taken.
+        local fetch
+        if self:Fetch(qid) and not a.done then
+            fetch = { kind = "do", fetch = true, qid = qid, target = fetchTarget(qid), done = not self:FetchLeft(qid),
+                why = why[qid], outside = not inGroup[qid] }
+        end
         local dos = {}
         for _, target in ipairs(objectiveTargets(qid)) do
-            local o = { kind = "do", qid = qid, target = target }
-            o.done = self:ObjectiveDone(qid, target)
-            dos[#dos + 1] = o
+            if not (fetch and target.item == fetch.target.item) then
+                local o = { kind = "do", qid = qid, target = target }
+                o.done = self:ObjectiveDone(qid, target)
+                dos[#dos + 1] = o
+            end
         end
-        byQuest[qid] = { accept = a, dos = dos, turnin = t }
+        byQuest[qid] = { accept = a, dos = dos, turnin = t, fetch = fetch }
         for _, x in ipairs({ a, t }) do x.why, x.outside = why[qid], not inGroup[qid] end
         for _, x in ipairs(dos) do x.why, x.outside = why[qid], not inGroup[qid] end
     end
@@ -681,6 +700,7 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished)
     for _, qid in ipairs(plan) do
         local b = byQuest[qid]
         if b.accept.done then table.insert(self.planAssumed, b.accept) end
+        if b.fetch and b.fetch.done then table.insert(self.planAssumed, b.fetch) end
         for _, x in ipairs(b.dos) do if x.done then table.insert(self.planAssumed, x) end end
     end
 
@@ -714,7 +734,9 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished)
     -- The steps that must come before a step, and after it, among those in the route.
     local function preds(x)
         local q, out = byQuest[x.qid], {}
+        if x.fetch then return out end
         if x.kind == "accept" then
+            out[1] = q.fetch
             for _, p in ipairs(deps[x.qid] or {}) do
                 if byQuest[p] then out[#out + 1] = byQuest[p].turnin end
             end
@@ -739,7 +761,7 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished)
             out[#out + 1] = q.turnin
             for _, dq in ipairs(givenDuring[x.qid] or {}) do out[#out + 1] = byQuest[dq].accept end
         elseif x.kind == "do" then
-            out[1] = q.turnin
+            out[1] = x.fetch and q.accept or q.turnin
         else
             for _, dq in ipairs(dependents[x.qid] or {}) do out[#out + 1] = byQuest[dq].accept end
             for _, dq in ipairs(finishes[x.qid] or {}) do
@@ -821,6 +843,7 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished)
         for _, p in ipairs(deps[qid] or {}) do insertQuest(p) end
         for _, p in ipairs(deps.taken[qid] or {}) do insertQuest(p) end -- which puts this one in as well
         local q = byQuest[qid]
+        if q.fetch then insert(q.fetch) end
         insert(q.accept)
         for _, p in ipairs(deps.finish[qid] or {}) do
             placed[p] = nil
@@ -944,6 +967,7 @@ function QCG:PlaceOutsideSteps(steps, deps, zoneMap)
         end
     end
     local ORDER = { accept = 1, ["do"] = 2, turnin = 3 }
+    local function order(x) return x.fetch and 0 or ORDER[x.kind] end
     -- Whether a step, or anything after it, is in this zone.
     local back = {}
     local function leadsBack(x)
@@ -951,7 +975,7 @@ function QCG:PlaceOutsideSteps(steps, deps, zoneMap)
         if not outside(x) then back[x] = true; return true end
         back[x] = false -- until found
         for _, y in ipairs(byQuest[x.qid]) do
-            if ORDER[y.kind] > ORDER[x.kind] and leadsBack(y) then back[x] = true; return true end
+            if order(y) > order(x) and leadsBack(y) then back[x] = true; return true end
         end
         for _, y in ipairs(opened[x.kind .. x.qid] or {}) do
             if leadsBack(y) then back[x] = true; return true end
@@ -970,9 +994,10 @@ function QCG:PlaceOutsideSteps(steps, deps, zoneMap)
     -- Pull each "now" step forward to just after the last step it waits for.
     local function waitsFor(x, y)
         if x.qid == y.qid then
+            if x.fetch then return false end
             if x.kind == "do" then return y.kind == "accept" end
             if x.kind == "turnin" then return y.kind ~= "turnin" end
-            return false
+            return y.fetch or false
         end
         local list = x.kind == "accept" and (y.kind == "turnin" and deps[x.qid] or y.kind == "accept" and deps.taken[x.qid])
             or (x.kind == "turnin" or fromElsewhere(x)) and y.kind == "turnin" and deps.finish[x.qid]
@@ -1060,7 +1085,8 @@ function QCG:KeepStepOrder(steps, deps)
     local function ready(x)
         for _, y in ipairs(byQuest[x.qid]) do
             if y ~= x and not emitted[y] then
-                if (x.kind == "do" and y.kind == "accept") or (x.kind == "turnin" and y.kind ~= "turnin") then return false end
+                if (x.kind == "do" and not x.fetch and y.kind == "accept") or (x.kind == "turnin" and y.kind ~= "turnin")
+                    or x.kind == "accept" and y.fetch then return false end
             end
         end
         local function out(list, kind)
@@ -1103,6 +1129,7 @@ function QCG:StepDone(x)
     local status = self:Status(x.qid)
     if status == "done" or status == "missed" then return true end
     if x.kind == "accept" then return status == "active" end
+    if x.fetch then return status == "active" or not self:FetchLeft(x.qid) end
     if x.kind == "do" then return x.target and self:ObjectiveDone(x.qid, x.target) or self:IsLogComplete(x.qid) end
     return false
 end
@@ -1239,7 +1266,8 @@ end
 
 -- Whether a step can be done right now, from the character's state.
 local function doableNow(x)
-    if x.kind == "accept" then return QCG:Status(x.qid) == "available" end
+    if x.kind == "accept" then return QCG:Status(x.qid) == "available" and not QCG:FetchLeft(x.qid) end
+    if x.fetch then return not QCG:StepDone(x) end
     if x.kind == "do" then return QCG:IsInLog(x.qid) and not QCG:StepDone(x) end
     return QCG:IsLogComplete(x.qid)
 end
@@ -1358,6 +1386,7 @@ function nextStop(steps, last)
             end
             return true
         end
+        if QCG:FetchLeft(x.qid) then return false end
         for _, b in ipairs(QCG:DoBefore(x.qid)) do
             if not turned[b] and QCG:CanStillDo(b) then return false end
         end
@@ -1485,6 +1514,7 @@ function nextStop(steps, last)
         if near(sp, PICKUP_AREA) then
             for _, qid in ipairs(giver.quests) do
                 if not inPlan[qid] and QCG:Status(qid) == "available" and QCG:CategoryShown(qid)
+                    and not (QCG:Fetch(qid) and (giver.kind == "obj" or QCG:FetchLeft(qid)))
                     and not closesPlanned(qid) and not QCG:NameInLog(qid) and not QCG:IsSkipped(qid) then
                     inPlan[qid] = true
                     sp.label = giver.kind == "npc" and QCG:NpcName(giver.id) or QCG:ObjectName(giver.id)
@@ -1766,7 +1796,7 @@ function QCG:CurrentStop()
             if not x.optional and not self:StepDone(x) then
                 going = true
                 -- The quest failed or was dropped: it has to be taken again before this can be done.
-                lost = lost or x.kind ~= "accept" and not taking[x.qid] and self:Status(x.qid) ~= "active"
+                lost = lost or x.kind ~= "accept" and not x.fetch and not taking[x.qid] and self:Status(x.qid) ~= "active"
             end
         end
         if going and not lost then return stop end
@@ -1855,7 +1885,7 @@ function QCG:PrepItems(steps)
     local need, order = {}, {}
     for _, x in ipairs(steps) do
         local t = x.kind == "do" and x.target
-        local item = t and t.item and self.Items[t.item]
+        local item = t and t.item and not self:Fetch(x.qid) and self.Items[t.item]
         if item and not NOT_BUYABLE[item[5] or -1] then
             local e = need[t.item]
             if not e then

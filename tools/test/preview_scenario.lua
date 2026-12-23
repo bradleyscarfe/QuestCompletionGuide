@@ -14,6 +14,7 @@ for _ = 1, 40 do
     for _, x in ipairs(stop.steps) do
         if not x.optional and not QCG:StepDone(x) then
             if x.kind == "accept" then LOG[#LOG + 1] = x.qid
+            elseif x.fetch then BAGS[x.target.item] = x.target.count
             elseif x.kind == "do" then READY[x.qid] = true
             else for i, q in ipairs(LOG) do if q == x.qid then table.remove(LOG, i) break end end; FLAGGED[x.qid] = true; fire("QUEST_TURNED_IN", x.qid) end
             fire("QUEST_LOG_UPDATE"); runTimers()

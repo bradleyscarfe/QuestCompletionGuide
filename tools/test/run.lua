@@ -433,6 +433,7 @@ while played < 600 do
     if not x then stuck = "stop with nothing to do"; break end
     if not QCG:GetTarget() and x.spot and x.spot.map then noArrow = noArrow + 1 end
     if x.kind == "accept" then take(x.qid); fire("QUEST_ACCEPTED", x.qid)
+    elseif x.fetch then BAGS[x.target.item] = x.target.count; fire("BAG_UPDATE_DELAYED")
     elseif x.kind == "do" then READY[x.qid] = true; fire("QUEST_LOG_UPDATE")
     else drop(x.qid); FLAGGED[x.qid] = true; fire("QUEST_TURNED_IN", x.qid); fire("QUEST_LOG_UPDATE") end
     runTimers()
@@ -511,6 +512,7 @@ while steps < 600 do
         for _, y in ipairs(stop.steps) do if not y.optional and not QCG:StepDone(y) then x = y; break end end
     end
     if x.kind == "accept" then take(x.qid); fire("QUEST_ACCEPTED", x.qid)
+    elseif x.fetch then BAGS[x.target.item] = x.target.count; fire("BAG_UPDATE_DELAYED")
     elseif x.kind == "do" then READY[x.qid] = true; fire("QUEST_LOG_UPDATE")
     else drop(x.qid); FLAGGED[x.qid] = true; fire("QUEST_TURNED_IN", x.qid); fire("QUEST_LOG_UPDATE") end
     runTimers()
@@ -841,7 +843,7 @@ combat = true
 fire("PLAYER_REGEN_DISABLED")
 for _ = 1, 6 do
     local x = QCG:CurrentStep()
-    if x.kind == "accept" then LOG[#LOG + 1] = x.qid elseif x.kind == "do" then READY[x.qid] = true
+    if x.kind == "accept" then LOG[#LOG + 1] = x.qid elseif x.fetch then BAGS[x.target.item] = x.target.count elseif x.kind == "do" then READY[x.qid] = true
     else for i, q in ipairs(LOG) do if q == x.qid then table.remove(LOG, i) break end end FLAGGED[x.qid] = true end
     fire("QUEST_LOG_UPDATE"); runTimers()
 end

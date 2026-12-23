@@ -291,6 +291,10 @@ local LEVEL_WIDTH, TAG_WIDTH = 24, 200
 local function createRow(row)
     Widget.MakeSelectable(row, function(self)
         local kind, id, map, x, y, area = QCG:StarterOf(self.qid)
+        if QCG:FetchLeft(self.qid) then -- the item it is given for comes first
+            kind, id = "obj", QCG:Fetch(self.qid).ents[1][2]
+            map, x, y, area = QCG:SpawnOf(kind, id)
+        end
         local who = kind == "npc" and QCG:NpcName(id) or kind == "obj" and QCG:ObjectName(id) or nil
         if map and QCG:SetWaypoint(map, x, y, who or QCG:Name(self.qid)) then
             statusText:SetText("Arrow set: " .. (who or QCG:Name(self.qid)) .. ", " .. QCG:ZoneName(area))

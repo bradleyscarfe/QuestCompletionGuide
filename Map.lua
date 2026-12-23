@@ -50,7 +50,9 @@ local function giverQuests(giver)
     local list, best = {}, nil
     for _, qid in ipairs(giver.quests) do
         local status = QCG:Status(qid)
-        if (status == "available" or (status == "locked" and QCG.db.mapLocked)) and QCG:CategoryShown(qid)
+        -- One given for an item is at the place of the item first, then at who gives it.
+        local elsewhere = QCG:Fetch(qid) and (giver.kind == "obj") ~= QCG:FetchLeft(qid)
+        if not elsewhere and (status == "available" or (status == "locked" and QCG.db.mapLocked)) and QCG:CategoryShown(qid)
             and not QCG:NameInLog(qid) then
             list[#list + 1] = qid
             if status == "available" then best = "available" elseif not best then best = "locked" end

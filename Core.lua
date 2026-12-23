@@ -594,6 +594,8 @@ local function refusals()
 end
 function refusedBy(qid)
     local r = refusals()[qid]
+    -- Not offered because you didn't have what it is given for (see Fetch) says nothing.
+    if r and QCG:Fetch(qid) and not r.brought then return nil end
     return r and r.level == player.level and QCG:NpcName(r.npc) or nil
 end
 
@@ -619,12 +621,12 @@ function QCG:Offers(npc, offered)
         if list[qid] then list[qid] = nil; changed = true end
     end
     for _, qid in ipairs(self:GivenBy(npc)) do
-        if not offered[qid] and compute(qid) == "available" and not failed[qid] then
+        if not offered[qid] and compute(qid) == "available" and not failed[qid] and not self:FetchLeft(qid) then
             local fresh = false
             if handedIn and GetTime() - handedAt < 60 then
                 for _, field in ipairs({ "pre_all", "pre_any" }) do fresh = fresh or has(Quests[qid][F[field]], handedIn) end
             end
-            if not fresh then list[qid] = { npc = npc, level = player.level }; changed = true end
+            if not fresh then list[qid] = { npc = npc, level = player.level, brought = self:Fetch(qid) and true or nil }; changed = true end
         end
     end
     if changed then self:Invalidate() end
@@ -731,18 +733,17 @@ function compute(qid)
     if after and not (inLog[after] or completed[after]) then return "locked", "Once you have taken " .. QCG:Name(after) end
     local off = q[F.off_by]
     if off and inLog[off] then return "locked", "Hand in " .. QCG:Name(off) .. " first" end
+    if QCG:FetchLeft(qid) then return "available", "Find " .. QCG:ItemName(QCG:Fetch(qid).item) .. " first" end
     return "available"
 end
 
 -- Whether a quest's giver can be found, and isn't an enemy-faction NPC.
 local function givenToYou(qid)
     if not QCG:StarterOf(qid) then return false end
-    local side = player.faction == "Horde" and "H" or "A"
     local npcs = Quests[qid][F.st_npc]
     if not npcs or Quests[qid][F.st_obj] or Quests[qid][F.st_item] then return true end
     for _, id in ipairs(npcs) do
-        local react = Npcs[id] and Npcs[id][4]
-        if not react or react == "" or react:find(side, 1, true) then return true end
+        if QCG:CanMeet(id) then return true end
     end
     return false
 end
@@ -889,14 +890,63 @@ function QCG:SpawnOf(kind, id)
     return nil, nil, nil, fallback
 end
 
+-- Whether an NPC isn't one of the other faction's.
+function QCG:CanMeet(id)
+    local react = Npcs[id] and Npcs[id][4]
+    return not react or react == "" or react:find(UnitFactionGroup("player") == "Horde" and "H" or "A", 1, true) ~= nil
+end
+
+-- The first of some NPCs with a known place, one of your own side if there is one: id, map, x, y, area.
+function QCG:FirstNpc(ids, friendly)
+    for _, id in ipairs(ids or {}) do
+        if self:CanMeet(id) or not friendly then
+            local map, x, y, area = self:SpawnOf("npc", id)
+            if map or area then return id, map, x, y, area end
+        end
+    end
+    if friendly then return self:FirstNpc(ids) end
+end
+
+-- Some quests are only offered while you have an item, such as the library books: { item, count, ents },
+-- where ents are what it is taken from, as { "n" or "o", id }. The data has the object it lies in down as
+-- another giver of the quest: one that has both, and wants the item from that object, is such a quest.
+local fetches = {}
+function QCG:Fetch(qid)
+    local f = fetches[qid]
+    if f == nil then
+        f = false
+        local q = Quests[qid]
+        local items = q and q[F.st_npc] and q[F.st_obj] and q[F.obj_item] or {}
+        for i = 1, #items, 2 do
+            local item = self.Items[items[i]]
+            local from, starts = item and item[3], false
+            for _, o in ipairs(from or {}) do starts = starts or has(q[F.st_obj], o) end
+            -- Nothing known to have it, and it is all the quest asks for: then it is the object's too.
+            if not from and not (item and item[2]) and #items == 2 and not q[F.obj_kill] and not q[F.obj_obj] then
+                from, starts = q[F.st_obj], true
+            end
+            if starts then
+                f = { item = items[i], count = items[i + 1] or 1, ents = {} }
+                for _, o in ipairs(from) do f.ents[#f.ents + 1] = { "o", o } end
+                break
+            end
+        end
+        fetches[qid] = f
+    end
+    return f or nil
+end
+-- Whether the item still has to be found before the quest can be taken.
+function QCG:FetchLeft(qid)
+    local f = self:Fetch(qid)
+    return f and self:ItemCount(f.item) < f.count or false
+end
+
 -- Where to go to pick a quest up: a waypoint-able spot and a text for it.
 function QCG:StarterOf(qid)
     local q = Quests[qid]
     if not q then return end
-    for _, id in ipairs(q[F.st_npc] or {}) do
-        local map, x, y, area = self:SpawnOf("npc", id)
-        if map or area then return "npc", id, map, x, y, area end
-    end
+    local who, m, px, py, zone = self:FirstNpc(q[F.st_npc], true)
+    if who then return "npc", who, m, px, py, zone end
     for _, id in ipairs(q[F.st_obj] or {}) do
         local map, x, y, area = self:SpawnOf("obj", id)
         if map or area then return "obj", id, map, x, y, area end
@@ -950,7 +1000,9 @@ function QCG:QuestTooltip(tt, qid)
         if area then where = "  |cffaaaaaa" .. self:ZoneName(area) .. (x and string.format(" %.1f, %.1f", x, y) or "") .. "|r" end
         tt:AddLine("Starts: " .. (kind == "item" and "item " or "") .. "|cffffffff" .. who .. "|r" .. where, 1, 0.82, 0)
     end
-    local ender = q[F.en_npc] and q[F.en_npc][1]
+    local f = self:Fetch(qid)
+    if f then tt:AddLine("Bring: |cffffffff" .. self:ItemName(f.item) .. "|r  |cffaaaaaa" .. self:ZoneName((select(4, self:SpawnOf("obj", f.ents[1][2])))) .. "|r", 1, 0.82, 0) end
+    local ender = self:FirstNpc(q[F.en_npc], true) or q[F.en_npc] and q[F.en_npc][1]
     if ender then tt:AddLine("Turn in: |cffffffff" .. self:NpcName(ender) .. "|r", 1, 0.82, 0)
     elseif q[F.en_obj] then tt:AddLine("Turn in: |cffffffff" .. self:ObjectName(q[F.en_obj][1]) .. "|r", 1, 0.82, 0) end
 
