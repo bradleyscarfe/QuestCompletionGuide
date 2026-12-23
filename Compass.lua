@@ -41,12 +41,12 @@ local function part(level)
     return f
 end
 
--- The middle of the face stays in the middle of the top third of the screen, with room for the list under it.
+-- The face is right under the top edge of the screen, with the list under it.
 local function place(y)
     hud:ClearAllPoints()
     hud:SetPoint("TOP", UIParent, "TOP", 0, y or 0)
     face:ClearAllPoints()
-    face:SetPoint("CENTER", hud, "TOP", 0, -math.max(SIZE / 2 + SPACE.s12, (UIParent:GetHeight() or 0) / 6))
+    face:SetPoint("TOP", hud, "TOP", 0, -SPACE.s12)
 end
 
 local function create()
