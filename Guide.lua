@@ -2069,7 +2069,12 @@ function QCG:StopLines(stop, current)
                 note = current and "It failed: take it again" or nil }
         end
     end
+    -- What is done is gone, except among several things to kill, loot or gather for: there it is ticked.
+    local todo = {}
     for _, x in ipairs(stop.steps) do
+        if not self:StepDone(x) or x.kind == "do" and gathers(x) then todo[#todo + 1] = x end
+    end
+    for _, x in ipairs(todo) do
         -- Another one taken in its place is what was accepted.
         local done, quest = self:StepDone(x), painted("quest", self:Name(x.kind == "accept" and self:TakenInstead(x.qid) or x.qid))
         local function add(line)
@@ -2137,8 +2142,10 @@ end
 local function rideLines(legs, flying)
     local lines = {}
     for i, leg in ipairs(legs) do
-        lines[#lines + 1] = { icon = "goto", text = "Go to " .. QCG:BoardText(leg), note = leg.how == "Fly" and leg.from.name or nil,
-            done = flying and i == 1, leg = leg, names = leg.how == "Fly" and leg.from.npc and { leg.from.npc } or nil }
+        if not (flying and i == 1) then
+            lines[#lines + 1] = { icon = "goto", text = "Go to " .. QCG:BoardText(leg), note = leg.how == "Fly" and leg.from.name or nil,
+                leg = leg, names = leg.how == "Fly" and leg.from.npc and { leg.from.npc } or nil }
+        end
         lines[#lines + 1] = { icon = leg.how:lower(), text = QCG:RideText(leg), leg = leg }
     end
     return lines
