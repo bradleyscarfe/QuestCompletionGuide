@@ -148,10 +148,14 @@ C_CVar = { GetCVar = function(name) return CVARS[name] end, SetCVar = function(n
     if name ~= "nameplateMaxDistance" or tonumber(value) <= 60 then CVARS[name] = value end -- the game's own limit
 end }
 local ITEM_REACH = { [8149] = 5, [17626] = 10, [10645] = 20, [13289] = 25, [835] = 30, [18904] = 35, [18640] = 40 }
-C_Item = { IsItemInRange = function(id, unit)
+local function item(id) return ITEMS[tonumber(tostring(id):match("%d+"))] end -- { slot, level, price, class, subclass, stats }
+C_Item = { RequestLoadItemDataByID = function(id) LOOKUPS = (LOOKUPS or 0) + 1 end,
+    GetItemInfoInstant = function(id) local i = item(id); if i then return id, "", "", i[1], 1, i[4] or 4, i[5] or 0 end end,
+    GetDetailedItemLevelInfo = function(id) local i = item(id); return i and i[2] end,
+    GetItemStats = function(id) return item(id)[6] end, IsItemInRange = function(id, unit)
     assert(UnitCanAttack("player", unit), "asked for the range to something you can't attack")
     if ITEM_REACH[id] and UNITS[unit].yards then return UNITS[unit].yards <= ITEM_REACH[id] end
-end, GetItemInfo = function() return nil end, GetItemCount = function(id) return BAGS[id] or 0 end }
+end, GetItemInfo = function(id) local i = item(id); if i then return "item", "", 2, i[2], 1, "", "", 1, i[1], 1, i[3] end end, GetItemCount = function(id) return BAGS[id] or 0 end }
 BAGS = {}
 function UnitName() return "Test" end
 function GetRealmName() return "R" end
@@ -159,7 +163,34 @@ NOW, TALKING, OFFERED, REP, POINTS, SPELLS = 100, nil, {}, {}, 0, {}
 function GetTime() return NOW end
 function UnitClassification() return CLASSIFICATION or "normal" end
 function UnitGUID(u) return UNITS[u] and UNITS[u].guid or u == "player" and "Player-1" or (u == "npc" or u == "target") and TALKING and "Creature-0-1-2-3-" .. TALKING .. "-0000ABCD" or nil end
-C_GossipInfo = { GetAvailableQuests = function() local t = {} for _, q in ipairs(OFFERED) do t[#t + 1] = { questID = q } end return t end }
+-- What the addon does by itself while you talk to someone goes in DID. ACTIVE: the quests to hand in here; OPTIONS: what there is
+-- to say; PAGE: the quest's page; REWARDS, ITEMS and WORN: { item id, how many, whether you can use it }, what an item is, and what you wear.
+DID, ACTIVE, OPTIONS, PAGE, REWARDS, ITEMS, WORN = {}, {}, {}, {}, {}, {}, {}
+local function does(what) return function(a) DID[#DID + 1] = what .. (a and " " .. a or "") end end
+C_GossipInfo = { GetAvailableQuests = function() local t = {} for _, q in ipairs(OFFERED) do t[#t + 1] = { questID = q } end return t end,
+    GetActiveQuests = function() local t = {} for _, q in ipairs(ACTIVE) do t[#t + 1] = { questID = q, isComplete = READY[q] or false } end return t end,
+    GetOptions = function() return OPTIONS end,
+    SelectOption = does("say"), SelectActiveQuest = does("open"), SelectAvailableQuest = does("open") }
+function GetNumActiveQuests() return #ACTIVE end
+function GetActiveTitle(i) return "q", READY[ACTIVE[i]] or false end
+function GetActiveQuestID(i) return ACTIVE[i] end
+SelectActiveQuest, SelectAvailableQuest = does("open active"), does("open available")
+AcceptQuest, AcknowledgeAutoAcceptQuest, CompleteQuest, GetQuestReward = does("accept"), does("accept"), does("complete"), does("reward")
+function QuestFlagsPVP() return PAGE.pvp end
+function QuestGetAutoAccept() return false end
+function UnitIsPlayer(u) return u == "questnpc" and PAGE.shared or false end
+function GetQuestMoneyToGet() return PAGE.money or 0 end
+function IsQuestCompletable() return true end
+function GetNumQuestChoices() return #REWARDS end
+function GetQuestItemInfo(_, i) local r = REWARDS[i]; return "item", 1, r[2] or 1, 2, r[3] ~= false, r[1] end
+function GetQuestItemLink(_, i) return "item:" .. REWARDS[i][1] end
+function GetInventoryItemID(_, slot) return WORN[slot] end
+function GetInventoryItemLink(_, slot) return WORN[slot] and "item:" .. WORN[slot] end
+function IsShiftKeyDown() return SHIFT or false end
+function UnitIsDeadOrGhost() return false end
+function IsInInstance() return INSIDE or false end
+function IsMounted() return false end
+function GetMoney() return 1000 end
 function GetNumAvailableQuests() return #OFFERED end
 function GetAvailableQuestInfo(i) return false, 1, false, false, OFFERED[i] end
 function GetQuestID() return OFFERED[1] end
@@ -1897,7 +1928,7 @@ do -- how a guide begins: the auction house, then other zones, then the zone; an
             end
         end
     end
-    for _, key in ipairs({ "m1420", "m1435", "m1441", "m1418", "m1419", "m1431", "m1439" }) do
+    for _, key in ipairs({ "m1452", "m1418", "m1439", "m1433", "m1435", "m1431", "m1420" }) do
         if better > 0 then break end
         guides = guides + 1
         QCG:OpenGuide(key); QCG:GuidePlan(key, true)

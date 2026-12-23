@@ -176,13 +176,15 @@ function QCG:BuildGuide(key, from, order, how)
     -- to take it. deps.finish[qid]: quests to hand in before handing it in.
     local chosen, why, deps = {}, {}, { taken = {}, finish = {} }
     local unfinished = {} -- in the log, but not to be handed in yet: that would close one you can't do yet
+    local zone = not rules and key:sub(1, 1) == "m"
     -- `always`: also when its kind is switched off, for what you have or picked, or what would be lost for good.
     local function want(qid, reason, always)
         if chosen[qid] ~= nil then return chosen[qid] end
         if rules then
             if left and left[qid] then return false end
             if not rules.allows(qid) then return false end
-        elseif not (always or self:CategoryShown(qid) or self:Status(qid) == "active") then return false end
+        elseif self:Status(qid) ~= "active" and (not always and not self:CategoryShown(qid)
+            or zone and self:OnlyInside(qid)) then return false end -- a zone's guide sends nobody into a dungeon to pick a quest up
         if SKIP[(self:Status(qid))] or self:IsSkipped(qid) then chosen[qid] = false; return false end
         chosen[qid] = true
         why[qid] = reason
@@ -458,7 +460,7 @@ local function pickUpSpot(qid)
         return { label = label }
     end
     local name = kind == "npc" and QCG:NpcName(id) or kind == "obj" and QCG:ObjectName(id) or "?"
-    return spot(map, x, y, name) or { label = name, area = area }
+    return map and spot(map, x, y, name) or { label = name, area = area }
 end
 
 -- The objective lines of a quest in the log: { text, finished, type } each.
@@ -735,7 +737,7 @@ end
 
 local function turnInSpot(qid)
     local map, x, y, area, name = QCG:EnderOf(qid)
-    return spot(map, x, y, name or "?") or { label = name or "?", area = area }
+    return map and spot(map, x, y, name or "?") or { label = name or "?", area = area }
 end
 
 ---------------------------------------------------------------------- ordering
@@ -804,7 +806,9 @@ In each part:
      take), and LEVEL_YARDS for coming before lower levels. An objective goes to whichever camp adds least.
   2. The route is improved by moving single steps and runs of them to cheaper places, as long as that helps.
   3. The quest log is kept under its limit.
-Steps with no known place cost nothing, so they sit next to their quest's other steps.
+Steps with no known place cost nothing, so they sit next to their quest's other steps. But someone to talk to who
+can't be found is nowhere to send you while there is something else to do: that comes last in its part, with all that
+waits for it.
 `o`: { from = where it starts, home = see above, begun = whether you are past gathering, errands = more
 steps for the zone, prepare = whether to go to the auction house first, list = true for only the steps, in no
 order, think = time to work on the route for longer: { rounds = how often to try again, breathe = a function
@@ -987,7 +991,7 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished, o)
     local free = {} -- whether it waits for nothing in the guide's own zone
     local function waitsForNothing(x)
         if free[x] == nil then
-            free[x] = not isHome(x)
+            free[x] = isHome(x) == false -- not what has no known place either
             for _, y in ipairs(free[x] and preds(x) or {}) do
                 if not waitsForNothing(y) then free[x] = false; break end
             end
@@ -1296,6 +1300,20 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished, o)
             local _, hi = range(x)
             put(hi + 1, x)
         end
+    end
+    if o.home ~= true then -- in a dungeon, what no map shows is known well enough
+        local lost, first, order = {}, {}, {}
+        for _, x in ipairs(route) do
+            lost[x] = not x.errand and x.kind ~= "do" and not (x.spot and x.spot.cont)
+            for _, y in ipairs(preds(x)) do lost[x] = lost[x] or lost[y] end
+            if not lost[x] then first[#first + 1] = x end
+        end
+        for part = 0, 3 do
+            for _, x in ipairs(first) do if partOf(x) == part then order[#order + 1] = x end end
+            for _, x in ipairs(route) do if lost[x] and partOf(x) == part then order[#order + 1] = x end end
+        end
+        for i, x in ipairs(order) do route[i] = x end
+        reindex()
     end
 
     ---------------- the quest log
@@ -1908,7 +1926,7 @@ QCG.StepKey = stepKey -- for World.lua
 -- where you left off, and not with what happens to be near: { order = { step, ... }, at = place, hub = { hub =
 -- place, spot = place, took = { [quest] = true } } }. A step is its stepKey, "|" and which of its places it is
 -- done at; a place is { map, x, y }; `hub` is the stop before the current one, if there were others there.
-local FORMULA = 2 -- goes up when routes are made in another way: an order saved before that isn't kept
+local FORMULA = 3 -- goes up when routes are made in another way: an order saved before that isn't kept
 local function savedRoute(key)
     local who = UnitGUID and UnitGUID("player") or "?"
     QCG.db.routes = QCG.db.routes or {}

@@ -59,7 +59,8 @@ local function gameNodes()
             if not seen[n.nodeID] and x >= 0 and x <= 1 and y >= 0 and y <= 1 and not n.name:find("^zz") then
                 seen[n.nodeID] = true
                 if not n.isUndiscovered and (n.faction == faction.Neutral or n.faction == mine) then
-                    out[#out + 1] = place(map, x * 100, y * 100, n.name)
+                    local p = place(map, x * 100, y * 100, n.name)
+                    if p then p.id = n.nodeID; out[#out + 1] = p end
                 end
             end
         end

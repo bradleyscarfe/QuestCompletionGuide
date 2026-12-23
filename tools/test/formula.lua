@@ -63,7 +63,7 @@ local function check(key)
     end
     if home then
         for _, qid in ipairs(QCG:GetGroups()[key].quests) do
-            if QCG:Status(qid) == "available" and QCG:CategoryShown(qid) then
+            if QCG:Status(qid) == "available" and QCG:CategoryShown(qid) and not QCG:OnlyInside(qid) then
                 local rival = false
                 for _, r in ipairs(QCG:RivalsOf(qid)) do rival = rival or at["turnin" .. r] ~= nil end
                 assert(at["accept" .. qid] or rival, key .. ": can be taken, but isn't in the guide: " .. qid .. " " .. QCG:Name(qid))

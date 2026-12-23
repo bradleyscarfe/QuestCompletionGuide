@@ -54,6 +54,7 @@ local DEFAULTS = {
     arrow = true,          -- the compass to the guide's next step, and the radar where it is done
     radarPlates = true,    -- enemy nameplates are always on, as far as they reach, as mobs are found by them
     radarRares = true,     -- a rare near you is listed at the top of the screen, whatever the step is
+    auto = { accept = true, turnin = true, reward = false, gossip = true, flight = true }, -- Automation.lua; a reward can't be changed
     guideOpen = true,      -- the guide window stays open until its close button is pressed
     mapLocked = false,     -- map shows givers of locked quests too, greyed
 }
@@ -1013,6 +1014,30 @@ function QCG:StarterOf(qid)
     if item then return "item", item end
 end
 
+-- Whether a quest is only given out in a dungeon or a raid: no giver of it, and nothing that drops the item it starts
+-- from, is anywhere a zone's map shows.
+local onlyInside = {}
+function QCG:OnlyInside(qid)
+    if onlyInside[qid] == nil then
+        local q, outside, inside = Quests[qid], false, false
+        local function look(kind, ids)
+            for _, id in ipairs(ids or {}) do
+                local map, _, _, area = self:SpawnOf(kind, id)
+                outside, inside = outside or map ~= nil, inside or self.Dungeons[area or 0] ~= nil
+            end
+        end
+        look("npc", q[F.st_npc])
+        look("obj", q[F.st_obj])
+        for _, id in ipairs(q[F.st_item] or {}) do
+            local item = self.Items[id] or {}
+            look("npc", item[2])
+            look("obj", item[3])
+        end
+        onlyInside[qid] = inside and not outside
+    end
+    return onlyInside[qid]
+end
+
 -- QCG:SetWaypoint is in Nav.lua: our own waypoint.
 
 ---------------------------------------------------------------------- tooltip
@@ -1252,7 +1277,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if C_Calendar and C_Calendar.OpenCalendar then pcall(C_Calendar.OpenCalendar) end
         try("reading holidays", readHolidays)
         if QCG.OnLogin then try("map pins", QCG.OnLogin, QCG) end
-        if not (QCG.UI and QCG.ToggleSetup) then
+        if not (QCG.UI and QCG.ToggleSetup and QCG.AUTOMATION) then
             print("|cffffd100QuestCompletionGuide|r has new files. Close the game and start it again: a /reload doesn't load them.")
         end
         QCG:Invalidate()

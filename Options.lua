@@ -1,5 +1,6 @@
---[[ The options window: every setting, each a check box. Those of the guide are for the kind of guide you have now;
-they are also asked for when a guide is set up (Setup.lua). What the quest list shows is in its own filters. ]]--
+--[[ The options window: how the guide and the rest work, each a check box. It doesn't choose a guide: its kind and where it
+goes are for the setup (Setup.lua), which also asks for the options under "Guide": those are kept for each kind of
+guide. What the quest list shows is in its own filters. ]]--
 local _, QCG = ...
 local Widget = QCG.UI.Widget
 local SPACE = Widget.SPACE
@@ -13,25 +14,25 @@ local boxes = {} -- { box, get }
 local function cards()
     local db = QCG.db
     local function at(where, key) return function() return where, key end end
-    local guide, kinds = { title = "Guide" }, { title = "Kinds of quests" }
+    local guide, kinds, auto = { title = "Guide" }, { title = "Kinds of quests" }, { title = "Automation", note = "Hold Shift to do it yourself" }
     for i, option in ipairs(QCG.OPTIONS) do
         guide[i] = { option.label, option.tip, function() return db.options[QCG:GuideMode()], option.key end }
     end
     for _, cat in ipairs(QCG.CATEGORIES) do -- the elite ones are in the guide's options
         if db.show[cat.key] ~= nil then kinds[#kinds + 1] = { cat.label, "In the guide and on the maps.", at(db.show, cat.key) } end
     end
-    return {
-        { guide, { title = "Compass and radar",
-            { "Compass to the next step", "At the top of the screen. It turns into a radar where the step is done.", at(db, "arrow"), function() QCG:UpdateGuideTarget() end },
-            { "Enemy nameplates always on", "Mobs are found by their nameplates, so they are kept on as far as they reach.", at(db, "radarPlates") },
-            { "Rares near you", "Shows a rare that is near you, whatever the step is.", at(db, "radarRares") },
-        } },
-        { kinds, { title = "Maps",
-            { "Quest givers", "Who has a quest for you.", at(db, "mapPins") },
-            { "Quests that aren't open yet", "Who has a quest that waits on another one.", at(db, "mapLocked") },
-            { "Current step", "The guide's step, and the area to search.", at(db, "areas") },
-        } },
+    for i, a in ipairs(QCG.AUTOMATION or {}) do auto[i] = { a.label, a.tip, at(db.auto, a.key) } end
+    local compass = { title = "Compass and radar",
+        { "Compass to the next step", "At the top of the screen. It turns into a radar where the step is done.", at(db, "arrow"), function() QCG:UpdateGuideTarget() end },
+        { "Enemy nameplates always on", "Mobs are found by their nameplates, so they are kept on as far as they reach.", at(db, "radarPlates") },
+        { "Rares near you", "Shows a rare that is near you, whatever the step is.", at(db, "radarRares") },
     }
+    local maps = { title = "Maps",
+        { "Quest givers", "Who has a quest for you.", at(db, "mapPins") },
+        { "Quests that aren't open yet", "Who has a quest that waits on another one.", at(db, "mapLocked") },
+        { "Current step", "The guide's step, and the area to search.", at(db, "areas") },
+    }
+    return { { guide, compass, maps }, { auto, kinds } }
 end
 
 local function refresh()
@@ -39,7 +40,6 @@ local function refresh()
         local where, key = b.get()
         b.box:SetChecked(where[key])
     end
-    if frame.guide then frame.guide:SetText("Guide", QCG.ModeInfo(QCG:GuideMode()).text) end
 end
 
 local function createFrame()
@@ -63,8 +63,7 @@ local function createFrame()
             card:SetPoint("TOPLEFT", (c - 1) * (COLUMN + GAP), -top)
             card:SetSize(COLUMN, i == #column and tallest - top or heightOf(info))
             top = top + heightOf(info) + GAP
-            local head = Widget.AddCardHeading(card, info.title)
-            if c == 1 and i == 1 then frame.guide = head end
+            Widget.AddCardHeading(card, info.title, info.note)
             for r, setting in ipairs(info) do
                 local label, tip, get, after = unpack(setting)
                 local box = Widget.CheckBox:New(card, label, function(on)

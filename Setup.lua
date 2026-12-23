@@ -33,7 +33,6 @@ end
 local function modeInfo(mode)
     for _, m in ipairs(QCG.MODES) do if m.value == mode then return m end end
 end
-QCG.ModeInfo = modeInfo
 
 ---------------------------------------------------------------------- what is chosen so far
 local frame, strip, actions, nextButton, backButton

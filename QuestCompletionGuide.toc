@@ -59,4 +59,5 @@ Buttons.lua
 Guide.lua
 Setup.lua
 Options.lua
+Automation.lua
 QuestCompletionGuide.xml

@@ -29,8 +29,16 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   follows the zone you are in; the zone field picks another zone or "All zones". Hover a quest for where it starts, what it
   needs, its chain, quest items and rewards. Click it for a waypoint to the giver. Its search and filters change nothing in the guide.
 - `/qcg options` opens the options: those of your guide, the kinds of quests for the guide and the maps (dungeon, raid,
-  class, profession, seasonal, PvP, repeatable), and the settings of the maps, the compass and the radar.
+  class, profession, seasonal, PvP, repeatable), the automation, and the settings of the maps, the compass and the radar.
   Buttons at the top of each window open the others, and the first two at the top of the guide open the setup and the options.
+- Automation, each its own switch in the options; hold Shift while you talk to someone to do it yourself:
+  - Accept quests: of the kinds that are switched on. Not one that would close another quest you can still do, one you
+    skipped, one of several to choose from, a PvP quest, or one somebody shares with you.
+  - Turn in quests: not repeatable ones, ones that cost money, or one that must stay in your log for another quest.
+  - Choose the reward (off to begin with, as it can't be undone): the biggest upgrade by item level among what your class
+    wears, or if there is none, what sells for the most. The chat says what was taken.
+  - Go through gossip: when there is only one thing to say, or only one for a quest. Not in dungeons.
+  - Take flights: at a flight master, to where the guide goes next.
 - The top of the guide counts its quests that are done, also those that lead there from other zones. A quest counts
   once it is handed in. Levelling only says how many are worth doing here now.
 - A step is one thing: one person to talk to, one object to use or one place to go. The name is
@@ -82,7 +90,9 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
      60 yards, so a quest comes early only where that saves enough. Flights and boats count as the time they take.
      The route leaves the zone only for what brings you back to finish a chain.
   4. Last, the hand-ins and other steps in other zones that nothing here waits for.
-  Quests you are too low for stay out until you can take them.
+  Quests you are too low for stay out until you can take them. A zone's guide leaves out the quests that are only given
+  inside a dungeon, unless you have them already: those are in the dungeon's guide. Someone whose place isn't known comes
+  last in each part, with all that waits for them.
 - The first route is there at once; a better one is looked for in the background, and taken if it is found
   before you have done a step. Re-plan starts over from the auction house.
 - Pick-ups and hand-ins within 100 yards of each other are one step, and so are
@@ -153,8 +163,9 @@ rares' dragon: `tools/media/make_dragon.py`.
 list, tooltips and map pins. `python3 tools/test/preview.py m1452 out.png` draws the guide (add a scenario
 and `QuestCompletionGuideList` for the quest list) to look at without the game.
 `tools/test/formula.lua` checks the route of every guide against the rules above, `tools/test/zones.lua` plays every
-guide to the end, `tools/test/modes.lua` plays the dungeon and levelling guides from level 1 to 60, and
-`tools/test/whole.lua` one character through the whole game; how to run each is at its top.
+guide to the end, `tools/test/modes.lua` plays the dungeon and levelling guides from level 1 to 60,
+`tools/test/whole.lua` one character through the whole game, and `tools/test/talk.lua` tries the automation with quest
+givers and flight masters; how to run each is at its top.
 
 ## Licence
 
