@@ -34,7 +34,9 @@ end
 local function buildIndex()
     byMap = {}
     for qid, q in pairs(QCG.Quests) do
-        for _, id in ipairs(q[F.st_npc] or {}) do addGiver("npc", id, qid) end
+        for _, id in ipairs(q[F.st_npc] or {}) do
+            if QCG:CanMeet(id) then addGiver("npc", id, qid) end
+        end
         for _, id in ipairs(q[F.st_obj] or {}) do addGiver("obj", id, qid) end
     end
 end

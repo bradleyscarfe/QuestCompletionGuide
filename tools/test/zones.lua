@@ -48,7 +48,7 @@ do local check,mode=QCG.CheckPlan,os.getenv("MODE")
     if mode=="fixed" then return end
     if mode=="always" then changes=changes+1 self:GuidePlan(self.db.guideZone,true) return end
     local why=check(self)
-    if why then changes=changes+1 why=why:match("^%d+ (yards shorter)") or why:match("^[^:]+") whys[why]=(whys[why] or 0)+1 end
+    if why then changes=changes+1 why=why:match("^%d+ (yards better)") or why:match("^[^:]+") whys[why]=(whys[why] or 0)+1 end
     return why
   end end
 for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.getenv("KEY")==key) then
@@ -180,7 +180,7 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
         local shown=QuestCompletionGuideGuide and QuestCompletionGuideGuide:IsShown() if not shown then QCG:ToggleGuide() end
         QCG:RefreshGuide() local seen={}
         for _,r in ipairs(QCG.guideRows) do local y=r.line and not r.line.giver and not r.line.skip and not r.line.choice and r.line.x
-          if y and y.kind then local k=y.kind..y.qid..(y.target and y.target.label or "")
+          if y and y.kind then local k=y.kind..y.qid..(y.target and y.target.label..(y.target.ents and y.target.ents[1] and y.target.ents[1][2] or "") or "")
             if seen[k] and seen[k]~=r.section then error("listed twice: "..y.kind.." "..QCG:Name(y.qid)) end seen[k]=r.section end end
         -- What is done is gone, except in a section with more to kill, loot or gather for.
         for _,r in ipairs(QCG.guideRows) do if r.line and r.line.done then local left=0
@@ -209,7 +209,8 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
       end
       if goto_next then goto_next=nil played=played+1 else
       -- Now and then a quest fails: the guide must have it taken again, and say to abandon it first.
-      local fails=x.kind=="do" and not x.fetch and not lostOnce[x.qid] and played%5==0 and not os.getenv("MODE")
+      local waits for _,b in ipairs(QCG:FinishBefore(x.qid)) do waits=waits or QCG:IsSkipped(b) end -- it can't be done any more then
+      local fails=x.kind=="do" and not waits and not x.fetch and not lostOnce[x.qid] and played%5==0 and not os.getenv("MODE")
       if fails then
         lostOnce[x.qid]=true FAILED[x.qid]=true fire("QUEST_LOG_UPDATE") runTimers()
         local again for _,y in ipairs(QCG:GuideSteps()) do

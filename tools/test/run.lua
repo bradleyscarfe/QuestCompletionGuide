@@ -799,6 +799,9 @@ end
 QCG.db.guideZone = "m1429"
 QCG:GuidePlan("m1429", true)
 local step = QCG:CurrentStep()
+while QCG:StarterOf(step.qid) ~= "npc" do -- one with somebody to target
+    QCG:SkipQuest(step.qid, "m1429"); QCG:GuidePlan("m1429", true); step = QCG:CurrentStep()
+end
 here = { step.spot.map, step.spot.x, step.spot.y } -- there already: no trip to show
 QuestCompletionGuideGuide:Show(); runTimers()
 local function covered(name)
@@ -1092,4 +1095,114 @@ do
     end
     io.write(("handed in elsewhere: %d at the end, %d earlier, in %d zones\n"):format(atEnd, away, zones))
     assert(atEnd > 0)
+end
+
+-- Lower levels come first, and after something else the guide goes on where you left off.
+do
+    LOG, READY, FLAGGED, DONE, BAGS = {}, {}, {}, {}, {}
+    LEVEL = 60; fire("PLAYER_LEVEL_UP", 60); runTimers()
+    local here, best, position = nil, C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition
+    C_Map.GetBestMapForUnit = function() return here[1] end
+    C_Map.GetPlayerMapPosition = function() return vec(here[2] / 100, here[3] / 100) end
+    local function order()
+        local out = {}
+        for i, x in ipairs(QCG:GuideSteps()) do
+            local at = x.kind == "do" and x.spot and x.spot.map and x.spot.map .. "," .. x.spot.x .. "," .. x.spot.y or ""
+            out[i] = x.kind .. x.qid .. (x.target and x.target.label or "") .. at
+        end
+        return table.concat(out, "\n")
+    end
+    local function play(n)
+        for _ = 1, n do
+            local x = QCG:CurrentStop().steps[1]
+            if x.spot and x.spot.x then here = { x.spot.map, x.spot.x, x.spot.y } end
+            if x.kind == "accept" then table.insert(LOG, x.qid)
+            elseif x.fetch then BAGS[x.target.item] = x.target.count
+            elseif x.kind == "do" then READY[x.qid] = true
+            else
+                for i, q in ipairs(LOG) do if q == x.qid then table.remove(LOG, i) break end end
+                FLAGGED[x.qid] = true; fire("QUEST_TURNED_IN", x.qid)
+            end
+            fire("QUEST_LOG_UPDATE"); runTimers(); QCG:CurrentStop()
+        end
+    end
+    -- The route as it was, apart from the current step, which can be the next person with those kills on the way there.
+    local function goesOn(was, stop, why)
+        local now, has = QCG:CurrentStop(), {}
+        for _, x in ipairs(now.steps) do has[x.kind .. x.qid] = true end
+        for _, x in ipairs(stop.steps) do assert(x.optional or QCG:StepDone(x) or has[x.kind .. x.qid], why .. ": another step, " .. x.kind .. x.qid) end
+        local function rest(list)
+            local out = {}
+            for line in list:gmatch("[^\n]+") do if not has[line:match("^%l+%d+")] then out[#out + 1] = line end end
+            return table.concat(out, "\n")
+        end
+        assert(rest(order()) == rest(was), why .. ": another route")
+    end
+    local right, wrong = 0, 0
+    for _, key in ipairs({ "m1413", "m1434", "m1444", "m1446" }) do
+        here = { 1429, 42, 65 }
+        QCG.db.routes = nil
+        QCG:OpenGuide(key)
+        local levels = {}
+        for _, x in ipairs(QCG:GuideSteps()) do
+            local level = QCG:Get(x.qid, "level") or 0
+            if x.kind == "do" and level > 0 and x.spot and "m" .. tostring(x.spot.map) == key then
+                for _, before in ipairs(levels) do
+                    if before < level then right = right + 1 elseif before > level then wrong = wrong + 1 end
+                end
+                levels[#levels + 1] = level
+            end
+        end
+        play(12)
+        local was, stop = order(), QCG:CurrentStop()
+        QCG:OpenGuide("m1436"); play(3) -- another zone
+        QCG:OpenGuide(key)
+        goesOn(was, stop, key .. " after another zone")
+        fire("PLAYER_LOGOUT")
+        local saved = QCG.db.routes
+        QCG:OpenGuide("m1436"); QCG.db.routes = saved -- as after a log out: elsewhere, with what was saved
+        here = { 1453, 60, 60 }
+        QCG:OpenGuide(key)
+        goesOn(was, stop, key .. " after a log out")
+    end
+    -- A later objective whose mobs you walk among is done with the step you're on, until you leave them.
+    local joined, left = 0, 0
+    for _, key in ipairs({ "m1413", "m1434", "m1444", "m1446" }) do
+        LOG, READY, FLAGGED = {}, {}, {}
+        QCG:OpenGuide(key); QCG:GuidePlan(key, true)
+        play(12)
+        local stop = QCG:CurrentStop()
+        local function has(x)
+            for _, y in ipairs(stop.steps) do
+                if y.joined and y.qid == x.qid and y.target and y.target.label == x.target.label then return true end
+            end
+        end
+        local at = here
+        for _, x in ipairs(QCG:GuideSteps()) do
+            if x.kind == "do" and QCG:IsInLog(x.qid) and x.spot and x.spot.map == stop.spot.map and QCG.Gathers(x) then
+                local known = false
+                for _, y in ipairs(stop.steps) do known = known or y.qid == x.qid and y.kind == "do" and not y.joined end
+                here = { x.spot.map, x.spot.x, x.spot.y }
+                for _, fn in ipairs(tickers) do fn() end
+                if not known and QCG:CurrentStop() == stop and #QCG:TravelNow() == 0 then
+                    assert(has(x), "among its mobs, but not in the step: " .. x.qid)
+                    joined = joined + 1
+                    here = { x.spot.map, 1, 1 }
+                    for _, fn in ipairs(tickers) do fn() end
+                    if #QCG:TravelNow() == 0 and not QCG:InStepArea(x.target, true) then
+                        assert(not has(x), "left its mobs, but still in the step: " .. x.qid)
+                        left = left + 1
+                    end
+                end
+            end
+        end
+        here = at
+    end
+    assert(joined > 0 and left > 0, "nothing to join")
+    io.write("joined on the spot: ", joined, ", left again: ", left, "\n")
+    assert(right > wrong * 4, "not in level order: " .. right .. " right, " .. wrong .. " wrong")
+    io.write("in level order: ", right, " of ", right + wrong, " pairs\n")
+    C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = best, position
+    LOG, READY, FLAGGED, DONE, BAGS = {}, {}, {}, {}, {}
+    QCG:Resync(); runTimers()
 end

@@ -24,8 +24,11 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   kill, loot or gather for at the same time share a step. Those whose mobs are along the way to
   the next person are a step beside that one, "On the way" or "While you're here"; what isn't
   finished by the time the route leaves those mobs becomes a step of its own.
+- Walk among the mobs of a later step and it joins the step you're on, until you leave them.
 - The steps you're shown stay as they are unless something you did opens, closes or
-  drops a quest, or a new route is at least a tenth and 300 yards shorter.
+  drops a quest, or a new route is clearly better (shorter, or more in level order).
+- Leave for another zone or log out, and the guide goes on where you left off when you come
+  back: the route and the last step you did are kept for each character and zone.
 - A failed quest comes back as a step: abandon it, take it again, do it again.
 - No quest is lost: a quest that would close another one (a breadcrumb into it, an earlier
   errand) isn't a step until that one is done, and until then the list says what to do first.
@@ -45,9 +48,10 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   kill and what to loot, then a line each with the game's own count, like the
   quest tracker. A finished line goes; one of several kills or items to collect keeps a tick until the rest are done. Hover a line for the quest.
 - The guide's steps are pick up, each objective, and turn in. The route is planned
-  for the least travel: whole chains first, then every other quest fitted in where
-  the route already passes, each objective at whichever mob camp costs least, then
-  single steps moved to cheaper places, keeping within the size of the quest log.
+  by level first, the order the story was written in, and by distance next: a quest comes
+  early only where that saves enough walking. Chains go in from the lowest level up,
+  each objective at whichever mob camp costs least, then steps are moved to cheaper
+  places, keeping within the size of the quest log.
   Re-plan works it out again at any time.
 - Pick-ups and hand-ins within 100 yards of each other are one step, and so are
   objectives at the same camp. A step goes once everything in it is done.
