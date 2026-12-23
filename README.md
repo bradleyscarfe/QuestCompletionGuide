@@ -165,7 +165,7 @@ addon's own copy, and it never reads Quartermaster in game. To bring over a newe
     python3 tools/sync_widgets.py <Quartermaster's folder> [widget ...]
 
 Don't edit `Widgets/*.lua` by hand. `UI.lua` holds the little the widgets need from their addon. The badge and the
-picture behind the windows are this addon's own: `tools/media/make_guide_icons.py`, `tools/media/make_window_art.py`; so is the
+picture behind the windows are this addon's own: `tools/media/make_icon_sheets.py`, `tools/media/make_window_art.py`; so is the
 rares' dragon: `tools/media/make_dragon.py`.
 
 ## Testing offline

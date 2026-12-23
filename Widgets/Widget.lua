@@ -42,23 +42,36 @@ Widget.CHECK = MEDIA.."Check"
 Widget.PENCIL = MEDIA.."Pencil"
 Widget.QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
 
--- Media/Icons.tga: the Figma icons in one white image, 4 x 4 cells of 64, each icon 48 square in the middle of its
--- cell. The menu icons fill their cell (Figma's 20 box); the header icons (sort, bag bar, swap) and the stepper arrows
--- show the middle 16 of Figma's 24 and 32 boxes, so at 16 they are Figma's size. Made from the Figma SVGs (newer
--- cells by qm-tools/art). Widget.SetIcon(texture, "swap") shows one; tint it with Widget.SetColor.
+-- Media/Icons.tga: the icons in one white image, 8 to a row in cells of 64, each icon 48 square in the middle of its
+-- cell. The icons are drawn on a 24 grid with 2 clear all round, and shown at 16 (menus 20).
+-- Widget.SetIcon(texture, "swap") shows one; tint it with Widget.SetColor.
 local ICONS = MEDIA.."Icons"
-local ICON_CELLS = { general = 0, restock = 1, crafting = 2, auctioning = 3, disenchant = 4, vendor = 5, -- 6: empty (was Mailing, never drawn)
-	bags = 7, sort = 11, bagBar = 12, swap = 13, up = 14, down = 15, unlearn = 16,
-	list = 17, grid = 18, category = 19, bag = 20, -- 17 to 20: drawn by qm-tools art/bag_icons.py (placeholders)
-	search = 21, columns = 22, more = 23, -- 21 to 23: the Figma toolbar icons, qm-tools art/toolbar_icons.py
-	refresh = 24 } -- Full scan (Auction House toolbar), qm-tools art/refresh_icon.py
-local ICONS_HEIGHT = 512 -- the sheet: 4 icons a row, 64 apart, 256 wide
+local ICON_NAMES = [[
+	general restock crafting auctioning disenchant vendor bags bag
+	bagBar sort swap up down left right unlearn
+	list grid category search columns more refresh close
+	check pencil mail gather itemOne questOne talk accept
+	turnin kill loot use explore fly boat zeppelin
+	tram goto buy destroy replan skip place rare
+	route complete dungeon level compass radar character group
+	guild helmet shield sword heal bow potion food
+	scroll book gem key lock unlock bank gold
+	repair mining herb cooking skull crown pet mount
+	cooldown history favourite achievement meter map target alert
+	info warning plus minus filter show hide import
+	export copy move undo
+]] -- in the order of their cells: a new icon goes at the end
+local ICON_CELLS, iconCount = {}, 0
+for name in ICON_NAMES:gmatch("%S+") do
+	ICON_CELLS[name], iconCount = iconCount, iconCount + 1
+end
+local ICONS_WIDTH, ICONS_HEIGHT = 512, 1024 -- the sheet
 
 function Widget.SetIcon(texture, name)
 	local cell = ICON_CELLS[name]
-	local left, top = (cell % 4) * 64 + 8, floor(cell / 4) * 64 + 8
+	local left, top = (cell % 8) * 64 + 8, floor(cell / 8) * 64 + 8
 	texture:SetTexture(ICONS)
-	texture:SetTexCoord(left / 256, (left + 48) / 256, top / ICONS_HEIGHT, (top + 48) / ICONS_HEIGHT)
+	texture:SetTexCoord(left / ICONS_WIDTH, (left + 48) / ICONS_WIDTH, top / ICONS_HEIGHT, (top + 48) / ICONS_HEIGHT)
 end
 
 function Widget.HasIcon(name)

@@ -19,7 +19,7 @@ Widgets/SearchBox Widgets/Heading Widgets/ScrollBar Widgets/Row Widgets/List Wid
 Widgets/Toolbar Widgets/Footer Widgets/ActionRow Widgets/Window""".split()  # in the order they load
 MEDIA = """Check.tga Chevron.tga Close.tga Disc.tga FrameR3.tga FrameWindow.tga Glow.tga Icons.tga Pencil.tga
 White.tga Fonts/FiraSans-Regular.ttf Fonts/FiraSans-Medium.ttf Fonts/FiraSans-SemiBold.ttf
-Fonts/FiraSans-OFL.txt""".split()  # not the logo: Widgets/Media/Badge.tga is ours (tools/media/make_guide_icons.py)
+Fonts/FiraSans-OFL.txt""".split()  # not the logo: Widgets/Media/Badge.tga is ours (tools/media/make_icon_sheets.py)
 NAMESPACE = "local _, QM = ..."
 
 # What we have otherwise than Quartermaster, by widget: what is in its file once it has this too, then (its text, ours).

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <g id="character" fill="#fff">
+    <g id="character-head"><circle cx="12" cy="7" r="5"/></g>
+    <g id="character-shoulders"><path d="M3 21V20a6.5 6.5 0 0 1 6.5-6.5h5A6.5 6.5 0 0 1 21 20V21a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z"/></g>
+  </g>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <g id="unlock" fill="#fff">
+    <g id="unlock-shackle"><path d="M7.5 11V7.5a4.5 4.5 0 0 1 8.7-1.6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="unlock-body"><path fill-rule="evenodd" d="M3.5 12.5L3.5 20A2 2 0 0 0 5.5 22L18.5 22A2 2 0 0 0 20.5 20L20.5 12.5A2 2 0 0 0 18.5 10.5L5.5 10.5A2 2 0 0 0 3.5 12.5ZM13.75 15A1.75 1.75 0 0 1 12.75 16.58L12.75 18.25A0.75 0.75 0 0 1 12 19A0.75 0.75 0 0 1 11.25 18.25L11.25 16.58A1.75 1.75 0 0 1 10.25 15A1.75 1.75 0 0 1 12 13.25A1.75 1.75 0 0 1 13.75 15Z"/></g>
+  </g>
+</svg>

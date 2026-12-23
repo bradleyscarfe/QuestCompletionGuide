@@ -3226,7 +3226,7 @@ local function markActive(s)
 end
 
 ---------------------------------------------------------------------- drawing
--- Cells of Media/GuideIcons.tga (tools/media/make_guide_icons.py draws it), and each icon's colour.
+-- Cells of Media/GuideIcons.tga (tools/media/make_icon_sheets.py draws it), and each icon's colour.
 local ICONS = {}
 for i, name in ipairs({ "talk", "accept", "turnin", "kill", "loot", "use", "explore", "fly",
     "boat", "zeppelin", "tram", "goto", "buy", "destroy", "tick", "cross", "replan", "skip", "place", "rare",
