@@ -355,6 +355,7 @@ for qid in sorted(all_ids):
         pre_all=pre_all, pre_any=pre_any, bc_for=bc_for, bcs=bcs, excl=excl, lock_by=lock_by, nxt=nxt,
         unlocks=[], obj_kill=obj_kill, obj_obj=obj_obj, obj_item=obj_item, obj_text=obj_text,
         qitems=sorted(qitems), rew_fixed=rew_fixed, rew_choice=rew_choice, money=money, xp=xp, rep=rep,
+        need=sorted(set(ids(q.get("requiredSourceItems"))) - {i for i, _ in obj_item} - {int(q.get("sourceItemId") or 0)}),
         skill=skill, minrep=minrep, maxrep=maxrep, src=src, swap=0,
         parent=q.get("parentQuest") or 0, after=q.get("availableStartingWith") or 0, off_by=q.get("disabledByQuest") or 0,
         spell=known_spell, legacy=legacy, obj_go=obj_go,
@@ -690,7 +691,7 @@ QFIELDS = ["name", "level", "req", "maxlvl", "side", "races", "classes", "zone",
            "st_npc", "st_obj", "st_item", "en_npc", "en_obj", "pre_all", "pre_any", "bc_for", "bcs", "excl",
            "lock_by", "nxt", "unlocks", "head", "obj_kill", "obj_obj", "obj_item", "obj_text", "qitems",
            "rew_fixed", "rew_choice", "money", "xp", "rep", "skill", "minrep", "maxrep", "src",
-           "parent", "after", "off_by", "spell", "swap", "legacy", "obj_go"]
+           "parent", "after", "off_by", "spell", "swap", "legacy", "obj_go", "need"]
 EMPTY = (0, "", None)
 
 os.makedirs(os.path.join(REPO, "Data"), exist_ok=True)
@@ -785,6 +786,18 @@ with open(os.path.join(REPO, "Data", "Flights.lua"), "w", encoding="utf-8") as f
         for zone, pts in (n.get("spawns") or {}).items():
             if area_map.get(int(zone)) and pts:
                 f.write(lua([area_map[int(zone)], pts[0][0], pts[0][1], n["name"], n["friendlyToFaction"]]) + ",\n")
+    f.write("}\n")
+
+AUCTIONEER = 4096
+with open(os.path.join(REPO, "Data", "Flights.lua"), "a", encoding="utf-8") as f:
+    f.write("-- Auctioneers, the same way.\nQCG.Auctions={\n")
+    for nid in sorted(npcs, key=int):
+        n = npcs[nid]
+        if not (n.get("npcFlags") or 0) & AUCTIONEER or not n["name"].startswith("Auctioneer") and n.get("subName") != "Auctioneer":
+            continue
+        for zone, pts in (n.get("spawns") or {}).items():
+            if area_map.get(int(zone)) and pts:
+                f.write(lua([area_map[int(zone)], pts[0][0], pts[0][1], n["name"], n.get("friendlyToFaction") or "AH"]) + ",\n")
     f.write("}\n")
 
 # ---------------------------------------------------------------- objective areas

@@ -1,15 +1,15 @@
---[[ What the guide has besides quests: the places that uncover a zone's map, and its rare mobs. Each is an
-"errand": a step of its own, put on the quests' route where it costs the least extra walking. A place is
-done when the game has it uncovered. A rare is done when you kill it, or once you have looked in up to
-MOST_STOPS of the places it can be and it wasn't there. An errand's id is a string where a quest's is a number: "place1411:3" (the
-third of map 1411) or "rare3270" (the NPC), so everything that asks about a step by its id can tell. ]]--
+--[[ What the guide has besides quests: the places that uncover a zone's map, its rare mobs, and the auction
+house. Each is an "errand": a step of its own, ordered with the quests' steps (OrderActions in Guide.lua). A
+place is done when the game has it uncovered. A rare is done when you kill it, or once you have looked in up
+to MOST_STOPS of the places it can be and it wasn't there. The auction house is done when you have been there,
+or there is nothing left to buy. An errand's id is a string where a quest's is a number: "place1411:3" (the
+third of map 1411), "rare3270" (the NPC) or "auction", so everything that asks about a step by its id can tell. ]]--
 local _, QCG = ...
 if not (QCG.UI and QCG.Rares and QCG.Explore) then return end -- new files: missing until the game is restarted
 local P, R, S = QCG.ExploreFields, QCG.RaresFields, QCG.RaresSeenFields
 local SEEN = QCG.RaresSeen or {} -- only in a copy built with RareScanner's data
 
 local HARDER = 3 -- levels above you that what is there may be; higher than that, it waits
-local EARLY = 50 -- yards an errand has to save for each level its place is above the quests round it
 
 for id, r in pairs(QCG.Rares) do
     if not QCG.Npcs[id] then QCG.Npcs[id] = { r[R.name] } end -- for its name; quests know nothing of it
@@ -63,15 +63,22 @@ local function readMap(map)
     return known
 end
 
--- An errand's id apart: "place", map, index; or "rare", npc.
+-- An errand's id apart: "place", map, index; "rare", npc; or "auction".
 local function whatIs(id)
+    if id == "auction" then return id end
     local map, i = id:match("^place(%d+):(%d+)$")
     if map then return "place", tonumber(map), tonumber(i) end
     return "rare", tonumber(id:match("^rare(%d+)$"))
 end
 
+local shopping = {} -- what is to be bought at the auction house: see AuctionStep
 function QCG:ErrandDone(id)
     local kind, n, i = whatIs(id)
+    if kind == "auction" then
+        if self:BeenToAuction() then return true end
+        for _, e in ipairs(shopping) do if self:ItemCount(e.prep) < e.count then return false end end
+        return true
+    end
     if kind == "rare" then return mine().killed[n] or mine().looked[n] or false end
     if mine().been[id] or uncovered[n] and uncovered[n][i] then return true end
     if not askedAt[n] or GetTime() - askedAt[n] >= AGAIN then readMap(n) end
@@ -80,6 +87,7 @@ end
 
 function QCG:ErrandName(id)
     local kind, n, i = whatIs(id)
+    if kind == "auction" then return "the auction house" end
     if kind == "rare" then return self:NpcName(n) end
     local p = self.Explore[n] and self.Explore[n][i]
     if not p then return "?" end
@@ -173,12 +181,12 @@ local function raresOn(map)
     return onMap[map] or {}
 end
 
-local function step(id, target, level, why)
-    return { kind = "do", errand = whatIs(id), qid = id, target = target, spot = target.spots[1], level = level, why = why }
+local function step(id, target, level)
+    return { kind = "do", errand = (whatIs(id)), qid = id, target = target, spot = target.spots[1], level = level }
 end
 
--- What there is to do on a guide's map besides quests, that your level and the filters allow.
-local function errandsIn(key)
+-- What there is to do on a guide's map besides quests, that your level and the filters allow, as steps.
+function QCG:ErrandsIn(key)
     local out, map = {}, tonumber(key:match("^m(%d+)$"))
     if not map then return out end
     local most, show = (UnitLevel("player") or 1) + HARDER, QCG.db.show
@@ -214,71 +222,25 @@ local function nearest(target, from)
     return best, bestD
 end
 
--- The quests' steps with the errands between them. An errand the saved route `order` has stays behind the
--- step it came after; any other goes where it adds the least: the way there and on, and EARLY yards for
--- each level it is above the highest quest so far. `keyOf`: a step's name in the order (stepKey).
-function QCG:WithErrands(steps, key, from, order, keyOf)
-    local new = errandsIn(key)
-    if #new == 0 then return steps end
-    local out, byKey = {}, {}
-    if order then
-        local present, behind, last = {}, { [false] = {} }, false
-        for _, x in ipairs(steps) do present[keyOf(x)] = x end
-        for _, x in ipairs(new) do byKey[keyOf(x)] = x end
-        for _, entry in ipairs(order) do
-            local k = entry:match("^(.*)|%d*$")
-            if byKey[k] then
-                table.insert(behind[last], byKey[k])
-                byKey[byKey[k]], byKey[k] = true, nil
-            elseif present[k] then
-                last = present[k]
-                behind[last] = behind[last] or {}
-            end
+-- The step to go to an auction house of your own side, where there is something to buy for these steps; nil
+-- without. The route takes the one that is the least out of the way.
+function QCG:AuctionStep(steps)
+    if not self.Auctions then return end
+    shopping = {}
+    for _, e in ipairs(self:PrepItems(steps)) do
+        if not e.vendor then shopping[#shopping + 1] = e end
+    end
+    if self:ErrandDone("auction") then return end
+    -- One in each city, and not the neutral ones: those are another market.
+    local side, spots, cities = UnitFactionGroup("player") == "Horde" and "H" or "A", {}, {}
+    for _, a in ipairs(self.Auctions) do
+        if a[5] == side and not cities[a[1]] then
+            cities[a[1]] = true
+            spots[#spots + 1] = spot(a[1], a[2], a[3], a[4])
         end
-        for _, x in ipairs(behind[false]) do out[#out + 1] = x end
-        for _, x in ipairs(steps) do
-            out[#out + 1] = x
-            for _, e in ipairs(behind[x] or {}) do out[#out + 1] = e end
-        end
-    else
-        for i, x in ipairs(steps) do out[i] = x end
     end
-    if not (from and from.cont) then
-        local cont, north, west = self:PlayerWorldPos()
-        from = { cont = cont, north = north, west = west }
-    end
-    -- The cheapest place in the route as it is now: how much it adds, the index it goes before, its spot.
-    local function cheapest(e)
-        local best, at, where
-        local before, high = from.cont and from or nil, 0
-        for i = 1, #out + 1 do
-            local x = out[i]
-            local sp = x and x.spot
-            if not x or sp and sp.cont then
-                local own, way = nearest(e.target, before)
-                if before or not x then
-                    local cost = (before and way or 0) + (x and yards(own, sp) - yards(before, sp) or 0)
-                    if cost == cost and x then cost = cost + EARLY * math.max(0, e.level - high) end -- (not a number: another continent)
-                    if cost == cost and (not best or cost < best) then best, at, where = cost, i, own end
-                end
-                before = sp
-            end
-            local lvl = x and x.kind ~= "accept" and (x.level or self:Get(x.qid, "level"))
-            if lvl and lvl > high then high = lvl end
-        end
-        return best or math.huge, at or #out + 1, where or e.target.spots[1]
-    end
-    local queue = {}
-    for i, e in ipairs(new) do
-        if not byKey[e] then queue[#queue + 1] = { e = e, n = i, cost = (cheapest(e)) } end
-    end
-    table.sort(queue, function(a, b) if a.cost ~= b.cost then return a.cost < b.cost end return a.n < b.n end)
-    for _, q in ipairs(queue) do
-        local _, at, where = cheapest(q.e)
-        q.e.spot = where
-        table.insert(out, at, q.e)
-    end
-    return out
+    if #spots == 0 then return end
+    return step("auction", { label = "Buy at the auction house", name = "the auction house", verb = "buy", count = 1, spots = spots, ents = {} })
 end
 
 -- The next place to look, once you have been at the one the step was at. Whether it moved.
@@ -365,10 +327,17 @@ function QCG:CheckErrands()
     local me, moved = {}, false
     me.cont, me.north, me.west = self:PlayerWorldPos()
     if not me.cont then return end
-    for _, x in ipairs(self:GuideErrands()) do moved = lookedAt(x, me, GetTime()) or moved end
+    for _, x in ipairs(self:GuideErrands()) do moved = x.errand ~= "auction" and lookedAt(x, me, GetTime()) or moved end
     if moved then changed() end
 end
 C_Timer.NewTicker(0.5, function() QCG:CheckErrands() end)
+
+-- Leaving the auction house is being done there: what you bought is in the mail.
+local market = CreateFrame("Frame")
+pcall(market.RegisterEvent, market, "AUCTION_HOUSE_CLOSED")
+market:SetScript("OnEvent", function()
+    if QCG.db and QCG.LeaveAuction then QCG:LeaveAuction() end
+end)
 
 -- The game says when it uncovers something; which place it was is read again then.
 local events = CreateFrame("Frame")
@@ -417,6 +386,11 @@ end
 
 function QCG:ErrandTooltip(tt, id)
     local kind, n, i = whatIs(id)
+    if kind == "auction" then
+        tt:AddLine("The auction house", 1, 0.82, 0)
+        tt:AddLine("Buy what is on the list before you start. What you don't buy is a step on the way.", 1, 1, 1, true)
+        return
+    end
     if kind == "place" then
         tt:AddLine(self:ErrandName(id), 1, 0.82, 0)
         tt:AddLine("Going there uncovers this part of the map.", 1, 1, 1, true)

@@ -13,7 +13,9 @@ assert(loadstring(src .. [==[
 local side, race, class, seed = ...
 local QCG, F, FLAG = ns, ns.QuestFields, ns.FLAG
 LOG, READY, FLAGGED, FAILED = {}, {}, {}, {}
-for key in pairs(QCG.db.show) do QCG.db.show[key] = key ~= "repeatable" and key ~= "seasonal" end
+QCG.THINK_ROUNDS = false
+local NOT = { repeatable = true, seasonal = true, rares = true, places = true }
+for key in pairs(QCG.db.show) do QCG.db.show[key] = not NOT[key] end
 if QuestCompletionGuideGuide then QuestCompletionGuideGuide:Hide() end -- only the planning is of interest
 math.randomseed(seed)
 local keys = {}
@@ -40,6 +42,7 @@ for qid, q in pairs(QCG.Quests) do
 end
 local function act(x)
     if x.spot and x.spot.x then here = { x.spot.map, x.spot.x, x.spot.y } end
+    if x.errand == "auction" then fire("AUCTION_HOUSE_CLOSED"); runTimers(); return end
     local could = {}
     local rival = {}
     for _, id in ipairs(QCG:RivalsOf(x.qid)) do rival[id] = true end

@@ -30,7 +30,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   patrols, and a navy circle when it is on the way. Point at one for what to do there; click for a waypoint.
   "Current step" in Filters (or `/qcg area`) turns it off.
 - Uncovering the zone's map and checking for its rares are steps too, "Discover Skull Rock" and "Look for
-  Morgaine the Sly", put on the route where they add the least walking. A place is done when the game has it
+  Morgaine the Sly", part of the route like the quests. A place is done when the game has it
   uncovered. A rare is done for good when you kill it, or for now once you have looked in up to three of the places
   it can be; Re-plan looks again for those you didn't find. Hover a rare for what it drops. Any rare that
   comes near, killed before or not, is listed first under the compass or the radar, with a silver dragon around its
@@ -59,12 +59,18 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   accept, turn in, travel, buy, destroy. Objectives start with a summary of who to
   kill and what to loot, then a line each with the game's own count, like the
   quest tracker. A finished line goes; one of several kills or items to collect keeps a tick until the rest are done. Hover a line for the quest.
-- The guide's steps are pick up, each objective, and turn in. The route is planned
-  by level first, the order the story was written in, and by distance next: a quest comes
-  early only where that saves enough walking. Chains go in from the lowest level up,
-  each objective at whichever mob camp costs least, then steps are moved to cheaper
-  places, keeping within the size of the quest log.
-  Re-plan works it out again at any time.
+- Every guide, zone or dungeon, is made by the same rules, for what is switched on in Filters:
+  1. The auction house first, when something the quests need can be bought there. The step's tooltip has the list.
+     Skip it, or close the auction house, and it is gone.
+  2. Then what other zones have for this one: quests given out there that lead here or take place here, and
+     breadcrumbs. As many as the quest log holds.
+  3. Then the zone, the lowest level first, in the order that takes the least time: a level counts as
+     60 yards, so a quest comes early only where that saves enough. Flights and boats count as the time they take.
+     The route leaves the zone only for what brings you back to finish a chain.
+  4. Last, the hand-ins and other steps in other zones that nothing here waits for.
+  Quests you are too low for stay out until you can take them.
+- The first route is there at once; a better one is looked for in the background, and taken if it is found
+  before you have done a step. Re-plan starts over from the auction house.
 - Pick-ups and hand-ins within 100 yards of each other are one step, and so are
   objectives at the same camp. A step goes once everything in it is done.
 - Clean up: quest items still in your bags that no quest needs any more are listed
@@ -132,6 +138,8 @@ rares' dragon: `tools/media/make_dragon.py`.
 `lua5.1 tools/test/run.lua` loads the addon with a stub WoW API and drives the
 list, tooltips and map pins. `python3 tools/test/preview.py m1452 out.png` draws the guide (add a scenario
 and `QuestCompletionGuideList` for the quest list) to look at without the game.
+`tools/test/formula.lua` checks the route of every guide against the rules above, `tools/test/zones.lua` plays every
+guide to the end, and `tools/test/whole.lua` one character through the whole game; how to run each is at its top.
 
 ## Licence
 

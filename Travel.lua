@@ -139,14 +139,10 @@ local function buildNet()
     net = { nodes = nodes, cost = cost, how = how }
 end
 
--- The rides to take from one place to another, in order: { how = "Fly", from = node, to = node }.
--- Empty when walking is as good, or when no ride goes there. `keep` is for a trip already begun:
--- it then only has to beat walking at all, so the advice doesn't flip on the way.
-local function findRoute(from, to, keep)
+-- What it costs to get from a spot to each flight point and dock, and the one before each on the way.
+local function nodesFrom(from)
     if not net then buildNet() end
-    local direct = walk(from, to)
-    if direct and direct < MIN_WALK then return {} end
-    local nodes, cost, how = net.nodes, net.cost, net.how
+    local nodes, cost = net.nodes, net.cost
     local dist, prev, done = {}, {}, {}
     for i, n in ipairs(nodes) do dist[i] = walk(from, n) end
     while true do
@@ -160,6 +156,18 @@ local function findRoute(from, to, keep)
             if not done[v] and (not dist[v] or dist[u] + c < dist[v]) then dist[v], prev[v] = dist[u] + c, u end
         end
     end
+    return dist, prev
+end
+
+-- The rides to take from one place to another, in order: { how = "Fly", from = node, to = node }.
+-- Empty when walking is as good, or when no ride goes there. `keep` is for a trip already begun:
+-- it then only has to beat walking at all, so the advice doesn't flip on the way.
+local function findRoute(from, to, keep)
+    if not net then buildNet() end
+    local direct = walk(from, to)
+    if direct and direct < MIN_WALK then return {} end
+    local nodes, how = net.nodes, net.how
+    local dist, prev = nodesFrom(from)
     local last, total
     for i, n in ipairs(nodes) do
         local d = dist[i] and walk(n, to)
@@ -181,6 +189,32 @@ function QCG:Route(from, to)
     local key = table.concat({ from.cont, from.north, from.west, to.cont, to.north, to.west }, ":")
     if not routes[key] then routes[key] = findRoute(from, to) end
     return routes[key]
+end
+
+-- How long the way between two spots takes, as yards on foot: walking, or the rides where they are quicker.
+-- `far` when there is no way. From each spot, getting to every flight point and dock is worked out once.
+local reach = {} -- by spot
+local function toNodes(a)
+    local key = a.cont .. ":" .. a.north .. ":" .. a.west
+    local out = reach[key]
+    if not out then
+        out = nodesFrom(a)
+        reach[key] = out
+    end
+    return out
+end
+function QCG:TravelYards(from, to, far)
+    local direct = walk(from, to)
+    if direct and direct < MIN_WALK then return direct end
+    if not net then buildNet() end
+    local best = direct and direct * WORTH_IT
+    for i, d in pairs(toNodes(from)) do
+        local on = walk(net.nodes[i], to)
+        if on and (not best or d + on < best) then best = d + on end
+    end
+    -- A ride that isn't worth it is not taken: then it is the walk.
+    if best and direct and best >= direct * WORTH_IT then best = direct end
+    return best or far
 end
 
 -- The rides from where you are now to a spot. In the air, or where the game gives no position (on
@@ -238,6 +272,7 @@ end
 function QCG:ForgetRoutes()
     net = nil
     wipe(routes)
+    wipe(reach)
 end
 local watch = CreateFrame("Frame")
 for _, e in ipairs({ "TAXI_NODE_STATUS_CHANGED", "TAXIMAP_OPENED", "PLAYER_ENTERING_WORLD" }) do pcall(watch.RegisterEvent, watch, e) end

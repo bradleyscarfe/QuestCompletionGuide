@@ -37,12 +37,13 @@ function QCG:EnderOf(qid)
     if npc then return nil, nil, nil, nil, self:NpcName(npc), "npc" end
 end
 
--- Quests whose objectives are in a map, whatever zone they're listed under (given in one zone,
--- done in another). Only objectives tied to a few maps count. Built once.
-local objectivesOnMap
-function QCG:QuestsWithObjectivesOn(map)
-    if not objectivesOnMap then
-        objectivesOnMap = {}
+-- Quests that take place on a map, whatever zone they're listed under: their objectives are there, or, with
+-- nothing to do, the one who gives it and the one who takes it. Only objectives tied to a few maps count.
+-- Built once.
+local takingPlaceOn
+function QCG:QuestsTakingPlaceOn(map)
+    if not takingPlaceOn then
+        takingPlaceOn = {}
         local A2M = self.AreaToMap
         local function mapsOf(kind, id, into)
             local rec = (kind == "n" and self.Npcs or self.Objects)[id]
@@ -67,17 +68,22 @@ function QCG:QuestsWithObjectivesOn(map)
             end
             local fetch = self:Fetch(qid)
             for _, e in ipairs(fetch and fetch.ents or {}) do mapsOf(e[1], e[2], maps) end
+            if not (kill or items or objs or q[F.obj_go]) then
+                local _, _, from = self:StarterOf(qid)
+                if from and from == self:EnderOf(qid) then maps[from] = true end
+            end
             local n = 0
             for _ in pairs(maps) do n = n + 1 end
             if n <= 2 then
                 for m in pairs(maps) do
-                    objectivesOnMap[m] = objectivesOnMap[m] or {}
-                    table.insert(objectivesOnMap[m], qid)
+                    takingPlaceOn[m] = takingPlaceOn[m] or {}
+                    table.insert(takingPlaceOn[m], qid)
                 end
             end
         end
+        for _, list in pairs(takingPlaceOn) do table.sort(list) end
     end
-    return objectivesOnMap[map] or {}
+    return takingPlaceOn[map] or {}
 end
 
 -- Both the giver and the hand-in have a known place, and neither is only an enemy-faction NPC.
@@ -143,7 +149,9 @@ end
 -- The ordered steps for a zone group. Of quests that close each other, one is in it: see preferred.
 -- What a quest would close for good is done before it, and the quest waits when that can't be yet.
 -- `from`: the spot the route starts at. `order`: the order to keep if it still has every step (see keepOrder).
-function QCG:BuildGuide(key, from, order)
+-- `how`: "list" for only the steps, in no order; or, to take the time to find a better route, { rounds =
+-- how often to try again, breathe = a function called all the while } (see think).
+function QCG:BuildGuide(key, from, order, how)
     local group = self:GetGroups()[key]
     if not group then return {} end
     local inGroup = {}
@@ -153,8 +161,10 @@ function QCG:BuildGuide(key, from, order)
     -- to take it. deps.finish[qid]: quests to hand in before handing it in.
     local chosen, why, deps = {}, {}, { taken = {}, finish = {} }
     local unfinished = {} -- in the log, but not to be handed in yet: that would close one you can't do yet
-    local function want(qid, reason)
+    -- `always`: also when its kind is switched off, for what you have or picked, or what would be lost for good.
+    local function want(qid, reason, always)
         if chosen[qid] ~= nil then return chosen[qid] end
+        if not (always or self:CategoryShown(qid) or self:Status(qid) == "active") then return false end
         if SKIP[(self:Status(qid))] or self:IsSkipped(qid) then chosen[qid] = false; return false end
         chosen[qid] = true
         why[qid] = reason
@@ -201,13 +211,13 @@ function QCG:BuildGuide(key, from, order)
         if self:Status(qid) ~= "active" and not self:IsFailed(qid) then
             for _, b in ipairs(self:DoBefore(qid)) do
                 local crumb = self:Get(b, "bc_for") == qid
-                if want(b, crumb and "Breadcrumb to " .. name or "Closed by " .. name) then d[#d + 1] = b
+                if want(b, crumb and "Breadcrumb to " .. name or "Closed by " .. name, true) then d[#d + 1] = b
                 elseif self:CanStillDo(b) then return drop() end
             end
         end
         -- What is only given while you have this one has to be done before this is handed in.
         for _, b in ipairs(self:FinishBefore(qid)) do
-            if want(b, "Only while you have " .. name) then
+            if want(b, "Only while you have " .. name, true) then
                 deps.finish[qid] = deps.finish[qid] or {}
                 table.insert(deps.finish[qid], b)
             elseif self:CanStillDo(b) then
@@ -222,19 +232,6 @@ function QCG:BuildGuide(key, from, order)
     for _, qid in ipairs(group.quests) do
         if self:CategoryShown(qid) then targets[#targets + 1] = qid end
     end
-    -- Quests from other zones whose objectives are done here, that you have or can take now:
-    -- picked up on the way in (the trip leads back here), handed in at the end of the route.
-    local map = key:sub(1, 1) == "m" and tonumber(key:sub(2)) or nil
-    if map then
-        for _, qid in ipairs(self:QuestsWithObjectivesOn(map)) do
-            local st = self:Status(qid)
-            if not inGroup[qid] and self:CategoryShown(qid)
-                and (st == "active" or self:IsFailed(qid) or st == "available" and canVisit(qid)) then
-                targets[#targets + 1] = qid
-                why[qid] = "Objectives in this zone"
-            end
-        end
-    end
     table.sort(targets, function(a, b)
         local la, lb = self:Get(a, "level") or 0, self:Get(b, "level") or 0
         if la ~= lb then return la < lb end
@@ -244,12 +241,37 @@ function QCG:BuildGuide(key, from, order)
         -- A quest you have or picked in place of this one belongs in this guide too, wherever it is from.
         for _, other in ipairs(self:RivalsOf(qid)) do
             if self:Status(other) == "active" or self:IsFailed(other) or self:IsPicked(other) and self:CanStillDo(qid) then
-                want(other, "Your choice")
+                want(other, "Your choice", true)
             end
         end
         want(qid, nil)
     end
-    for _, qid in ipairs(self:PickedIn(key)) do want(qid, "Your choice") end
+    -- Quests listed elsewhere, or under a class or a profession, that take place here: those you have or can
+    -- take, and those that will open up by what is in the guide already.
+    local map = key:sub(1, 1) == "m" and tonumber(key:sub(2)) or nil
+    local function opensUp(qid)
+        local q = self.Quests[qid]
+        for _, p in ipairs(q[F.pre_all] or {}) do
+            if not (chosen[p] or self:Meets(qid, p)) then return false end
+        end
+        for _, p in ipairs({ q[F.parent] or false, q[F.after] or false }) do
+            if p and not (chosen[p] or self:IsInLog(p) or self:IsCompleted(p)) then return false end
+        end
+        local any = q[F.pre_any] or {}
+        for _, p in ipairs(any) do if chosen[p] or self:IsCompleted(p) then return true end end
+        return #any == 0
+    end
+    local more = map ~= nil
+    while more do
+        more = false
+        for _, qid in ipairs(self:QuestsTakingPlaceOn(map)) do
+            local st = self:Status(qid)
+            if not inGroup[qid] and chosen[qid] == nil and self:CategoryShown(qid)
+                and (st == "active" or self:IsFailed(qid) or canVisit(qid) and (st == "available" or st == "locked" and opensUp(qid)))
+                and want(qid, "Takes place in this zone") then more = true end
+        end
+    end
+    for _, qid in ipairs(self:PickedIn(key)) do want(qid, "Your choice", true) end
 
     -- Of quests that close each other only one can be done: the others are closed by it.
     local closed, all = {}, {}
@@ -322,12 +344,15 @@ function QCG:BuildGuide(key, from, order)
         if off and chosen[off] and not closed[off] and not unfinished[off] and self:Status(qid) ~= "active"
             and not reaches(off, qid, {}) then table.insert(deps[qid], off) end
     end
-    local steps = self:OrderActions(plan, deps, why, inGroup, unfinished, from)
-    local zoneMap = key:sub(1, 1) == "m" and tonumber(key:sub(2)) or nil
-    if zoneMap then steps = self:PlaceOutsideSteps(steps, deps, zoneMap) end
+    local id = tonumber(key:sub(2))
+    local home = map or id > 0 or nil -- a zone's map, or a dungeon; not a class or a profession
+    local begun = self:GuideBegun(key)
+    local steps = self:OrderActions(plan, deps, why, inGroup, unfinished, { from = from, home = home, begun = begun and home == map,
+        errands = self.ErrandsIn and self:ErrandsIn(key), prepare = not begun and self.AuctionStep ~= nil,
+        list = how == "list", think = type(how) == "table" and how })
+    if how == "list" then return steps end
     local kept = order and QCG.KeepOrder(steps, order)
     steps = self:KeepStepOrder(kept or steps, deps)
-    if self.WithErrands then steps = self:WithErrands(steps, key, from, kept and order, self.StepKey) end
 
     return steps, kept ~= nil
 end
@@ -561,7 +586,7 @@ function QCG:InStepArea(target, was)
     local cont, north, west = self:PlayerWorldPos()
     if not (map and cont) then return false end
     local here = { cont = cont, north = north, west = west }
-    local reach = (target.verb == "go" or target.verb == "place") and 10 -- a place to go to is only there
+    local reach = (target.verb == "go" or target.verb == "place" or target.verb == "buy") and 10 -- a place to go to is only there
         or target.reach and target.reach * 2 or AREA_YARDS -- a rare is looked for from a little before that near it
     local near = was and reach * 1.5 or reach
     for _, sp in ipairs(target.spots) do
@@ -635,7 +660,9 @@ end
 -- Whether the game says one objective of a quest is done (matched by name), or the whole quest is.
 function QCG:ObjectiveDone(qid, target)
     if self:IsLogComplete(qid) then return true end
-    if not self:IsInLog(qid) then return false end
+    if not self:IsInLog(qid) then -- bought or found before the quest is taken
+        return target.item ~= nil and self:ItemCount(target.item) >= (target.count or 1)
+    end
     local live, loaded = self:LiveObjectives(qid)
     if target.name then
         local own = lineFor(live, target.name)
@@ -660,19 +687,16 @@ local NEARBY = 100 -- yards: steps this close together are one stop
 local NEARBY_DO = 150 -- yards: objectives whose mobs are this close are done at the same stop
 local PICKUP_AREA = 250 -- yards: quests given out this close are picked up at the stop
 
--- Lower level quests come first, as the story was written, and that weighs a bit more than the way
--- there: for each level and each step that a step is ahead of its turn, it has to save this many yards.
-QCG.LEVEL_YARDS = 20
+-- Lower level quests come first, as the story was written, unless that takes too long a way round: for each
+-- level and each step that a step is ahead of its turn, it has to save this many yards.
+QCG.LEVEL_YARDS = 60
+QCG.THINK_ROUNDS = 10 -- how often a better route is looked for, with time to think; false: not at all
+local ENTER = 3000 -- yards that going into a dungeon, or out, counts as: once in, everything there is done
+local CAMPS = 10 -- so many of an objective's camps are tried for a place in the route
+local LOG_ROOM = 0.25 -- the part of the quest log that quests gathered beforehand leave free
 
--- Orders pick up, objective and turn-in steps for a set of quests: by level, with little travel.
---  1. Chain by chain, the lowest level first: each quest's steps (after its prerequisites') go into the
---     route where they cost the least (travel, and LEVEL_YARDS), each objective at whichever of its camps
---     adds least.
---  2. The route is improved by moving single steps and runs of them to cheaper places (prerequisites kept first).
---  3. The quest log is kept under LOG_LIMIT by moving a pick-up after the next hand-in.
--- Steps with no known place cost nothing, so they sit next to their quest's other steps.
 -- Whether an objective is something a quest given meanwhile hands you: it has no place of its own.
-local function fromElsewhere(x) return x.kind == "do" and not (x.target and #x.target.spots > 0) end
+local function fromElsewhere(x) return x.kind == "do" and not x.errand and not (x.target and #x.target.spots > 0) end
 
 -- The game's own log size (Forever allows more than Classic's 20).
 local function maxInLog()
@@ -682,13 +706,55 @@ end
 
 -- The level a step counts as in the order, if it does: picking a quest up can be done whenever you pass.
 local function countsAs(x)
-    if x.errand then return nil end
+    if x.errand then return x.level end
     local lvl = x.kind ~= "accept" and QCG:Get(x.qid, "level")
     return lvl and lvl > 0 and lvl or nil
 end
 
-function QCG:OrderActions(plan, deps, why, inGroup, unfinished, from)
+-- What it costs step x to come after y instead of before it, in yards: less than nothing if that is right.
+-- A rare or a place to discover is no part of a story: it goes where it is on the way, and only gives way a
+-- little to quests that are easier.
+local ERRAND_YARDS = 3
+local function levelCost(x, a, y, b)
+    if not (a and b) or a == b then return 0 end
+    if x.errand or y.errand then
+        if x.errand and (y.errand or a < b) or y.errand and b < a then return 0 end
+        return (b - a) * ERRAND_YARDS
+    end
+    return (b - a) * QCG.LEVEL_YARDS
+end
+
+-- How long the way from one step to another takes, in yards on foot; nothing where a place isn't known.
+local function wayTo(a, b)
+    if a == b or not (a and b and a.cont and b.cont) then return 0 end
+    if not QCG.TravelYards then return distance(a, b) or FAR end -- a new file: missing until the game is restarted
+    return QCG:TravelYards(a, b, FAR)
+end
+
+--[[ Orders the steps of a set of quests. The same for every guide: it knows no quest and no zone, only where
+the guide is (`home`: a map, or true for a dungeon, which is where the steps are that no map shows).
+
+The route has four parts, and each step belongs to one:
+  0. preparing: the auction house;
+  1. what is gathered first: the steps in other zones that lead back to the guide's own and wait for nothing
+     there, such as quests given out elsewhere and breadcrumbs;
+  2. the guide's own zone, and trips out of it that open more to do there;
+  3. what is left in other zones, which nothing here waits for: the hand-ins there.
+
+In each part:
+  1. Chain by chain, the lowest level first: each quest's steps (after its prerequisites') go into the route
+     where they cost the least: time to get there and on (Travel.lua: flights and boats count as what they
+     take), and LEVEL_YARDS for coming before lower levels. An objective goes to whichever camp adds least.
+  2. The route is improved by moving single steps and runs of them to cheaper places, as long as that helps.
+  3. The quest log is kept under its limit.
+Steps with no known place cost nothing, so they sit next to their quest's other steps.
+`o`: { from = where it starts, home = see above, begun = whether you are past gathering, errands = more
+steps for the zone, prepare = whether to go to the auction house first, list = true for only the steps, in no
+order, think = time to work on the route for longer: { rounds = how often to try again, breathe = a function
+to call all the while, which lets the game go on } }. ]]--
+function QCG:OrderActions(plan, deps, why, inGroup, unfinished, o)
     local byQuest, inPlan = {}, {}
+    local breathe = o.think and o.think.breathe or function() end
     for _, qid in ipairs(plan) do inPlan[qid] = true end
     for _, qid in ipairs(plan) do
         local a = { kind = "accept", qid = qid, spot = pickUpSpot(qid), starter = starterTarget(qid) }
@@ -704,14 +770,15 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished, from)
         local dos = {}
         for _, target in ipairs(objectiveTargets(qid)) do
             if not (fetch and target.item == fetch.target.item) then
-                local o = { kind = "do", qid = qid, target = target }
-                o.done = self:ObjectiveDone(qid, target)
-                dos[#dos + 1] = o
+                local x = { kind = "do", qid = qid, target = target }
+                x.done = self:ObjectiveDone(qid, target)
+                dos[#dos + 1] = x
             end
         end
         byQuest[qid] = { accept = a, dos = dos, turnin = t, fetch = fetch }
         for _, x in ipairs({ a, t }) do x.why, x.outside = why[qid], not inGroup[qid] end
         for _, x in ipairs(dos) do x.why, x.outside = why[qid], not inGroup[qid] end
+        breathe()
     end
     self.planAssumed = {}
     for _, qid in ipairs(plan) do
@@ -720,7 +787,20 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished, from)
         if b.fetch and b.fetch.done then table.insert(self.planAssumed, b.fetch) end
         for _, x in ipairs(b.dos) do if x.done then table.insert(self.planAssumed, x) end end
     end
+    local all = {}
+    for _, qid in ipairs(plan) do
+        local b = byQuest[qid]
+        for _, x in ipairs({ b.accept, b.turnin, b.fetch }) do all[#all + 1] = not x.done and x or nil end
+        for _, x in ipairs(b.dos) do all[#all + 1] = not x.done and x or nil end
+    end
+    local prep = o.prepare and self:AuctionStep(all) or nil
+    if o.list then
+        all[#all + 1] = prep
+        for _, x in ipairs(o.errands or {}) do all[#all + 1] = x end
+        return all
+    end
 
+    ---------------- what waits for what
     -- Quests that need a quest turned in first.
     local function inverse(of)
         local out = {}
@@ -735,24 +815,20 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished, from)
         return out
     end
     local dependents, givenDuring, finishes = inverse(deps), inverse(deps.taken), inverse(deps.finish)
-
-    local start = from or {}
-    if not from then start.cont, start.north, start.west = self:PlayerWorldPos() end
-    local START = { spot = start.cont and start or nil }
-    local route, index = {}, {}
-    local function reindex() for i, x in ipairs(route) do index[x] = i end end
-    local function d(a, b)
-        local sa, sb = a and a.spot, b and b.spot
-        local cont = sa and sa.cont
-        if not (cont and sb and sb.cont) then return 0 end
-        if cont ~= sb.cont then return FAR end
-        local n, w = sb.north - sa.north, sb.west - sa.west -- as in distance: this is asked for a million times
-        return math.sqrt(n * n + w * w)
+    -- The steps that must come before a step, and after it. They stay the same, so they are worked out once.
+    local function once(of)
+        local known = {}
+        return function(x)
+            local list = known[x]
+            if not list then
+                list = {}
+                for _, y in ipairs(x.errand and {} or of(x)) do if not y.done then list[#list + 1] = y end end
+                known[x] = list
+            end
+            return list
+        end
     end
-    local function at(i) if i == 0 then return START end return route[i] end
-
-    -- The steps that must come before a step, and after it, among those in the route.
-    local function preds(x)
+    local preds = once(function(x)
         local q, out = byQuest[x.qid], {}
         if x.fetch then return out end
         if x.kind == "accept" then
@@ -770,14 +846,14 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished, from)
                 end
             end
             out[#out + 1] = q.accept
-            if x.kind == "turnin" then for _, o in ipairs(q.dos) do out[#out + 1] = o end end
+            if x.kind == "turnin" then for _, y in ipairs(q.dos) do out[#out + 1] = y end end
         end
         return out
-    end
-    local function succs(x)
+    end)
+    local succs = once(function(x)
         local q, out = byQuest[x.qid], {}
         if x.kind == "accept" then
-            for _, o in ipairs(q.dos) do out[#out + 1] = o end
+            for _, y in ipairs(q.dos) do out[#out + 1] = y end
             out[#out + 1] = q.turnin
             for _, dq in ipairs(givenDuring[x.qid] or {}) do out[#out + 1] = byQuest[dq].accept end
         elseif x.kind == "do" then
@@ -786,98 +862,201 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished, from)
             for _, dq in ipairs(dependents[x.qid] or {}) do out[#out + 1] = byQuest[dq].accept end
             for _, dq in ipairs(finishes[x.qid] or {}) do
                 out[#out + 1] = byQuest[dq].turnin
-                for _, o in ipairs(byQuest[dq].dos) do if fromElsewhere(o) then out[#out + 1] = o end end
+                for _, y in ipairs(byQuest[dq].dos) do if fromElsewhere(y) then out[#out + 1] = y end end
             end
         end
         return out
-    end
-    -- Both stay the same for a step, so they are worked out once.
-    local function once(of)
-        local known = {}
-        return function(x)
-            local list = known[x]
-            if not list then list = of(x); known[x] = list end
-            return list
+    end)
+
+    ---------------- where each step can be done
+    -- A step's places: those in the guide's own zone, if there are any. Of many, the ones nearest to where
+    -- the quest is given, or the largest camps when that is in another zone.
+    local places = {}
+    local function placesOf(x)
+        local out = places[x]
+        if out then return out end
+        local all = { x.spot }
+        local target = x.kind == "do" and x.target or x.kind == "accept" and x.starter
+        if target then
+            all = {}
+            for _, sp in ipairs(target.spots) do if sp.cont then all[#all + 1] = sp end end
+            if x.kind == "accept" and self:ItemCount(target.item) > 0 then all = {} end -- it is in your bags
         end
+        local mine = {}
+        for _, sp in ipairs(all) do if sp.map == o.home then mine[#mine + 1] = sp end end
+        if #mine > 0 then all = mine end
+        if #all > CAMPS and not x.errand then
+            local ref = byQuest[x.qid].accept.spot
+            if not (ref and ref.cont and (o.home == nil or o.home == true or ref.map == o.home or #mine == 0)) then ref = nil end
+            local sorted = {}
+            for i, sp in ipairs(all) do sorted[i] = { sp, ref and (distance(ref, sp) or FAR) or -(sp.many or 1), i } end
+            table.sort(sorted, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end return a[3] < b[3] end)
+            all = {}
+            for i = 1, CAMPS do all[i] = sorted[i][1] end
+        end
+        if target and x.kind == "accept" then -- its spot says what to loot, not only where
+            for i, sp in ipairs(all) do
+                all[i] = { map = sp.map, x = sp.x, y = sp.y, cont = sp.cont, north = sp.north, west = sp.west, label = x.spot and x.spot.label }
+            end
+        end
+        if #all == 0 then all[1] = x.kind ~= "do" and x.spot and { label = x.spot.label, area = x.spot.area } or false end
+        places[x] = all
+        return all
     end
-    preds, succs = once(preds), once(succs)
+    -- Whether a step is done in the guide's own zone or dungeon; nil when that can't be told.
+    local function isHome(x)
+        local sp = placesOf(x)[1]
+        local known = sp and sp.cont
+        if x.errand then return true end
+        if not o.home then return true end
+        if o.home == true then return not known end
+        if known then return sp.map == o.home end
+        if x.kind ~= "turnin" and inGroup[x.qid] then return true end
+        return nil
+    end
+
+    ---------------- which part of the route each step is in
+    local back = {} -- whether it, or anything after it, is in the guide's own zone
+    local function leadsBack(x)
+        if back[x] == nil then
+            back[x] = isHome(x) or false
+            for _, y in ipairs(back[x] and {} or succs(x)) do
+                if leadsBack(y) then back[x] = true; break end
+            end
+        end
+        return back[x]
+    end
+    local free = {} -- whether it waits for nothing in the guide's own zone
+    local function waitsForNothing(x)
+        if free[x] == nil then
+            free[x] = not isHome(x)
+            for _, y in ipairs(free[x] and preds(x) or {}) do
+                if not waitsForNothing(y) then free[x] = false; break end
+            end
+        end
+        return free[x]
+    end
+    local late = {} -- what doesn't fit in the log before you start
+    local parts = {}
+    local function partOf(x)
+        if parts[x] then return parts[x] end
+        local part = 2
+        if x == prep then part = 0
+        elseif not isHome(x) then
+            if leadsBack(x) then
+                if waitsForNothing(x) and not o.begun and not late[x] then part = 1 end
+            elseif isHome(x) == false then part = 3
+            else -- a hand-in not known where: with what it waits for
+                for _, y in ipairs(preds(x)) do part = math.max(part, partOf(y)) end
+            end
+        end
+        parts[x] = part
+        return part
+    end
+    -- Quests gathered first leave some room in the log: the highest levels wait for a trip later on.
+    local function hold(x)
+        if late[x] then return end
+        late[x] = true
+        for _, y in ipairs(succs(x)) do hold(y) end
+    end
+    local held = {}
+    for _, qid in ipairs(plan) do
+        local b = byQuest[qid]
+        if not b.accept.done and partOf(b.accept) == 1 and partOf(b.turnin) > 1 then held[#held + 1] = qid end
+    end
+    table.sort(held, function(a, b)
+        local la, lb = self:Get(a, "level") or 0, self:Get(b, "level") or 0
+        if la ~= lb then return la < lb end
+        return a < b
+    end)
+    local logLimit = maxInLog()
+    for i = math.max(0, math.floor(logLimit * (1 - LOG_ROOM)) - self:LogCount()) + 1, #held do hold(byQuest[held[i]].accept) end
+    parts = {}
+
+    ---------------- the route
+    local START = { spot = o.from }
+    if not o.from then
+        local start = {}
+        start.cont, start.north, start.west = self:PlayerWorldPos()
+        START.spot = start.cont and start or nil
+    end
+    local route, index = {}, {}
+    local size = { [0] = 0, 0, 0, 0 } -- how many steps each part has
+    local function reindex(i, j) for k = i or 1, j or #route do index[route[k]] = k end end
+    local inside = {} -- in the dungeon
+    local ways = {}
+    local function d(a, b)
+        if not (a and b) then return 0 end
+        local sa, sb = a.spot, b.spot
+        local gate = 0
+        if o.home == true and (inside[a] or false) ~= (inside[b] or false) then gate = ENTER end
+        if not (sa and sb and sa.cont and sb.cont) then return gate end
+        local row = ways[sa]
+        if not row then row = {}; ways[sa] = row end
+        local way = row[sb]
+        if not way then way = wayTo(sa, sb); row[sb] = way end
+        return way + gate
+    end
+    local function at(i) if i == 0 then return START end return route[i] end
+    -- The first and last position a step can go behind.
+    local function block(x)
+        local part, lo = partOf(x), 0
+        for p = 0, part - 1 do lo = lo + size[p] end
+        return lo, lo + size[part]
+    end
     local function range(x)
-        local lo, hi = 0, #route
+        local lo, hi = block(x)
         for _, p in ipairs(preds(x)) do
             local i = index[p]
             if i and i > lo then lo = i end
         end
-        for _, s2 in ipairs(succs(x)) do
-            local i = index[s2]
+        for _, y in ipairs(succs(x)) do
+            local i = index[y]
             if i and i - 1 < hi then hi = i - 1 end
         end
         return lo, hi
     end
+    local function put(p, x)
+        table.insert(route, p, x)
+        size[partOf(x)] = size[partOf(x)] + 1
+        reindex(p)
+    end
+    local function pull(p)
+        local x = table.remove(route, p)
+        size[partOf(x)] = size[partOf(x)] - 1
+        index[x] = nil
+        reindex(p)
+        return x
+    end
 
     local levels = {}
-    for _, b in pairs(byQuest) do
-        levels[b.turnin] = countsAs(b.turnin)
-        if b.fetch then levels[b.fetch] = countsAs(b.fetch) end
-        for _, x in ipairs(b.dos) do levels[x] = countsAs(x) end
-    end
-    -- What it costs a step to come after another instead of before it (less than nothing if that is right).
-    local function passing(x, y)
-        local a, b = levels[x], levels[y]
-        return a and b and (b - a) * self.LEVEL_YARDS or 0
-    end
+    local function passing(x, y) return levelCost(x, levels[x], y, levels[y]) end
 
     -- Puts a step where it costs least, after position lo and up to hi. The cost is from position lo on.
-    local function bestPlace(x, lo, hi, spots)
+    local function bestPlace(x, lo, hi)
+        local turns, turn = {}, 0
+        for p = lo, hi do
+            if p > lo then turn = turn + passing(x, route[p]) end
+            turns[p] = turn
+        end
         local bestP, bestC, bestS
-        for _, sp in ipairs(spots) do
+        for _, sp in ipairs(placesOf(x)) do
             x.spot = sp or nil
-            local turn = 0
             for p = lo, hi do
                 local prev, nxt = at(p), route[p + 1]
-                if p > lo then turn = turn + passing(x, prev) end
-                local c = turn + d(prev, x) + (nxt and (d(x, nxt) - d(prev, nxt)) or 0)
+                local c = turns[p] + d(prev, x) + (nxt and (d(x, nxt) - d(prev, nxt)) or 0)
                 if not bestC or c < bestC then bestP, bestC, bestS = p, c, sp end
             end
         end
         x.spot = bestS or nil
         return bestP, bestC
     end
-
-    -- A do step's candidate places: its camps nearest the quest's pick-up, a handful.
-    local function candidates(x)
-        if x.kind == "accept" and x.starter and #x.starter.spots > 0 then
-            -- Farm the starting item at whichever of its camps the route passes.
-            local out = {}
-            for i = 1, math.min(#x.starter.spots, 12) do
-                local sp = x.starter.spots[i]
-                out[i] = { map = sp.map, x = sp.x, y = sp.y, cont = sp.cont, north = sp.north, west = sp.west,
-                    label = x.spot and x.spot.label }
-            end
-            return out
-        end
-        if x.kind ~= "do" then return { x.spot or false } end
-        local spots = x.target.spots
-        if #spots == 0 then return { false } end
-        local ref = byQuest[x.qid].accept.spot
-        if #spots <= 6 or not (ref and ref.cont) then
-            local out = {}
-            for i = 1, math.min(#spots, 12) do out[i] = spots[i] end
-            return out
-        end
-        local sorted = {}
-        for i, sp in ipairs(spots) do sorted[i] = { sp, distance(ref, sp) or FAR } end
-        table.sort(sorted, function(a, b) return a[2] < b[2] end)
-        local out = {}
-        for i = 1, 6 do out[i] = sorted[i][1] end
-        return out
-    end
-
     local function insert(x)
         if x.done or index[x] then return end
-        local lo = range(x)
-        local p = bestPlace(x, lo, #route, candidates(x))
-        table.insert(route, p + 1, x)
-        reindex()
+        levels[x] = countsAs(x)
+        inside[x] = o.home == true and isHome(x) or nil
+        put(bestPlace(x, range(x)) + 1, x)
+        breathe()
     end
 
     local placed = {}
@@ -893,7 +1072,7 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished, from)
             placed[p] = nil
             insertQuest(p)
         end
-        for _, o in ipairs(q.dos) do insert(o) end
+        for _, x in ipairs(q.dos) do insert(x) end
         insert(q.turnin)
     end
 
@@ -910,6 +1089,7 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished, from)
         if #chains[a] ~= #chains[b] then return #chains[a] > #chains[b] end
         return a < b
     end)
+    if prep then insert(prep) end
     for _, head in ipairs(order) do
         local list = chains[head]
         table.sort(list, function(a, b)
@@ -919,41 +1099,42 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished, from)
         end)
         for _, qid in ipairs(list) do insertQuest(qid) end
     end
+    for _, x in ipairs(o.errands or {}) do insert(x) end
 
-    -- Improve: move single steps, then runs of them, to where they cost least, a few passes.
+    ---------------- improving it
+    local WORTH = 25 -- yards: less than this is not worth a change
     local function moveOne(i)
         local x = route[i]
         local prev, nxt = at(i - 1), route[i + 1]
         local cost = d(prev, x) + (nxt and (d(x, nxt) - d(prev, nxt)) or 0)
-        table.remove(route, i)
-        reindex(); index[x] = nil
+        pull(i)
         local lo, hi = range(x)
         for k = lo + 1, i - 1 do cost = cost + passing(x, route[k]) end
         local old = x.spot
-        local p, c = bestPlace(x, lo, hi, candidates(x))
-        local better = p and c < cost - 25
+        local p, c = bestPlace(x, lo, hi)
+        local better = p and c < cost - WORTH
         if not better then x.spot = old end
-        table.insert(route, better and p + 1 or i, x)
-        reindex()
+        put(better and p + 1 or i, x)
         return better
     end
     local function moveRun(i, n)
         local last = i + n - 1
+        if partOf(route[i]) ~= partOf(route[last]) then return false end
         local first, final, after = route[i], route[last], route[last + 1]
         local prev = at(i - 1)
         local out = d(prev, first) + (after and d(final, after) - d(prev, after) or 0)
-        local lo, hi = 0, #route
+        local lo, hi = block(first)
         for k = i, last do
             for _, p in ipairs(preds(route[k])) do
-                local at = index[p]
-                if at and at < i and at > lo then lo = at end
+                local j = index[p]
+                if j and j < i and j > lo then lo = j end
             end
             for _, y in ipairs(succs(route[k])) do
-                local at = index[y]
-                if at and at > last and at - 1 < hi then hi = at - 1 end
+                local j = index[y]
+                if j and j > last and j - 1 < hi then hi = j - 1 end
             end
         end
-        local best, bestC = nil, -25
+        local best, bestC = nil, -WORTH
         local function try(p, turn)
             local a, b = at(p), route[p + 1]
             local c = turn - out + d(a, first) + (b and d(final, b) - d(a, b) or 0)
@@ -977,61 +1158,139 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished, from)
         reindex()
         return true
     end
-    for _ = 1, 3 do
-        local moved = false
-        for i = 1, #route do moved = moveOne(i) or moved end
-        for _, n in ipairs({ 16, 8, 4, 2 }) do
-            for i = 1, #route - n + 1 do moved = moveRun(i, n) or moved end
+    local function improve(runs, times)
+        for _ = 1, times do
+            local moved = false
+            for i = 1, #route do
+                moved = moveOne(i) or moved
+                breathe()
+            end
+            for _, n in ipairs(runs) do
+                for i = 1, #route - n + 1 do
+                    moved = moveRun(i, n) or moved
+                    breathe()
+                end
+            end
+            if not moved then break end
         end
-        if not moved then break end
+    end
+    improve({ 16, 8, 4, 2 }, 3)
+    if o.think then
+        -- With time to think: longer, and then again from a route with a few runs of steps put elsewhere,
+        -- going back to the best one so far when that comes to nothing.
+        local RUNS = { 40, 32, 24, 16, 12, 10, 8, 7, 6, 5, 4, 3, 2 }
+        local function price()
+            local sum = 0
+            for i, x in ipairs(route) do
+                sum = sum + d(at(i - 1), x)
+                for j = i - 1, 1, -1 do
+                    if partOf(route[j]) ~= partOf(x) then break end
+                    sum = sum + math.max(0, passing(x, route[j]))
+                end
+            end
+            return sum
+        end
+        local seed = 1 -- the same every time, so that the same quests make the same route
+        local function random(n) seed = seed * 16807 % 2147483647; return seed % n + 1 end
+        local function shuffle()
+            local n = math.min(random(12), #route)
+            local i = random(#route - n + 1)
+            local lo, hi = block(route[i])
+            if i <= lo or i + n - 1 > hi then return end
+            for k = i, i + n - 1 do
+                for _, y in ipairs(preds(route[k])) do
+                    local j = index[y]
+                    if j and j < i and j > lo then lo = j end
+                end
+                for _, y in ipairs(succs(route[k])) do
+                    local j = index[y]
+                    if j and j >= i + n and j - 1 < hi then hi = j - 1 end
+                end
+            end
+            local p = lo + random(hi - lo - n + 1) - 1
+            local run = {}
+            for _ = 1, n do run[#run + 1] = table.remove(route, i) end
+            for k, x in ipairs(run) do table.insert(route, p + k, x) end
+            reindex()
+        end
+        improve(RUNS, 10)
+        local best = price()
+        for _ = 1, #route > 2 and o.think.rounds or 0 do
+            local keep = {}
+            for i, x in ipairs(route) do keep[i] = { x, x.spot } end
+            for _ = 1, 4 do shuffle() end
+            improve(RUNS, 4)
+            local new = price()
+            if new < best - 1 then
+                best = new
+            else
+                for i, e in ipairs(keep) do route[i], e[1].spot = e[1], e[2] end
+                reindex()
+            end
+        end
     end
 
     -- A pick-up with no known place costs nothing anywhere: it goes right before what needs it.
     for i = #route, 1, -1 do
         local x = route[i]
         if x.kind == "accept" and not (x.spot and x.spot.cont) then
-            table.remove(route, i)
-            reindex(); index[x] = nil
+            pull(i)
             local _, hi = range(x)
-            table.insert(route, hi + 1, x)
-            reindex()
+            put(hi + 1, x)
         end
     end
 
-    -- Keep the log under the limit: a pick-up that would overfill it waits for the next hand-in.
-    local logLimit = maxInLog()
-    local active = self:LogCount()
-    local i = 1
-    local moves = 0
+    ---------------- the quest log
+    -- Where it would be full, a pick-up waits for the next hand-in. When most of it is quests that end in
+    -- other zones, those can't wait for the end: the zone with the most of them is visited first.
+    local last = {}
+    for i = 1, #route do if partOf(route[i]) == 3 then last[route[i]] = true; route[i].finishElsewhere = true end end
+    local function ready(i) -- the most hand-ins in one other zone that can be made at position i
+        local byMap, most = {}, nil
+        for k = i, #route do
+            local y = route[k]
+            local can = last[y] and y.kind == "turnin" and y.spot and y.spot.map
+            for _, p in ipairs(can and preds(y) or {}) do can = can and not (index[p] and index[p] >= i) end
+            if can then
+                byMap[can] = byMap[can] or {}
+                table.insert(byMap[can], y)
+                if not most or #byMap[can] > #byMap[most] then most = can end
+            end
+        end
+        return byMap[most] or {}
+    end
+    local count, i, moves = self:LogCount(), 1, 0
     while i <= #route do
         local x = route[i]
-        if x.kind == "accept" and active >= logLimit and moves < #route * 2 then
+        if x.kind == "accept" and count >= logLimit and moves < #route * 2 then
             moves = moves + 1
-            -- The next hand-in of another quest frees a slot.
-            local j = i + 1
+            local j = i + 1 -- the next hand-in of another quest
             while route[j] and not (route[j].kind == "turnin" and route[j].qid ~= x.qid) do j = j + 1 end
-            if not route[j] then break end
-            -- Move the pick-up, and this quest's other steps before that hand-in, after it.
-            local moving = { x }
-            for k = i + 1, j - 1 do
-                if route[k].qid == x.qid then moving[#moving + 1] = route[k] end
-            end
-            local keep = {}
-            for k = i, j do
-                local y = route[k]
-                if y.qid ~= x.qid then keep[#keep + 1] = y end
-            end
-            for k = j, i, -1 do table.remove(route, k) end
-            local pos = i
-            for _, y in ipairs(keep) do table.insert(route, pos, y); pos = pos + 1 end
-            for _, y in ipairs(moving) do table.insert(route, pos, y); pos = pos + 1 end
-            -- Recount from the start of the moved block.
-            active = self:LogCount()
-            for k = 1, i - 1 do
-                if route[k].kind == "accept" then active = active + 1 elseif route[k].kind == "turnin" then active = active - 1 end
+            local away = ready(i)
+            if #away > 0 and (not route[j] or last[route[j]] or #away >= logLimit * LOG_ROOM) then
+                for n, y in ipairs(away) do
+                    table.remove(route, index[y])
+                    table.insert(route, i + n - 1, y)
+                    last[y] = nil
+                    reindex()
+                end
+            elseif route[j] then
+                -- The pick-up, and what waits for it before that hand-in, goes after it.
+                local moving, keep, waits = {}, {}, { [x] = true }
+                for k = i, j do
+                    local y = route[k]
+                    for _, p in ipairs(preds(y)) do waits[y] = waits[y] or waits[p] end
+                    table.insert(waits[y] and moving or keep, y)
+                end
+                if waits[route[j]] then break end
+                for k, y in ipairs(keep) do route[i + k - 1] = y end
+                for k, y in ipairs(moving) do route[i + #keep + k - 1] = y end
+                reindex()
+            else
+                break
             end
         else
-            if x.kind == "accept" then active = active + 1 elseif x.kind == "turnin" then active = active - 1 end
+            if x.kind == "accept" then count = count + 1 elseif x.kind == "turnin" then count = count - 1 end
             i = i + 1
         end
     end
@@ -1040,133 +1299,6 @@ function QCG:OrderActions(plan, deps, why, inGroup, unfinished, from)
     for k = 1, #route do travel = travel + d(at(k - 1), route[k]) end
     self.lastTravel = travel
     return route
-end
-
--- Steps in other zones: a trip that leads back here (something after it, in the quest or in one that
--- needs it, is in this zone) is done as soon as it can be; one that doesn't goes to the end. So a quest
--- done here and handed in elsewhere is only handed in early when that opens up more to do here.
-function QCG:PlaceOutsideSteps(steps, deps, zoneMap)
-    local function outside(x) return x.spot and x.spot.map and x.spot.map ~= zoneMap end
-    local byQuest, opened = {}, {}
-    local function opens(p, x, kind) -- once quest p is taken or handed in (kind), step x can be done
-        local k = kind .. p
-        opened[k] = opened[k] or {}
-        table.insert(opened[k], x)
-    end
-    for _, x in ipairs(steps) do
-        byQuest[x.qid] = byQuest[x.qid] or {}
-        table.insert(byQuest[x.qid], x)
-        if x.kind == "accept" then
-            for _, p in ipairs(deps[x.qid] or {}) do opens(p, x, "turnin") end
-            for _, p in ipairs(deps.taken[x.qid] or {}) do opens(p, x, "accept") end
-        elseif x.kind == "turnin" or fromElsewhere(x) then
-            for _, p in ipairs(deps.finish[x.qid] or {}) do opens(p, x, "turnin") end
-        end
-    end
-    local ORDER = { accept = 1, ["do"] = 2, turnin = 3 }
-    local function order(x) return x.fetch and 0 or ORDER[x.kind] end
-    -- Whether a step, or anything after it, is in this zone.
-    local back = {}
-    local function leadsBack(x)
-        if back[x] ~= nil then return back[x] end
-        if not outside(x) then back[x] = true; return true end
-        back[x] = false -- until found
-        for _, y in ipairs(byQuest[x.qid]) do
-            if order(y) > order(x) and leadsBack(y) then back[x] = true; return true end
-        end
-        for _, y in ipairs(opened[x.kind .. x.qid] or {}) do
-            if leadsBack(y) then back[x] = true; return true end
-        end
-        return false
-    end
-
-    local now, rest, last = {}, {}, {}
-    for _, x in ipairs(steps) do
-        if outside(x) then
-            if leadsBack(x) then now[x] = true; rest[#rest + 1] = x else last[#last + 1] = x end
-        else
-            rest[#rest + 1] = x
-        end
-    end
-    -- Pull each "now" step forward to just after the last step it waits for. One that waits for nothing
-    -- goes on with nothing you're doing: it stays where its level has put it.
-    local function waitsFor(x, y)
-        if x.qid == y.qid then
-            if x.fetch then return false end
-            if x.kind == "do" then return y.kind == "accept" end
-            if x.kind == "turnin" then return y.kind ~= "turnin" end
-            return y.fetch or false
-        end
-        local list = x.kind == "accept" and (y.kind == "turnin" and deps[x.qid] or y.kind == "accept" and deps.taken[x.qid])
-            or (x.kind == "turnin" or fromElsewhere(x)) and y.kind == "turnin" and deps.finish[x.qid]
-        for _, p in ipairs(list or {}) do if p == y.qid then return true end end
-        return false
-    end
-    local i = 1
-    while i <= #rest do
-        local x = rest[i]
-        if now[x] then
-            now[x] = nil
-            local j = i - 1
-            while j >= 1 and not waitsFor(x, rest[j]) do j = j - 1 end
-            if j >= 1 and j + 1 < i then
-                table.remove(rest, i)
-                table.insert(rest, j + 1, x)
-            end
-        end
-        i = i + 1
-    end
-    for _, x in ipairs(last) do x.finishElsewhere = true end
-    local function free(x, others, from) -- whether x waits for none of these
-        for k = from or 1, #others do if waitsFor(x, others[k]) then return false end end
-        return true
-    end
-
-    -- Where the log would be full, what is ready to hand in elsewhere can't wait for the end: the zone
-    -- with the most of it is visited first.
-    local limit, count = maxInLog(), self:LogCount()
-    i = 1
-    while i <= #rest do
-        local x = rest[i]
-        if x.kind == "accept" and count >= limit then
-            local byMap, most = {}, nil
-            for _, y in ipairs(last) do
-                if y.kind == "turnin" and free(y, rest, i) and free(y, last) then
-                    local m = y.spot.map
-                    byMap[m] = byMap[m] or {}
-                    table.insert(byMap[m], y)
-                    if not most or #byMap[m] > #byMap[most] then most = m end
-                end
-            end
-            for _, y in ipairs(most and byMap[most] or {}) do
-                for k, z in ipairs(last) do if z == y then table.remove(last, k); break end end
-                table.insert(rest, i, y)
-                i, count = i + 1, count - 1
-            end
-        end
-        if x.kind == "accept" then count = count + 1 elseif x.kind == "turnin" then count = count - 1 end
-        i = i + 1
-    end
-
-    -- The end of the route: one zone at a time, the nearest first.
-    local from = rest[#rest] and rest[#rest].spot
-    if not (from and from.cont) then
-        from = { map = zoneMap }
-        from.cont, from.north, from.west = self:PlayerWorldPos()
-    end
-    while #last > 0 do
-        local best, bestC
-        for k, x in ipairs(last) do
-            if free(x, last) then
-                local c = (distance(from, x.spot) or FAR) + (x.spot.map == from.map and 0 or 2 * FAR)
-                if not bestC or c < bestC then best, bestC = k, c end
-            end
-        end
-        local x = table.remove(last, best or 1)
-        rest[#rest + 1] = x
-        if x.spot.cont then from = x.spot end
-    end
-    return rest
 end
 
 -- A last check that no step comes before one it waits for (pick-up, then objectives, then hand-in;
@@ -1268,6 +1400,7 @@ local function howTo(t, at, most)
     if t.verb == "kill" then return { how = "Kill", names = { t.name }, kind = "foe", icon = "kill" } end
     if t.verb == "use" then return { how = "Use", names = { t.name }, kind = "object", icon = "use" } end
     if t.verb == "place" then return { how = "Discover", names = { t.name }, kind = "object", icon = "place" } end
+    if t.verb == "buy" then return { how = "Buy at", names = { t.name }, kind = "object", icon = "buy" } end
     if t.verb == "rare" then
         return { how = QCG:RareSeen(t.ents[1][2]) and "Kill" or "Look for", names = { t.name }, kind = "foe", icon = "rare" }
     end
@@ -1464,7 +1597,8 @@ function nextStop(steps, last)
         if x.kind == "turnin" then turned[x.qid] = true end
         return copy
     end
-    if not hub and not (first.spot and first.spot.cont) then -- no known place: a stop of its own
+    -- Preparing comes before anyone near, and what has no known place is a stop of its own.
+    if first.errand == "auction" or not hub and not (first.spot and first.spot.cont) then
         take(first)
         stop.spot = first.spot or {}
         return stop
@@ -1712,7 +1846,7 @@ end
 -- The order is kept while you play it. It is made new when you pick the zone, press Re-plan, level up or
 -- change the filters. Each time you finish a stop it is also checked against a new one (CheckPlan).
 local currentStop
-local planCache = { key = nil, sig = nil, steps = nil }
+local planCache = { key = nil, sig = nil, steps = nil, number = 0 }
 -- A quest can want several things of the same name: which one is in it too.
 local function stepKey(x)
     local e = x.target and x.target.ents and x.target.ents[1]
@@ -1724,12 +1858,14 @@ QCG.StepKey = stepKey -- for World.lua
 -- where you left off, and not with what happens to be near: { order = { step, ... }, at = place, hub = { hub =
 -- place, spot = place, took = { [quest] = true } } }. A step is its stepKey, "|" and which of its places it is
 -- done at; a place is { map, x, y }; `hub` is the stop before the current one, if there were others there.
+local FORMULA = 2 -- goes up when routes are made in another way: an order saved before that isn't kept
 local function savedRoute(key)
     local who = UnitGUID and UnitGUID("player") or "?"
     QCG.db.routes = QCG.db.routes or {}
     local mine = QCG.db.routes[who] or {}
     QCG.db.routes[who] = mine
     mine[key] = mine[key] or {}
+    if mine[key].order and mine[key].made ~= FORMULA then mine[key].order = nil end
     return mine[key]
 end
 function QCG:SaveRoute()
@@ -1737,12 +1873,29 @@ function QCG:SaveRoute()
     local order = {}
     for i, x in ipairs(planCache.steps) do
         local place = ""
-        for n, sp in ipairs(x.kind == "do" and not x.errand and x.target.spots or {}) do
+        for n, sp in ipairs(x.kind == "do" and x.target.spots or {}) do
             if x.spot and sp.map == x.spot.map and sp.x == x.spot.x and sp.y == x.spot.y then place = n; break end
         end
         order[i] = stepKey(x) .. "|" .. place
     end
-    savedRoute(planCache.key).order = order
+    savedRoute(planCache.key).order, savedRoute(planCache.key).made = order, FORMULA
+end
+
+-- Whether you are past preparing and gathering in a guide: once you did something in its own zone.
+function QCG:GuideBegun(key)
+    local r = savedRoute(key)
+    if r.begun == nil and r.at then return "m" .. r.at[1] == key end -- from before this was kept
+    return r.begun or false
+end
+-- Whether you have been at the auction house for the guide. LeaveAuction: you have now, or skip it.
+function QCG:BeenToAuction()
+    local key = self.db.guideZone
+    return not key or savedRoute(key).shopped or false
+end
+function QCG:LeaveAuction()
+    if not self.db.guideZone or self:BeenToAuction() then return end
+    savedRoute(self.db.guideZone).shopped = true
+    self:Invalidate()
 end
 
 local function place(sp) return sp and sp.map and sp.x and { sp.map, sp.x, sp.y } or nil end
@@ -1797,6 +1950,8 @@ local function planSignature()
     return table.concat(parts, ",")
 end
 
+local think -- further down
+local WORTH_A_CHANGE, WORTH_YARDS = 0.01, 100 -- a new route is changed for one this much better
 -- `force`: true for a new route, "keep" to only leave out what is no longer in it.
 function QCG:GuidePlan(key, force)
     if not key or not self:GetGroups()[key] then return nil end
@@ -1818,43 +1973,79 @@ function QCG:GuidePlan(key, force)
         self.planWhy = kept and "none, it went on where you left off" or "made new"
         currentStop = nil
         planCache.last = not new and lastHub(key) or nil
+        planCache.number = planCache.number + 1
+        if not kept then think(self.THINK_ROUNDS, WORTH_A_CHANGE, WORTH_YARDS) end
     end
     return planCache.steps
 end
 
--- How far a list of steps is to walk, from where you are or go on from, and what its order costs (LEVEL_YARDS).
+-- How long a list of steps takes, from where you are or go on from, and what its order costs (LEVEL_YARDS).
 local function wayThrough(steps, from)
-    local far, at = 0, from or {}
+    local far, turn, at = 0, 0, from or {}
     if not from then at.cont, at.north, at.west = QCG:PlayerWorldPos() end
-    local n, turn = 0, 0
-    for _, x in ipairs(steps) do n = n + (countsAs(x) and 1 or 0) end
-    for _, x in ipairs(steps) do
-        local lvl = countsAs(x)
-        if lvl then -- those after it want to be higher, those before it lower
-            turn, n = turn + lvl * n, n - 1
-        end
+    local levels = {}
+    for i, x in ipairs(steps) do
+        levels[i] = countsAs(x)
+        for j = 1, levels[i] and i - 1 or 0 do turn = turn + math.max(0, levelCost(x, levels[i], steps[j], levels[j])) end
         if x.spot and x.spot.cont then
-            if at.cont then far = far + (distance(at, x.spot) or FAR) end
+            far = far + wayTo(at, x.spot)
             at = x.spot
         end
     end
-    return far, 2 * turn * QCG.LEVEL_YARDS
+    return far, turn
 end
 
--- After a stop: plans again from where you are, but only takes the new order if it is needed: what is
--- left to do isn't what was planned (a quest opened up, closed or was dropped), or the new way is
--- clearly better: shorter, or more in level order. Otherwise the steps you were shown stay as they are.
+-- Looks for a better route while the game goes on: a little in each frame, from where you are or go on from.
+-- It is taken when it saves `share` of the way and `yards`, unless something was done or changed meanwhile.
+-- `rounds`: see THINK_ROUNDS.
+local SLICE = 4 -- milliseconds a frame
+local function clock() return debugprofilestop and debugprofilestop() or 0 end
+local thinking -- the search going on
+function think(rounds, share, yards)
+    if not QCG.THINK_ROUNDS then return end
+    local key, from, plan, left = planCache.key, goOnFrom(planCache.key, true), planCache.number, #QCG:GuideSteps()
+    local assumed, travel, till = QCG.planAssumed, QCG.lastTravel, 0
+    local search = coroutine.create(function()
+        return QCG:BuildGuide(key, from, nil, { rounds = rounds, breathe = function()
+            if clock() > till then coroutine.yield() end
+        end })
+    end)
+    thinking = search
+    local function goOn()
+        if thinking ~= search or planCache.key ~= key or planCache.number ~= plan then return end
+        till = clock() + SLICE
+        local ok, new = coroutine.resume(search)
+        if not ok then thinking = nil; error(new, 0) end
+        if coroutine.status(search) ~= "dead" then C_Timer.After(0, goOn); return end
+        thinking = nil
+        local old = QCG:GuideSteps()
+        local before, turnBefore = wayThrough(old, from)
+        local after, turnAfter = wayThrough(new, from)
+        local gain = before + turnBefore - after - turnAfter
+        if #old ~= left or #new ~= left or gain <= math.max(before * share, yards) then
+            QCG.planAssumed, QCG.lastTravel = assumed, travel
+            return
+        end
+        planCache.steps, planCache.number = new, plan + 1
+        QCG.planWhy = string.format("%d yards better, %d of it less to travel", gain, before - after)
+        planCache.owed, currentStop = currentStop and currentStop.owed or planCache.owed, nil
+        planCache.last = lastHub(key)
+        QCG:Invalidate()
+    end
+    C_Timer.After(0, goOn)
+end
+
+-- After a stop: plans again if what is left to do isn't what was planned (a quest opened up, closed or was
+-- dropped). Otherwise the steps you were shown stay as they are, unless a clearly better way is found:
+-- quicker, or more in level order. Returns why it planned again.
 local BETTER, BETTER_YARDS = 0.2, 1000 -- of the way, and yards
 function QCG:CheckPlan()
     -- Where the game gives no position (in some instances), there is nothing to measure from.
     if not (planCache.steps and self:PlayerWorldPos()) then return end
-    local old, assumed, travel = self:GuideSteps(), self.planAssumed, self.lastTravel
-    local from = goOnFrom(planCache.key, true)
-    local new = self:BuildGuide(planCache.key, from)
-    local why
+    local assumed, why = self.planAssumed, nil
     local planned = {}
-    for _, x in ipairs(old) do planned[stepKey(x)] = true end
-    for _, x in ipairs(new) do
+    for _, x in ipairs(self:GuideSteps()) do planned[stepKey(x)] = true end
+    for _, x in ipairs(self:BuildGuide(planCache.key, nil, nil, "list")) do
         local k = stepKey(x)
         if not planned[k] then why = "something new to do: " .. self:Name(x.qid); break end
         planned[k] = nil
@@ -1862,18 +2053,13 @@ function QCG:CheckPlan()
     local gone = next(planned)
     if not why and gone then why = "no longer to do: " .. gone end
     if not why then
-        local before, turnBefore = wayThrough(old, from)
-        local after, turnAfter = wayThrough(new, from)
-        local gain = before + turnBefore - after - turnAfter
-        if gain > math.max(before * BETTER, BETTER_YARDS) then
-            why = string.format("%d yards better, %d of it less to walk", gain, before - after)
-        end
+        self.planAssumed = assumed
+        think(0, BETTER, BETTER_YARDS)
+        return
     end
-    if why then
-        planCache.steps, self.planWhy = new, why
-    else
-        self.planAssumed, self.lastTravel = assumed, travel
-    end
+    planCache.steps, planCache.number = self:BuildGuide(planCache.key, goOnFrom(planCache.key, true)), planCache.number + 1
+    self.planWhy = why
+    think(self.THINK_ROUNDS, WORTH_A_CHANGE, WORTH_YARDS)
     return why
 end
 
@@ -2005,7 +2191,11 @@ function QCG:CurrentStop()
             end
             return stop
         end
-        if not lost then savedRoute(key).at = place(stop.spot) or savedRoute(key).at end
+        if not lost then
+            local route = savedRoute(key)
+            route.begun = self:GuideBegun(key) or stop.spot.map ~= nil and "m" .. stop.spot.map == key
+            route.at = place(stop.spot) or route.at
+        end
         self:CheckPlan()
     end
     if key then self:GuidePlan(key) end -- now, so that what is put in order below stays
@@ -2171,7 +2361,7 @@ local function sectionsOf(steps, map)
                 local pin, off = pinFor(x, map)
                 if pin and off > FAR_OFF then here[#here + 1], one = pin, false end
                 local id = ents[1] and table.concat(ents, " ") or stepKey(x)
-                add(id, x.errand or howFor(x, target).icon, x, not one and here or nil, one and here[1] or nil)
+                add(id, howFor(x, target).icon, x, not one and here or nil, one and here[1] or nil)
                 if not one then byId[id].pin = byId[id].pin or pin end
                 if x.errand == "rare" then byId[id].paths = QCG:RarePaths(target.ents[1][2], map) end
             end
@@ -2280,31 +2470,50 @@ function QCG:UpdateGuideTarget()
 end
 
 ---------------------------------------------------------------------- prep
--- Item classes that can't be bought: quest items (12). Unknown class (-1) is left out too.
-local NOT_BUYABLE = { [12] = true, [-1] = true }
+-- Whether an item can be sold from one player to another. The game says so once it has loaded the item
+-- (not when it binds when picked up, or is a quest item); until then it goes by the class: not a quest item (12).
+local BINDS, BOUND = 14, { [1] = true, [4] = true } -- which value of GetItemInfo it is, and the kinds of binding
+local loading = {}
+local function tradable(id)
+    local item, get = QCG.Items[id], C_Item and C_Item.GetItemInfo or GetItemInfo
+    local binds = get and select(BINDS, get(id))
+    if type(binds) == "number" then return not BOUND[binds] end
+    if not loading[id] and C_Item and C_Item.RequestLoadItemDataByID then
+        loading[id] = true
+        C_Item.RequestLoadItemDataByID(id)
+    end
+    return item ~= nil and item[5] ~= 12 and item[5] ~= -1
+end
 
--- Items the remaining steps want collected that can be bought instead: { prep = itemID, count,
--- quests = {names}, vendor }. Left out once your bags hold enough.
+-- Items the steps need that can be bought instead of found: what an objective wants, what a quest starts from
+-- and what else it needs. { prep = itemID, count (nil when not known), quests = {names}, vendor }. Left out
+-- once your bags hold enough.
 function QCG:PrepItems(steps)
-    local need, order = {}, {}
+    local need, order, seen = {}, {}, {}
+    local function add(id, count, qid)
+        if not (self.Items[id] and tradable(id)) then return end
+        local e = need[id]
+        if not e then
+            local vendors = self.Items[id][6]
+            e = { prep = id, count = 0, quests = {}, vendor = vendors and vendors[1] }
+            need[id] = e
+            order[#order + 1] = e
+        end
+        e.count = e.count + (count or 1)
+        e.unknown = e.unknown or not count
+        e.quests[#e.quests + 1] = self:Name(qid)
+    end
     for _, x in ipairs(steps) do
-        local t = x.kind == "do" and x.target
-        local item = t and t.item and not self:Fetch(x.qid) and self.Items[t.item]
-        if item and not NOT_BUYABLE[item[5] or -1] then
-            local e = need[t.item]
-            if not e then
-                e = { prep = t.item, count = 0, quests = {}, vendor = item[6] and item[6][1] }
-                need[t.item] = e
-                order[#order + 1] = e
-            end
-            e.count = e.count + (t.count or 1)
-            e.quests[#e.quests + 1] = self:Name(x.qid)
+        local t = x.kind == "do" and x.target or x.starter
+        if t and t.item then add(t.item, t.count or 1, x.qid) end
+        if not x.errand and x.kind ~= "turnin" and not seen[x.qid] then
+            seen[x.qid] = true
+            for _, id in ipairs(self:Get(x.qid, "need") or {}) do add(id, nil, x.qid) end
         end
     end
     local out = {}
     for _, e in ipairs(order) do
-        local have = QCG:ItemCount(e.prep)
-        if have < e.count then out[#out + 1] = e end
+        if QCG:ItemCount(e.prep) < e.count then out[#out + 1] = e end
     end
     return out
 end
@@ -2549,6 +2758,7 @@ function QCG:StopLines(stop, current)
             giver = nil
             objectiveLines(x, function(line)
                 line.names = not line.done and x.target and targetNames(x, x.target) or nil
+                if x.errand == "auction" then line.names, line.note = { x.spot.label }, "What is on the list above" end
                 add(line)
             end)
         end
@@ -2836,6 +3046,12 @@ function QCG:SkipStep()
         self:UpdateGuideTarget()
         return
     end
+    if stop.steps[1].errand == "auction" then
+        self:LeaveAuction()
+        self:RefreshGuide()
+        self:UpdateGuideTarget()
+        return
+    end
     skip(unpack(stepQuests(stop)))
 end
 
@@ -3021,8 +3237,8 @@ function rowEnter(row)
     local hint = "Click: point the compass here"
     if line.prep then
         local e = line.prep
-        tt:AddLine("Buy " .. e.count .. " x " .. QCG:ItemName(e.prep), 1, 0.82, 0)
-        tt:AddLine("Handed in for: " .. table.concat(e.quests, ", "), 1, 1, 1, true)
+        tt:AddLine("Buy " .. (e.unknown and "" or e.count .. " x ") .. QCG:ItemName(e.prep), 1, 0.82, 0)
+        tt:AddLine("Needed for: " .. table.concat(e.quests, ", "), 1, 1, 1, true)
         tt:AddLine(e.vendor and ("Sold by " .. QCG:NpcName(e.vendor) .. ", or the Auction House") or "Auction House", 0.7, 0.7, 0.7, true)
         hint = e.vendor and "Click: point the compass at the vendor"
     elseif line.leg then
@@ -3108,6 +3324,8 @@ QCG.GuideRowEnter, QCG.GuideRowClick = rowEnter, rowClick -- for Buttons.lua
 local function createFrame()
     local replan = { icon = "refresh", onClick = function()
         if QCG.LookAgain then QCG:LookAgain() end
+        local route = savedRoute(QCG.db.guideZone or "")
+        route.begun, route.shopped = false, nil -- from the start: what is to be bought and gathered first
         planAgain()
     end }
     local skipInfo = { icon = SHEET, onClick = function() QCG:SkipStep() end }
@@ -3178,7 +3396,7 @@ local function createFrame()
     tip(frame.close, function(tt) tt:AddLine("Close") end)
     tip(replan.button, function(tt)
         tt:AddLine("Re-plan")
-        tt:AddLine("Works the route out again from where you are, and looks again for rares that weren't there.", 1, 1, 1, true)
+        tt:AddLine("Works the route out again from the start: what to buy, what to gather in other zones, then the zone. Looks again for rares that weren't there.", 1, 1, 1, true)
         tt:AddLine(string.format("Planned route: about %d yards. A step that names a zone is outside this one.", QCG.lastTravel or 0), 0.7, 0.7, 0.7, true)
     end)
     skipButton = skipInfo.button

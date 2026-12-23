@@ -241,7 +241,7 @@ local dataKB = collectgarbage("count") - before
 
 -- A stop's lines as the guide window shows them, checked: each has an icon we drew and its text.
 local GUIDE_ICONS = {}
-for name in ("talk accept turnin kill loot use explore destroy cross"):gmatch("%a+") do GUIDE_ICONS[name] = true end
+for name in ("talk accept turnin kill loot use explore destroy cross buy"):gmatch("%a+") do GUIDE_ICONS[name] = true end
 function stopText(stop, current)
     local out = {}
     for _, l in ipairs(ns.StopLines(ns, stop, current)) do
@@ -334,6 +334,13 @@ if pins[1] then
     pins[1]:OnMouseClickAction("LeftButton")
 end
 
+
+-- The auction house comes first in every guide that has something to buy. It has a test of its own below;
+-- until then you have been there.
+local rounds = QCG.THINK_ROUNDS -- the same for looking for a better route meanwhile
+QCG.THINK_ROUNDS = false
+local beenToAuction = QCG.BeenToAuction
+QCG.BeenToAuction = function() return true end
 
 -- The guide for a few zones: the step you're on is marked, and every action planned is on show once.
 for _, key in ipairs({ "m1436", "m1429", "m1433", "z717" }) do
@@ -778,7 +785,7 @@ for _, key in ipairs({ "m1429", "m1436", "m1433", "m1440", "m1449" }) do
             assert(#GameTooltip.lines > 0, "a line has no tooltip")
             f.scripts.OnClick(f, "RightButton")
             local sp = line.x and line.x.spot
-            if sp and sp.map then local at = QCG:GetTarget(); assert(at.map == sp.map and at.x == sp.x, "a click didn't move the arrow"); pointed = pointed + 1 end
+            if sp and sp.map and not line.choice then local at = QCG:GetTarget(); assert(at.map == sp.map and at.x == sp.x, "a click didn't move the arrow"); pointed = pointed + 1 end
         end
     end
 end
@@ -943,6 +950,7 @@ do
     end
     local wasWanted, area = QCG.WantedNear, QCG:ObjectiveTargets(7)[1]
     local spotNow, mob = area.spots[1], area.ents[1][2]
+    QCG:CurrentStop(); runTimers() -- the guide is done looking for a better route
     QCG.WantedNear = function() return { ["n" .. mob] = true, o55 = true } end
     here = { spotNow.map, spotNow.x + 30, spotNow.y }
     QCG:SetTarget(spotNow.map, spotNow.x, spotNow.y, "Kill", "", "guide", area)
@@ -1288,7 +1296,8 @@ do
 end
 
 -- A trip out of the zone before the end of the route is only made when it opens up something in the zone:
--- a quest done here and handed in elsewhere, with nothing after it here, is handed in at the end.
+-- a quest done here and handed in elsewhere, with nothing after it here, is handed in at the end. Unless the log is
+-- full: then a zone is visited to hand in all there is for it.
 do
     local zones, atEnd, away = 0, 0, 0
     for key in pairs(QCG:GetGroups()) do
@@ -1296,11 +1305,16 @@ do
         local steps = home and QCG:BuildGuide(key) or {}
         local lastHere = 0
         local function outside(x) return x.spot and x.spot.map and x.spot.map ~= home end
-        for i, x in ipairs(steps) do if not outside(x) then lastHere = i end end
+        for i, x in ipairs(steps) do if not outside(x) and not x.finishElsewhere then lastHere = i end end
         zones = zones + (home and 1 or 0)
         local turnin = {}
         for i, x in ipairs(steps) do if x.kind == "turnin" then turnin[x.qid] = i end end
+        local held, full = QCG:LogCount(), nil -- the map visited because the log was full
         for i, x in ipairs(steps) do
+            if held >= 40 then full = x.spot and x.spot.map end
+            if x.kind ~= "turnin" or x.spot and x.spot.map ~= full then full = nil end
+            held = held + (x.kind == "accept" and 1 or x.kind == "turnin" and -1 or 0)
+            assert(held <= 40, key .. ": more quests than the log holds")
             if x.kind == "turnin" and outside(x) then
                 if i > lastHere then atEnd = atEnd + 1
                 else
@@ -1314,7 +1328,7 @@ do
                         end
                         if needed then break end
                     end
-                    assert(needed, key .. ": leaves the zone to hand in " .. x.qid .. " " .. QCG:Name(x.qid) .. ", with nothing after it")
+                    assert(needed or full, key .. ": leaves the zone to hand in " .. x.qid .. " " .. QCG:Name(x.qid) .. ", with nothing after it")
                     away = away + 1
                 end
             end
@@ -1394,6 +1408,9 @@ do
         QCG:OpenGuide(key)
         goesOn(was, stop, key .. " after a log out")
     end
+    -- From here on you are past gathering quests in other zones: the steps are in the zone itself.
+    local begun = QCG.GuideBegun
+    QCG.GuideBegun = function() return true end
     -- A later objective whose mobs you walk among is done with the step you're on, until you leave them.
     local joined, left = 0, 0
     for _, key in ipairs({ "m1413", "m1434", "m1444", "m1446" }) do
@@ -1591,7 +1608,7 @@ do
             LOG, READY, FLAGGED, PINS = {}, {}, {}, {}
             QCG.db.show.places, QCG.db.show.rares = key == "m1452", key == "m1452"
             QCG:OpenGuide(key); QCG:GuidePlan(key, true)
-            for _ = 1, 40 do
+            for _ = 1, key == "m1452" and 120 or 40 do -- far enough to come to rares and places
                 NOW = NOW + 2
                 local id, m, sections = QCG:StepPlaces()
                 on = m
@@ -1661,6 +1678,7 @@ do
     io.write("joined on the spot: ", joined, ", left again: ", left, "\n")
     assert(right > wrong * 4, "not in level order: " .. right .. " right, " .. wrong .. " wrong")
     io.write("in level order: ", right, " of ", right + wrong, " pairs\n")
+    QCG.GuideBegun = begun
     C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = best, position
     LOG, READY, FLAGGED, DONE, BAGS = {}, {}, {}, {}, {}
     QCG:Resync(); runTimers()
@@ -1751,12 +1769,15 @@ do -- places to discover and rares to look for
     QCG.db.show.rares = true
     LOG, READY, FLAGGED = {}, {}, {}
     QCG:Resync(); runTimers()
+    local begun = QCG.GuideBegun
+    QCG.GuideBegun = function() return true end -- in the zone, no longer gathering elsewhere
     QCG:OpenGuide("m1429"); QCG:GuidePlan("m1429", true)
+    QCG.GuideBegun = begun
     local rare
     for _, x in ipairs(QCG:GuideSteps()) do if x.errand == "rare" then rare = x end end
     local npc = rare.target.ents[1][2]
     local current = QCG:CurrentStep()
-    here = { 1429, current.spot.x, current.spot.y }
+    here = { current.spot.map, current.spot.x, current.spot.y }
     UNITS.nameplate9 = { guid = "Creature-0-1-2-3-" .. npc .. "-0000ABCD" }
     fire("NAME_PLATE_UNIT_ADDED", "nameplate9")
     QCG:CheckErrands()
@@ -1783,5 +1804,122 @@ do -- places to discover and rares to look for
     QCG:RefreshGuide()
     QCG:UnskipQuest(rare.qid)
     QCG.db.show.rares = false
+    C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = best, position
+end
+
+do -- how a guide begins: the auction house, then other zones, then the zone; and better routes found meanwhile
+    QCG.BeenToAuction = beenToAuction
+    local best, position = C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition
+    local here = { 1453, 55, 55 }
+    C_Map.GetBestMapForUnit = function() return here[1] end
+    C_Map.GetPlayerMapPosition = function() return vec(here[2] / 100, here[3] / 100) end
+    LOG, READY, FLAGGED, BAGS = {}, {}, {}, {}
+    QCG.db.routes = nil
+    QCG:Resync(); runTimers()
+    local shops, bought, gathered = 0, 0, 0
+    for _, key in ipairs({ "m1434", "m1452", "m1443", "m1444" }) do
+        QCG:OpenGuide(key); QCG:GuidePlan(key, true)
+        local steps = QCG:GuideSteps()
+        local lists = 0
+        for _, e in ipairs(QCG:PrepItems(steps)) do if not e.vendor then lists = lists + 1 end end
+        assert((steps[1].errand == "auction") == (lists > 0), key .. ": something to buy, but not first, or nothing and yet")
+        if lists > 0 then
+            shops, bought = shops + 1, bought + lists
+            local stop = QCG:CurrentStop()
+            local lines = QCG:StopLines(stop, true)
+            assert(#lines == 1 and lines[1].text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") == "Buy at the auction house", "not a line of its own: " .. tostring(lines[1] and lines[1].text))
+            QCG:RefreshGuide()
+            GameTooltip:SetOwner(); QCG:QuestTooltip(GameTooltip, "auction")
+            assert(#GameTooltip.lines > 1, "nothing about what to buy")
+            -- Everything in the bags: no need to go.
+            local bags = BAGS
+            BAGS = setmetatable({}, { __index = function() return 1000 end })
+            fire("BAG_UPDATE_DELAYED"); runTimers(); QCG:GuidePlan(key, true)
+            for _, x in ipairs(QCG:GuideSteps()) do assert(x.errand ~= "auction", "nothing left to buy, but sent there") end
+            BAGS = bags
+            fire("BAG_UPDATE_DELAYED"); runTimers(); QCG:GuidePlan(key, true)
+            assert(QCG:GuideSteps()[1].errand == "auction")
+            fire("AUCTION_HOUSE_CLOSED"); runTimers()
+            assert(QCG:BeenToAuction() and QCG:CurrentStep().errand ~= "auction", "been there, and sent again")
+        end
+        -- Other zones first; once something was done in the zone itself, it goes on from there.
+        local first = QCG:CurrentStep()
+        assert(not QCG:GuideBegun(key), key .. " begun, with nothing done")
+        if first.spot.map ~= tonumber(key:sub(2)) then
+            gathered = gathered + 1
+            for _ = 1, 200 do
+                local x -- one in a dungeon has no place on a map
+                for _, y in ipairs((QCG:CurrentStop() or { steps = {} }).steps) do
+                    if not x and not y.optional and not QCG:StepDone(y) then x = y end
+                end
+                if not x or QCG:GuideBegun(key) then break end
+                if x.spot and x.spot.map then here = { x.spot.map, x.spot.x, x.spot.y } end
+                if x.errand then QCG.SkipInGuide(x.qid)
+                elseif x.kind == "accept" then LOG[#LOG + 1] = x.qid
+                elseif x.fetch then BAGS[x.target.item] = x.target.count
+                elseif x.kind == "do" then READY[x.qid] = true
+                else
+                    for n, q in ipairs(LOG) do if q == x.qid then table.remove(LOG, n); break end end
+                    FLAGGED[x.qid] = true; fire("QUEST_TURNED_IN", x.qid)
+                end
+                fire("QUEST_LOG_UPDATE"); runTimers()
+            end
+            assert(QCG:GuideBegun(key), key .. " played into the zone, but not begun")
+        end
+        -- Taken off in the settings: gone at once.
+        QCG.db.show.elite = false; QCG:GuidePlan(key)
+        for _, x in ipairs(QCG:GuideSteps()) do
+            local why = x.why or ""
+            assert(x.kind ~= "accept" or QCG:CategoryShown(x.qid) or why:find("^Breadcrumb") or why:find("^Closed by") or why:find("^Only while"),
+                "switched off, but in the guide: " .. tostring(x.qid))
+        end
+        QCG.db.show.elite = true
+        LOG, READY, FLAGGED, BAGS, here = {}, {}, {}, {}, { 1453, 55, 55 }
+        QCG:Resync(); runTimers()
+    end
+    assert(shops > 1 and gathered > 1, "nothing bought or gathered: " .. shops .. ", " .. gathered)
+
+    -- A better route is looked for a little in each frame, and taken only if it is one; what comes before
+    -- another step stays before it.
+    local ms, frames, better, guides = 0, 0, 0, 0
+    debugprofilestop = function() ms = ms + 1; return ms end -- each look at the clock is a millisecond
+    QCG.THINK_ROUNDS = 1
+    local function inOrder(key)
+        local at = {}
+        for i, x in ipairs(QCG:GuideSteps()) do if not x.errand and not at[x.kind .. x.qid] then at[x.kind .. x.qid] = i end end
+        for k, i in pairs(at) do
+            local kind, qid = k:match("^(%l+)(%d+)$")
+            if kind == "turnin" then assert((at["accept" .. qid] or 0) < i, key .. ": handed in before it is taken: " .. qid) end
+            if kind == "accept" then
+                for _, p in ipairs(QCG:Get(tonumber(qid), "pre_all") or {}) do
+                    assert((at["turnin" .. p] or 0) < i, key .. ": " .. qid .. " before " .. p)
+                end
+            end
+        end
+    end
+    for _, key in ipairs({ "m1420", "m1435", "m1441", "m1418", "m1419", "m1431", "m1439" }) do
+        if better > 0 then break end
+        guides = guides + 1
+        QCG:OpenGuide(key); QCG:GuidePlan(key, true)
+        local n = #QCG:GuideSteps()
+        while #timers > 0 do frames = frames + 1; table.remove(timers, 1)() end
+        assert(#QCG:GuideSteps() == n, key .. ": the better route has other steps")
+        inOrder(key)
+        if (QCG.planWhy or ""):find("yards better") then better = better + 1 end
+        -- Something changes while it looks: that search is dropped.
+        QCG:GuidePlan(key, true)
+        table.remove(timers, 1)()
+        local x
+        for _, y in ipairs(QCG:GuideSteps()) do if not x and not y.errand then x = y end end
+        QCG.SkipInGuide(x.qid)
+        while #timers > 0 do table.remove(timers, 1)() end
+        for _, y in ipairs(QCG:GuideSteps()) do assert(y.qid ~= x.qid, "an old search brought back what was skipped") end
+        QCG:UnskipQuest(x.qid); runTimers()
+    end
+    assert(better > 0, "no better route taken")
+    assert(frames > 100, "looked for a better route all at once: " .. frames)
+    io.write("prepared for ", shops, " guides, ", bought, " things to buy; gathered elsewhere for ", gathered,
+        "; better routes found for ", better, " of ", guides, " guides, in ", frames, " frames\n")
+    QCG.THINK_ROUNDS, debugprofilestop = rounds, nil
     C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = best, position
 end

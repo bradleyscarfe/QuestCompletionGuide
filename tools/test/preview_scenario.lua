@@ -9,6 +9,7 @@ QCG:GuidePlan(key, true); QCG:RefreshGuide()
 for _ = 1, 40 do
     local stop = QCG:CurrentStop()
     if not stop then break end
+    if stop.steps[1].errand == "auction" then QCG:LeaveAuction(); stop = QCG:CurrentStop() end
     local n = 0
     for _, x in ipairs(stop.steps) do if not x.optional then n = n + 1 end end
     for _, x in ipairs(stop.steps) do
