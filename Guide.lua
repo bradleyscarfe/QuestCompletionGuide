@@ -2098,18 +2098,36 @@ local function isMain(stop, x)
     return not x.optional or x.there and stop.steps[1] and gathers(stop.steps[1])
 end
 
--- What the maps show of the step you're on (Map.lua): the places to search for its objectives that are
--- spread out, and marks where one person, mob or object is: { x, y, cont, north, west, icon, title }, with
--- the guide's icons. The key says whether that changed; nil when there is nothing to show.
+-- Which color each line of the step you're on has, on the maps and in the guide: [step key] = a number for
+-- QCG.LineColor. Lines with the same mobs share one. None when they would all have the same.
+function QCG:LineColors(stop)
+    local of, seen, n = {}, {}, 0
+    for _, x in ipairs(stop and stop.steps or {}) do
+        local target = x.target or x.starter
+        if target and not isTalk(x) and not x.errand and isMain(stop, x) then
+            local ents = {}
+            for i, e in ipairs(target.ents or {}) do ents[i] = e[1] .. e[2] end
+            table.sort(ents)
+            local mobs = ents[1] and table.concat(ents, " ") or stepKey(x)
+            if not seen[mobs] then n = n + 1; seen[mobs] = n end
+            of[stepKey(x)] = seen[mobs]
+        end
+    end
+    return n > 1 and of or {}
+end
+
+-- What the maps show of the step you're on (Map.lua): for each color the places to search for objectives that
+-- are spread out, { color, spots }, and marks where one person, mob or object is: { x, y, cont, north, west,
+-- icon, title, color }, with the guide's icons. The key says whether that changed; nil when there is nothing to show.
 local ONE_PLACE = 30 -- yards: this near each other, spawns are one place
 function QCG:StepPlaces()
     local stop = frame and frame:IsShown() and self.db.guideZone and self:CurrentStop()
     if not stop then return end
-    local places, marks = {}, {}
-    local function mark(sp, icon, title)
+    local places, marks, colors = {}, {}, self:LineColors(stop)
+    local function mark(sp, icon, title, color)
         if not (sp and sp.map and sp.cont) then return end
         for _, m in ipairs(marks) do if distance(m, sp) < 5 then return end end
-        marks[#marks + 1] = { x = sp.x, y = sp.y, cont = sp.cont, north = sp.north, west = sp.west, icon = icon, title = title }
+        marks[#marks + 1] = { x = sp.x, y = sp.y, cont = sp.cont, north = sp.north, west = sp.west, icon = icon, title = title, color = color }
     end
     local legs, flying = self:TravelNow()
     local leg = legs[1]
@@ -2140,11 +2158,14 @@ function QCG:StepPlaces()
                 end
             end
             if #here > 0 then
-                key = key .. " " .. stepKey(x)
+                local color, line = colors[stepKey(x)], nil
+                key = key .. " " .. stepKey(x) .. "#" .. (color or "")
                 if one then
-                    mark(here[1], howFor(x, target).icon, howFor(x, target).names[1] or target.name)
+                    mark(here[1], howFor(x, target).icon, howFor(x, target).names[1] or target.name, color)
                 else
-                    for _, sp in ipairs(here) do places[#places + 1] = sp end
+                    for _, l in ipairs(places) do if l.color == (color or 1) then line = l end end
+                    if not line then line = { color = color or 1, spots = {} }; places[#places + 1] = line end
+                    for _, sp in ipairs(here) do line.spots[#line.spots + 1] = sp end
                 end
             end
         end
@@ -2386,6 +2407,7 @@ end
 -- `current`: the stop you're on, which has notes too.
 function QCG:StopLines(stop, current)
     local lines, giver = {}, nil
+    local colors = current and self:LineColors(currentStop) or {}
     -- The quests to choose between, under the other lines of the one who gives it. A click picks one.
     local toChoose = {}
     local function choices()
@@ -2438,6 +2460,7 @@ function QCG:StopLines(stop, current)
         local function add(line)
             line.x, line.under = x, giver ~= nil or nil
             line.names = line.names or giver and giver.names
+            line.color = colors[stepKey(x)]
             lines[#lines + 1] = line
             return line
         end
@@ -2793,7 +2816,8 @@ local function fillLine(row, line, active)
     end
     if line.icon then
         setIcon(row.icon, line.icon)
-        Widget.SetColor(row.icon, active and COLORS.accent or COLORS.textMuted)
+        local own = active and line.color and Widget.MixColors(QCG.LineColor(line.color), COLORS.text, 0.35) -- light enough on navy
+        Widget.SetColor(row.icon, own or active and COLORS.accent or COLORS.textMuted)
     end
     if line.giver then
         row.name:SetPoint("LEFT", TEXT_X, 0)

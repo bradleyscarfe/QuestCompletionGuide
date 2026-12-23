@@ -196,11 +196,18 @@ local function outline(places, mapWidth)
     return contour(inside, step)
 end
 
--- The step's area: { key, map, cont, lines = the shape's outline or nil, marks }, or nil. `area` is it as the
--- maps show it: nothing when that is turned off. The radar goes by `step` either way.
+-- The step's area: { key, map, cont, shapes, marks }, or nil. Each line of the step has a shape of its own,
+-- { lines = its outline, color }. `area` is it as the maps show it: nothing when that is turned off. The radar
+-- goes by `step` either way.
 local area, step
--- The shape's color on both maps. Blue, as the world map is tan itself.
-local AREA = { 0.1, 0.4, 0.92, 0.45 }
+-- The colors of a step's lines, the same on both maps and on the line's icon in the guide (Guide.lua). They
+-- have to tell apart on the tan of the world map and on green. Red is for the rares.
+local LINE_COLORS = { { 0.1, 0.4, 0.92 }, { 0.8, 0.05, 0.68 }, { 0, 0.55, 0.2 }, { 1, 0.86, 0.1 }, { 0, 0.72, 0.78 }, { 0.36, 0.16, 0.62 } }
+local FILL = 0.45 -- how much of an area's color covers the map
+function QCG.LineColor(n, alpha)
+    local c = LINE_COLORS[(n - 1) % #LINE_COLORS + 1]
+    return { c[1], c[2], c[3], alpha or 1 }
+end
 
 -- Reads the step again. Whether what the maps show changed.
 local readStep
@@ -220,7 +227,10 @@ function readStep()
         local cont, bottom, right = QCG:WorldPos(map, 100, 100)
         if bottom then
             step = { key = key, map = map, cont = cont, top = top, left = left, height = top - bottom, width = left - right, marks = marks }
-            if #places > 0 then step.lines = outline(places, step.width) end
+            step.shapes = {}
+            for i, line in ipairs(places) do
+                step.shapes[i] = { lines = outline(line.spots, step.width), color = QCG.LineColor(line.color, FILL) }
+            end
         end
     end
 end
@@ -231,19 +241,24 @@ end
 local LEAVE, AT_MARK = 15, 40 -- yards
 function QCG:InShape(was)
     readStep()
-    if not (step and step.lines) then return nil end
+    if not (step and step.shapes[1]) then return nil end
     local cont, north, west = self:PlayerWorldPos()
     local inside, near = false, false
     if cont ~= step.cont then -- on another continent, or the game doesn't say where you are: the first one
-        return false, { cont = step.cont, north = step.lines[1][1], west = step.lines[1][2] }
+        local first = step.shapes[1].lines[1]
+        return false, { cont = step.cont, north = first[1], west = first[2] }
     end
     local best, bestN, bestW = math.huge, nil, nil
-    for _, l in ipairs(step.lines) do
-        local n1, w1, n2, w2 = l[1], l[2], l[3], l[4]
-        -- Inside is where a line due west crosses the outline an odd number of times.
-        if (n1 > north) ~= (n2 > north) and w1 + (w2 - w1) * (north - n1) / (n2 - n1) > west then inside = not inside end
-        local away = (n1 - north) ^ 2 + (w1 - west) ^ 2
-        if away < best then best, bestN, bestW = away, n1, w1 end
+    for _, shape in ipairs(step.shapes) do
+        local within = false
+        for _, l in ipairs(shape.lines) do
+            local n1, w1, n2, w2 = l[1], l[2], l[3], l[4]
+            -- Inside is where a line due west crosses the outline an odd number of times.
+            if (n1 > north) ~= (n2 > north) and w1 + (w2 - w1) * (north - n1) / (n2 - n1) > west then within = not within end
+            local away = (n1 - north) ^ 2 + (w1 - west) ^ 2
+            if away < best then best, bestN, bestW = away, n1, w1 end
+        end
+        inside = inside or within
     end
     if was and best < LEAVE * LEAVE then near = true end
     for _, m in ipairs(step.marks) do
@@ -265,8 +280,8 @@ local function drawIcon(frame, icon, size, color)
     Widget.SetColor(frame.icon, color or { 1, 1, 1, 1 })
 end
 
--- A layer draws shapes with rows of its color, and paths with lines.
-local function newLayer(frame, color) return { frame = frame, color = color, rows = {}, lines = {}, usedRows = 0, usedLines = 0 } end
+-- A layer draws shapes with rows, and paths with lines.
+local function newLayer(frame) return { frame = frame, rows = {}, lines = {}, usedRows = 0, usedLines = 0 } end
 
 local function startLayer(layer) layer.usedRows, layer.usedLines = 0, 0 end
 
@@ -277,7 +292,7 @@ local function endLayer(layer)
     layer.shownRows, layer.shownLines = layer.usedRows, layer.usedLines
 end
 
-local function addRow(layer, point, x, y, width, height)
+local function addRow(layer, color, point, x, y, width, height)
     local n = layer.usedRows + 1
     layer.usedRows = n
     local tex = layer.rows[n]
@@ -285,14 +300,14 @@ local function addRow(layer, point, x, y, width, height)
         tex = layer.frame:CreateTexture(nil, "ARTWORK")
         layer.rows[n] = tex
     end
-    tex:SetColorTexture(unpack(layer.color))
+    tex:SetColorTexture(unpack(color))
     tex:ClearAllPoints()
     tex:SetPoint("TOPLEFT", layer.frame, point, x, y)
     tex:SetSize(width, height)
     tex:Show()
 end
 
-local function addLine(layer, point, x1, y1, x2, y2, thick)
+local function addLine(layer, color, point, x1, y1, x2, y2, thick)
     if not layer.frame.CreateLine then return end
     local n = layer.usedLines + 1
     layer.usedLines = n
@@ -302,38 +317,65 @@ local function addLine(layer, point, x1, y1, x2, y2, thick)
         layer.lines[n] = line
     end
     line:SetThickness(thick)
-    line:SetColorTexture(unpack(layer.color))
+    line:SetColorTexture(unpack(color))
     line:SetStartPoint(point, layer.frame, x1, y1)
     line:SetEndPoint(point, layer.frame, x2, y2)
     line:Show()
 end
 
--- Draws one shape. `place` turns a world position into x, y from `point` of the frame (y up). `span` gives
--- the first and last x that show at a height, or nil.
-local function drawShape(layer, lines, point, rowHeight, place, span)
-    local rows, low, high = {}, nil, nil
+-- Where a shape's outline crosses the middle of each row: rows[r] = { x, x, ... } in order, inside between
+-- every other two.
+local function crossings(lines, rowHeight, place)
+    local rows = {}
     for _, l in ipairs(lines) do
         local x1, y1 = place(l[1], l[2])
         local x2, y2 = place(l[3], l[4])
         local bottom, top = math.min(y1, y2), math.max(y1, y2)
-        -- Each row's middle is inside between every other crossing.
         for r = math.ceil(bottom / rowHeight - 0.5), math.ceil(top / rowHeight - 0.5) - 1 do
             local t = ((r + 0.5) * rowHeight - y1) / (y2 - y1)
             local row = rows[r]
             if not row then row = {}; rows[r] = row end
             row[#row + 1] = x1 + (x2 - x1) * t
-            low, high = math.min(low or r, r), math.max(high or r, r)
         end
     end
+    for _, row in pairs(rows) do table.sort(row) end
+    return rows
+end
+
+local STRIPE = 4 -- rows
+
+-- Draws shapes, in stripes of their colors where they lie over each other. `place` turns a world position into
+-- x, y from `point` of the frame (y up). `span` gives the first and last x that show at a height, or nil.
+-- `shift`: how many rows the ground has moved, so the stripes stay on it.
+local function drawShapes(layer, shapes, point, rowHeight, place, span, shift)
+    local all, low, high = {}, nil, nil
+    for i, shape in ipairs(shapes) do
+        all[i] = crossings(shape.lines, rowHeight, place)
+        for r in pairs(all[i]) do low, high = math.min(low or r, r), math.max(high or r, r) end
+    end
     for r = low or 1, high or 0 do
-        local row = rows[r]
-        local from, to = -math.huge, math.huge
-        if span then from, to = span((r + 0.5) * rowHeight) end
-        if row and from then
-            table.sort(row)
-            for i = 1, #row - 1, 2 do
-                local x1, x2 = math.max(row[i], from), math.min(row[i + 1], to)
-                if x2 > x1 then addRow(layer, point, x1, (r + 1) * rowHeight, x2 - x1, rowHeight) end
+        local from, to = span((r + 0.5) * rowHeight)
+        if from then
+            -- The row is cut wherever a shape begins or ends.
+            local cuts = {}
+            for i = 1, #shapes do
+                for _, x in ipairs(all[i][r] or {}) do cuts[#cuts + 1] = math.max(from, math.min(to, x)) end
+            end
+            table.sort(cuts)
+            local color, start
+            for c = 1, #cuts do
+                local x, over = cuts[c], {}
+                local middle = cuts[c + 1] and (x + cuts[c + 1]) / 2
+                for i, shape in ipairs(cuts[c + 1] and cuts[c + 1] > x and shapes or {}) do
+                    local row, within = all[i][r] or {}, false
+                    for _, edge in ipairs(row) do if edge < middle then within = not within end end
+                    if within then over[#over + 1] = shape.color end
+                end
+                local now = over[1] and over[math.floor((r + (shift or 0)) / STRIPE) % #over + 1]
+                if now ~= color and (cuts[c + 1] ~= x) then
+                    if color and x > start then addRow(layer, color, point, start, (r + 1) * rowHeight, x - start, rowHeight) end
+                    color, start = now, x
+                end
             end
         end
     end
@@ -355,13 +397,13 @@ function AreaPin:OnAcquired(shown)
     local width, height = canvas:GetSize()
     self:SetSize(width, height)
     self:SetPosition(0.5, 0.5)
-    self.layer = self.layer or newLayer(self, AREA)
+    self.layer = self.layer or newLayer(self)
     startLayer(self.layer)
     local function place(north, west)
         return (shown.left - west) / shown.width * width, (north - shown.top) / shown.height * height
     end
     local function span(y) if y < 0 and y > -height then return 0, width end end
-    drawShape(self.layer, shown.lines, "TOPLEFT", height / 330, place, span)
+    drawShapes(self.layer, shown.shapes, "TOPLEFT", height / 330, place, span)
     endLayer(self.layer)
 end
 
@@ -380,7 +422,7 @@ function StepPin:OnAcquired(mark)
     self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI", 1)
     self:SetScalingLimits(1, 1.0, 1.2)
     self:SetPosition(mark.x / 100, mark.y / 100)
-    drawIcon(self, mark.icon, 20)
+    drawIcon(self, mark.icon, 20, mark.color and QCG.LineColor(mark.color))
 end
 
 function StepPin:OnMouseEnter()
@@ -403,7 +445,7 @@ function AreaProvider:RefreshAllData()
     self:RemoveAllData()
     readArea()
     if not area or self:GetMap():GetMapID() ~= area.map then return end
-    if area.lines then self:GetMap():AcquirePin(AREA_TEMPLATE, area) end
+    if area.shapes[1] then self:GetMap():AcquirePin(AREA_TEMPLATE, area) end
     for _, m in ipairs(area.marks) do
         if m.x >= 0 and m.x <= 100 and m.y >= 0 and m.y <= 100 then self:GetMap():AcquirePin(STEP_TEMPLATE, m) end
     end
@@ -411,9 +453,10 @@ end
 if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataProvider(AreaProvider) end
 
 ---------------------------------------------------------------------- places to discover, and rares
--- On the world map whatever the step is, until they are done (QCG:WorldMarks in World.lua). A rare has its icon where
--- it spawns, a smaller one where else it can, and a line along the way it patrols.
-local COLOR = { place = { 0.1, 0.4, 0.92, 1 }, rare = { 0.8, 0.12, 0.1, 1 } }
+-- On the world map whatever the step is, until they are done (QCG:WorldMarks in World.lua). A rare has one icon,
+-- and a line along the way it patrols. Where else it can be shows, smaller, while you point at the icon.
+-- Dark like the ink of the map, so a place isn't taken for one of the step's colors.
+local COLOR = { place = { 0.1, 0.11, 0.18, 1 }, rare = { 0.8, 0.12, 0.1, 1 } }
 local WORLD_ICON, WORLD_SPOT = 17, 11
 
 QuestCompletionGuidePathPinMixin = CreateFromMixins(MapCanvasPinMixin)
@@ -430,7 +473,7 @@ function PathPin:OnAcquired(marks)
     local width, height = self:GetMap():GetCanvas():GetSize()
     self:SetSize(width, height)
     self:SetPosition(0.5, 0.5)
-    self.layer = self.layer or newLayer(self, COLOR.rare)
+    self.layer = self.layer or newLayer(self)
     startLayer(self.layer)
     local thick = height / 300
     for _, mark in ipairs(marks) do
@@ -438,7 +481,7 @@ function PathPin:OnAcquired(marks)
             for i = 1, #path - 3, 2 do
                 local x1, y1 = path[i] / 100 * width, -path[i + 1] / 100 * height
                 local x2, y2 = path[i + 2] / 100 * width, -path[i + 3] / 100 * height
-                addLine(self.layer, "TOPLEFT", x1, y1, x2, y2, thick)
+                addLine(self.layer, COLOR.rare, "TOPLEFT", x1, y1, x2, y2, thick)
             end
         end
     end
@@ -450,13 +493,26 @@ local WorldPin = QuestCompletionGuideWorldPinMixin
 local WORLD_TEMPLATE = "QuestCompletionGuideWorldPinTemplate"
 WorldPin.CheckMouseButtonPassthrough = StepPin.CheckMouseButtonPassthrough
 
--- `spot`: one of the other places a rare can be; without it the mark's own.
-function WorldPin:OnAcquired(mark, spot)
-    self.mark, self.spot = mark, spot or mark
+function WorldPin:OnAcquired(mark)
+    self.mark = mark
     self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
     self:SetScalingLimits(1, 1.0, 1.2)
-    self:SetPosition(self.spot.x / 100, self.spot.y / 100)
-    drawIcon(self, mark.kind, spot and WORLD_SPOT or WORLD_ICON, COLOR[mark.kind])
+    self:SetPosition(mark.x / 100, mark.y / 100)
+    drawIcon(self, mark.kind, WORLD_ICON, COLOR[mark.kind])
+end
+
+-- One of the other places the rare you point at can be.
+QuestCompletionGuideSpotPinMixin = CreateFromMixins(MapCanvasPinMixin)
+local SpotPin = QuestCompletionGuideSpotPinMixin
+local SPOT_TEMPLATE = "QuestCompletionGuideSpotPinTemplate"
+
+function SpotPin:CheckMouseButtonPassthrough() end -- it takes no mouse
+
+function SpotPin:OnAcquired(spot)
+    self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI")
+    self:SetScalingLimits(1, 1.0, 1.2)
+    self:SetPosition(spot.x / 100, spot.y / 100)
+    drawIcon(self, "rare", WORLD_SPOT, COLOR.rare)
 end
 
 function WorldPin:OnMouseEnter()
@@ -470,13 +526,17 @@ function WorldPin:OnMouseEnter()
     end
     tt:AddLine("Click: waypoint here", 0.5, 0.5, 0.5)
     tt:Show()
+    for _, spot in ipairs(self.mark.spots or {}) do self:GetMap():AcquirePin(SPOT_TEMPLATE, spot) end
 end
 
-function WorldPin:OnMouseLeave() GameTooltip:Hide() end
+function WorldPin:OnMouseLeave()
+    GameTooltip:Hide()
+    if self:GetMap() then self:GetMap():RemoveAllPinsByTemplate(SPOT_TEMPLATE) end
+end
 
 function WorldPin:OnMouseClickAction(button)
     if button ~= "LeftButton" then return end
-    QCG:SetWaypoint(self:GetMap():GetMapID(), self.spot.x, self.spot.y, QCG:ErrandName(self.mark.id))
+    QCG:SetWaypoint(self:GetMap():GetMapID(), self.mark.x, self.mark.y, QCG:ErrandName(self.mark.id))
 end
 
 local WorldProvider = CreateFromMixins(MapCanvasDataProviderMixin)
@@ -484,6 +544,7 @@ function WorldProvider:RemoveAllData()
     if not self:GetMap() then return end
     self:GetMap():RemoveAllPinsByTemplate(PATH_TEMPLATE)
     self:GetMap():RemoveAllPinsByTemplate(WORLD_TEMPLATE)
+    self:GetMap():RemoveAllPinsByTemplate(SPOT_TEMPLATE)
 end
 function WorldProvider:RefreshAllData()
     if not self:GetMap() then return end
@@ -492,9 +553,6 @@ function WorldProvider:RefreshAllData()
     local marks, patrol = QCG:WorldMarks(self:GetMap():GetMapID()), false
     for _, mark in ipairs(marks) do patrol = patrol or mark.paths ~= nil end
     if patrol then self:GetMap():AcquirePin(PATH_TEMPLATE, marks) end
-    for _, mark in ipairs(marks) do -- the large icons over the small
-        for _, spot in ipairs(mark.spots or {}) do self:GetMap():AcquirePin(WORLD_TEMPLATE, mark, spot) end
-    end
     for _, mark in ipairs(marks) do self:GetMap():AcquirePin(WORLD_TEMPLATE, mark) end
 end
 if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataProvider(WorldProvider) end
@@ -564,7 +622,7 @@ local function drawMinimap()
         if y < top and y > bottom then return -half, half end
     end
     startLayer(mini)
-    if area.lines then drawShape(mini, area.lines, "CENTER", ROW, place, span) end
+    drawShapes(mini, area.shapes, "CENTER", ROW, place, span, math.floor(north * scale / ROW))
     endLayer(mini)
     for i = 1, math.max(#area.marks, #minis) do
         local m, f = area.marks[i], minis[i]
@@ -583,7 +641,7 @@ local function drawMinimap()
         if on then
             f:ClearAllPoints()
             f:SetPoint("CENTER", mini.frame, "CENTER", x, y)
-            drawIcon(f, m.icon, MINI)
+            drawIcon(f, m.icon, MINI, m.color and QCG.LineColor(m.color))
         end
     end
 end
@@ -606,7 +664,7 @@ updater:SetScript("OnUpdate", function(_, elapsed)
             frame:SetAllPoints()
             frame:SetFrameLevel(Minimap:GetFrameLevel() + 1)
             frame:SetAlpha(0)
-            mini = newLayer(frame, AREA)
+            mini = newLayer(frame)
         end
         drawMinimap()
     end)

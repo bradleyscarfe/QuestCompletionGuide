@@ -368,7 +368,8 @@ do
     local map; map = { GetMapID = function() return 1429 end, GetCanvas = function() return canvas end, RemoveAllPinsByTemplate = function() got = {} end,
         AcquirePin = function(_, template, ...)
             local pin = newObj("Frame")
-            for k, v in pairs(template:find("Path") and QuestCompletionGuidePathPinMixin or QuestCompletionGuideWorldPinMixin) do pin[k] = v end
+            for k, v in pairs(template:find("Path") and QuestCompletionGuidePathPinMixin
+                or template:find("Spot") and QuestCompletionGuideSpotPinMixin or QuestCompletionGuideWorldPinMixin) do pin[k] = v end
             pin.GetMap = function() return map end
             pin.UseFrameLevelType, pin.SetScalingLimits = function() end, function() end
             pin.SetPosition = function(_, x, y) assert(x >= 0 and x <= 1 and y >= 0 and y <= 1) end
@@ -380,17 +381,20 @@ do
     local real = provider.owningMap
     provider.owningMap = map
     provider:RefreshAllData()
-    local icons = 0
-    for _, pin in ipairs(got) do
+    local icons, spots, last = 0, 0, got[#got]
+    for _, pin in ipairs({ unpack(got) }) do
         if pin.mark then
+            got = {}
             GameTooltip:SetOwner(); pin:OnMouseEnter()
-            assert(#GameTooltip.lines > 1)
-            if pin.spot == pin.mark then icons = icons + 1 end
+            assert(#GameTooltip.lines > 1 and #got == #(pin.mark.spots or {}), "pointing at a rare doesn't show where else it can be")
+            icons, spots = icons + 1, spots + #got
+            pin:OnMouseLeave()
+            assert(#got == 0)
         end
     end
-    assert(icons == #QCG:WorldMarks(1429))
-    got[#got]:OnMouseClickAction("LeftButton")
-    assert(QCG:GetTarget() and QCG:GetTarget().x == got[#got].spot.x, "a click on an icon sets no waypoint")
+    assert(icons == #QCG:WorldMarks(1429) and spots > 0)
+    last:OnMouseClickAction("LeftButton")
+    assert(QCG:GetTarget() and QCG:GetTarget().x == last.mark.x, "a click on an icon sets no waypoint")
     QCG:ClearTarget()
     provider.owningMap = real
 end
@@ -1529,12 +1533,22 @@ do
     end
     QuestCompletionGuideGuide:Show()
     local areas, places, icons, seen = 0, 0, {}, nil
+    local several = 0
     local inShape = { 0, 0, 0 } -- spots tried, inside, and where the radar and the map differ
     for _, key in ipairs({ "m1413", "m1434", "m1444", "m1446" }) do
         LOG, READY, FLAGGED = {}, {}, {}
         QCG:OpenGuide(key); QCG:GuidePlan(key, true)
         for _ = 1, 40 do
-            local id, map, step, marks = QCG:StepPlaces()
+            local id, map, byLine, marks = QCG:StepPlaces()
+            local step = {} -- every place, of whichever line
+            for _, line in ipairs(byLine or {}) do
+                assert(QCG.LineColor(line.color))
+                for _, sp in ipairs(line.spots) do step[#step + 1] = sp end
+            end
+            if #(byLine or {}) > 1 and id ~= seen then several = several + 1 end
+            local shown = {} -- a line has the color of its area
+            for _, l in ipairs(id and QCG:StopLines(QCG:CurrentStop(), true) or {}) do if l.color then shown[l.color] = true end end
+            for _, line in ipairs(#(byLine or {}) > 1 and byLine or {}) do assert(shown[line.color], "an area without its line in the guide") end
             drawn = onMinimap
             update(nil, 1)
             local area = QCG.AreaForTest()
@@ -1605,6 +1619,8 @@ do
     update(nil, 1)
     for _, p in ipairs(onMinimap) do assert(not p.on, "the area is off, but still on the minimap") end
     QCG.db.areas = true
+    assert(several > 0, "no step with areas of its own for each line")
+    io.write("steps with several areas: ", several, "\n")
     io.write("areas to search: ", areas, ", places in them: ", places, ", icons:")
     for name, n in pairs(icons) do io.write(" ", name, " ", n) end
     io.write("\n")

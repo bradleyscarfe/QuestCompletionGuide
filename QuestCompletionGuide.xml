@@ -18,5 +18,6 @@
   <Frame name="QuestCompletionGuideAreaPinTemplate" hidden="true" enableMouse="false" mixin="QuestCompletionGuideAreaPinMixin" virtual="true"/>
   <Frame name="QuestCompletionGuidePathPinTemplate" hidden="true" enableMouse="false" mixin="QuestCompletionGuidePathPinMixin" virtual="true"/>
   <Frame name="QuestCompletionGuideWorldPinTemplate" hidden="true" enableMouse="true" mixin="QuestCompletionGuideWorldPinMixin" virtual="true"/>
+  <Frame name="QuestCompletionGuideSpotPinTemplate" hidden="true" enableMouse="false" mixin="QuestCompletionGuideSpotPinMixin" virtual="true"/>
   <Frame name="QuestCompletionGuideStepPinTemplate" hidden="true" enableMouse="true" mixin="QuestCompletionGuideStepPinMixin" virtual="true"/>
 </Ui>
