@@ -1923,3 +1923,77 @@ do -- how a guide begins: the auction house, then other zones, then the zone; an
     QCG.THINK_ROUNDS, debugprofilestop = rounds, nil
     C_Map.GetBestMapForUnit, C_Map.GetPlayerMapPosition = best, position
 end
+
+do -- the kinds of guide: picked in the quest list, with the dungeons of the dungeon guide
+    local function press(what, match)
+        for _, f in ipairs(FRAMES) do if match(f) and f.scripts.OnClick then f.scripts.OnClick(f, "LeftButton"); runTimers(); return f end end
+        error("nothing to press: " .. what)
+    end
+    local function pick(mode)
+        press(mode, function(f) return f.option and f.option.value == mode end)
+        assert(QCG:GuideMode() == mode, "picking the kind of guide did nothing")
+    end
+    local function entry(area) return function(f) return f.entry and f.entry.area == area end end
+    local zone, level = QCG.db.guideZone, LEVEL
+    QCG:ToggleList(); if not list.shown then QCG:ToggleList() end
+    press("the kinds", function(f) return f.options == QCG.MODES end); press("the kinds", function(f) return f.options == QCG.MODES end)
+    for _, f in ipairs(FRAMES) do if f.options == QCG.MODES then f.scripts.OnClick(f); f:UpdateMenu() end end
+    LEVEL = 25; fire("PLAYER_LEVEL_UP", 25); runTimers()
+    pick("dungeon")
+    QCG:CheckLeg(); runTimers()
+    local first = QCG.db.guideZone
+    assert(first and first:find("^d"), "the dungeon guide goes to no dungeon: " .. tostring(QCG:LegState()))
+    local steps = QCG:GuideSteps()
+    assert(#steps > 0, "a dungeon without steps")
+    press("Dungeons", function(f) return f.label and f.label.GetText and f.label:GetText() == "Dungeons" end)
+    local area = tonumber(first:sub(2))
+    press("a dungeon", entry(area))
+    QCG:CheckLeg(); runTimers()
+    assert(QCG.db.guideZone ~= first, "a dungeon that isn't ticked is still guided to")
+    press("None", function(f) return f.text and type(f.text) == "table" and f.text.GetText and f.text:GetText() == "None" end)
+    QCG:CheckLeg(); runTimers()
+    assert(not QCG.db.guideZone and QCG:LegState():find("Tick a dungeon"), "no dungeon ticked, yet a guide")
+    press("All", function(f) return f.text and type(f.text) == "table" and f.text.GetText and f.text:GetText() == "All dungeons" end)
+    QCG:CheckLeg(); runTimers()
+    assert(QCG.db.guideZone == first, "all dungeons ticked, but not back to the first")
+    pick("level")
+    QCG:CheckLeg(); runTimers()
+    assert((QCG.db.guideZone or ""):find("^l"), "the levelling guide goes to no zone")
+    LEVEL = 60; fire("PLAYER_LEVEL_UP", 60); runTimers()
+    QCG:CheckLeg(); runTimers()
+    assert(not QCG.db.guideZone and QCG:LegState():find("highest level"), "levelling goes on at the highest level")
+    pick("complete")
+    assert(QCG.db.guideZone == zone, "the completionist guide lost its zone")
+    LEVEL = level; fire("PLAYER_LEVEL_UP", level); runTimers()
+    io.write("kinds of guide: dungeon guide starts with ", first, ", ", #steps, " steps\n")
+end
+
+do -- how far a guide is: what is done of it moves from one side of the count to the other, and it ends full
+    local level = LEVEL
+    LEVEL = 60; fire("PLAYER_LEVEL_UP", 60); runTimers()
+    local counted, elsewhere = 0, 0
+    for _, key in ipairs({ "m1452", "m1423" }) do
+        QCG:OpenGuide(key); QCG:GuidePlan(key, true); runTimers()
+        local inZone, mine = {}, {}
+        for _, qid in ipairs(QCG:GetGroups()[key].quests) do inZone[qid] = true end
+        for _, x in ipairs(QCG:GuideSteps()) do if type(x.qid) == "number" then mine[#mine + 1] = x.qid end end
+        for _ = 1, 400 do
+            local x
+            for _, y in ipairs(QCG:GuideSteps()) do if y.kind == "turnin" then x = y; break end end
+            if not x then break end
+            local done, total = QCG:GuideProgress(key)
+            FLAGGED[x.qid] = true
+            for i = #LOG, 1, -1 do if LOG[i] == x.qid then table.remove(LOG, i) end end
+            fire("QUEST_TURNED_IN", x.qid); fire("QUEST_LOG_UPDATE"); runTimers()
+            local now, all = QCG:GuideProgress(key)
+            assert(now == done + 1, ("%s: %d done after handing in one of %d"):format(key, now, done))
+            assert(all >= now and all >= total - 5, ("%s: %d quests in it, then %d"):format(key, total, all))
+            counted, elsewhere = counted + 1, elsewhere + (inZone[x.qid] and 0 or 1)
+        end
+        local done, total, skipped = QCG:GuideProgress(key)
+        assert(done == total and skipped == 0, ("%s: over at %d of %d"):format(key, done, total))
+    end
+    assert(elsewhere > 0, "no quest of another zone was counted")
+    LEVEL = level; fire("PLAYER_LEVEL_UP", level); runTimers()
+    io.write("progress: ", counted, " quests counted, ", elsewhere, " of them from other zones\n")
+end

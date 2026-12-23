@@ -395,6 +395,8 @@ function QCG:SkipQuest(qid, guide) skips()[qid] = guide .. (self:IsLogComplete(q
 function QCG:UnskipQuest(qid) skips()[qid] = nil end
 function QCG:IsSkipped(qid)
     local guide = skips()[qid]
+    -- What was skipped in one kind of guide (Modes.lua) isn't in another.
+    if guide and self.db.guideMode ~= (guide:sub(1, 1) == "d" and "dungeon" or guide:sub(1, 1) == "l" and "level" or nil) then return false end
     return guide ~= nil and (guide:sub(-1) == "+" or not self:IsLogComplete(qid))
 end
 function QCG:SkippedIn(guide)
@@ -783,7 +785,9 @@ function QCG:CanStillDo(qid)
 end
 
 -- The first quest that taking this one would close for good while it can still be done, or nil.
+-- Only the completionist guide goes by that: the others leave such a quest for what it is.
 function QCG:HeldBy(qid)
+    if self.db and self.db.guideMode then return end
     for _, id in ipairs(related("before", qid)) do
         if self:CanStillDo(id) then return id end
     end

@@ -7,6 +7,9 @@ Inputs (JSON dumps made by the scripts in tools/extract/, in one folder):
   wowhead.json                                    Wowhead Forever quest list rows
   gq.json                                         GearQuestForever (optional)
   areaIdToUiMapId.lua                             QuestieDB's AreaID -> UiMapID table (Forever)
+  dungeons.lua                                    QuestieDB's dungeons: names, areas, entrances (Forever)
+  wowhead_xp.json                                 Wowhead Forever: quest -> [XP, level, type]
+  classic_xp.json                                 CMaNGOS (Classic Era): quest -> XP, for those not in it
 
 Outputs:
   Data/Quests.lua, Data/Npcs.lua, Data/Objects.lua, Data/Items.lua, Data/Zones.lua
@@ -76,6 +79,31 @@ qc = load("qc.json", {})
 att = load("att.json", {})
 wh = load("wowhead.json", {})
 gq = load("gq.json", {})
+forever_xp, classic_xp = load("wowhead_xp.json", {}), load("classic_xp.json", {})
+usual_xp = collections.defaultdict(list)  # by level, for a quest nobody has the XP of
+for _xp, _level, _ in forever_xp.values():
+    if _xp:
+        usual_xp[_level].append(_xp)
+
+# Dungeons and raids: the areas of each, and its entrances outside.
+RAIDS = {16871, 16597, 2159, 1977, 2717, 16169, 2677, 3456, 3428, 3429}  # as Wowhead's Forever quest lists have them
+OTHER_INSTANCES = {2257, 2597, 2917, 2918, 3277, 3358}  # the tram, battlegrounds, halls
+dungeons, dungeon_of = {}, {}
+dungeons_path = os.path.join(SRC, "dungeons.lua")
+if os.path.exists(dungeons_path):
+    # The table for Classic: what later expansions change comes after it.
+    ztext = open(dungeons_path, encoding="utf-8").read().split("if Expansions.Current")[0]
+    for line in ztext.splitlines():
+        m = re.match(r'\s*\[(\d+)\] = \{"([^"]+)",(nil|\{[\d,]*\}),(\d+),\{(.*)\}\},?', line)
+        if m and int(m[1]) not in OTHER_INSTANCES:
+            area = int(m[1])
+            doors = [(int(a), float(x), float(y)) for a, x, y in re.findall(r"\{(\d+),\s*([\d.]+),\s*([\d.]+)\}", m[5])]
+            same = next((a for a, d in dungeons.items() if d["name"] == m[2]), area)  # the wings of one dungeon
+            dungeon_of[area] = same
+            if same == area:
+                dungeons[area] = dict(name=m[2], doors=doors)
+            for a in re.findall(r"\d+", m[3]):
+                dungeon_of[int(a)] = same
 
 qcdb = qc.get("qcQuestDatabase", {})
 qcpre = qc.get("qcQuestPrereq", {})
@@ -324,7 +352,14 @@ for qid in sorted(all_ids):
         rew_fixed = [[i, 1] for i in a_rew]
         report["rewards from ATT only"].append(f"{qid} {name}: {a_rew}")
     money = w.get("money") or 0
-    xp = w.get("xp") or 0
+    if k in forever_xp:
+        xp = forever_xp[k][0]
+    elif k in classic_xp:
+        xp = classic_xp[k]
+    else:
+        same = usual_xp.get(level)
+        xp = 0 if flags & (FL_REPEATABLE | FL_UNAVAILABLE) or not same else sorted(same)[len(same) // 2]
+        report["XP not known (the usual for its level used)"].append(f"{qid} {name}: {xp}")
     rep = q.get("reputationReward") or w.get("reprewards") or []
 
     skill = q.get("requiredSkill") or []
@@ -573,6 +608,40 @@ def chain_head(qid, seen=None):
 for qid, r in quests.items():
     r["head"] = chain_head(qid)
 
+# ---------------------------------------------------------------- the dungeon of each quest
+def dungeons_of(ents, table):
+    """For each mob or object: the dungeons it is in, if it is nowhere else."""
+    out = []
+    for e in ents:
+        zones = [int(z) for z, pts in ((table.get(str(e)) or {}).get("spawns") or {}).items() if pts]
+        if zones:
+            out.append({dungeon_of[z] for z in zones} if all(z in dungeon_of for z in zones) else set())
+    return out
+
+
+for qid, r in quests.items():
+    r["inst"] = dungeon_of.get(r["zone"], 0)
+    if r["inst"]:
+        continue
+    # Listed elsewhere, but part of it can only be done in a dungeon: an objective of which every source is there.
+    votes = collections.Counter()
+    parts = [dungeons_of([n], npcs) for n, _ in r["obj_kill"]] + [dungeons_of([o], objs) for o, _ in r["obj_obj"]]
+    for i, _ in r["obj_item"] + [[i, 1] for i in (r["st_item"] if not r["st_npc"] and not r["st_obj"] else [])]:
+        it = items.get(str(i)) or {}
+        if not it.get("vendors"):
+            parts.append(dungeons_of(ids(it.get("npcDrops")), npcs) + dungeons_of(ids(it.get("objectDrops")), objs))
+    if not votes and r["flags"] & (FL_DUNGEON | FL_RAID):
+        parts += [dungeons_of(r["st_npc"], npcs), dungeons_of(r["en_npc"], npcs)]
+    for part in parts:
+        if part and all(part):
+            for d in set.union(*part):
+                votes[d] += 1
+    if votes:
+        r["inst"] = max(sorted(votes), key=lambda d: votes[d])
+        report["quest listed elsewhere that is done in a dungeon"].append(f"{title(qid)}: {dungeons[r['inst']]['name']}")
+    elif r["flags"] & (FL_DUNGEON | FL_RAID) and not r["flags"] & FL_UNAVAILABLE:
+        report["dungeon quest of which the dungeon isn't known"].append(title(qid))
+
 # ---------------------------------------------------------------- entities we need
 need_npc, need_obj, need_item = set(), set(), set()
 for r in quests.values():
@@ -691,7 +760,7 @@ QFIELDS = ["name", "level", "req", "maxlvl", "side", "races", "classes", "zone",
            "st_npc", "st_obj", "st_item", "en_npc", "en_obj", "pre_all", "pre_any", "bc_for", "bcs", "excl",
            "lock_by", "nxt", "unlocks", "head", "obj_kill", "obj_obj", "obj_item", "obj_text", "qitems",
            "rew_fixed", "rew_choice", "money", "xp", "rep", "skill", "minrep", "maxrep", "src",
-           "parent", "after", "off_by", "spell", "swap", "legacy", "obj_go", "need"]
+           "parent", "after", "off_by", "spell", "swap", "legacy", "obj_go", "need", "inst"]
 EMPTY = (0, "", None)
 
 os.makedirs(os.path.join(REPO, "Data"), exist_ok=True)
@@ -772,6 +841,14 @@ with open(os.path.join(REPO, "Data", "Zones.lua"), "w", encoding="utf-8") as f:
     f.write("-- Not areas, but places no zone's map shows, on the map of a continent or the world.\n")
     f.write("QCG.WideAreas={" + ",".join(f"[{a}]={m}" for a, m in sorted(wide_areas.items()) if a in used_areas) + "}\n")
 report["Area with no outdoor map"] = sorted(a for a in used_areas if not area_map.get(a))
+
+with open(os.path.join(REPO, "Data", "Dungeons.lua"), "w", encoding="utf-8") as f:
+    f.write(HDR)
+    f.write("-- Dungeons and raids that have quests, by AreaID: { name, raid, then UiMapID, x, y of each entrance }.\nQCG.Dungeons={\n")
+    for a in sorted({r["inst"] for r in quests.values() if r["inst"] and not r["flags"] & FL_UNAVAILABLE}):
+        doors = [c for z, x, y in dungeons[a]["doors"] if area_map.get(z) for c in (area_map[z], x, y)]
+        f.write(f"[{a}]={lua([dungeons[a]['name'], a in RAIDS] + doors)},\n")
+    f.write("}\n")
 
 # ---------------------------------------------------------------- flight masters
 FLIGHT_MASTER = 8  # npcFlags bit in Classic Era
@@ -1046,6 +1123,7 @@ with open(os.path.join(REPO, "docs", "data-report.md"), "w", encoding="utf-8") a
     for n, v in fc.most_common():
         f.write(f"| {n} | {v} |\n")
     f.write("\n## Known gaps\n\n"
+            "- XP comes from Wowhead's quest lists (5,587 quests) and, for what they leave out, from Classic Era's own data.\n"
             "- Wowhead rewards were read from its quest lists; about 830 quests were not reached before Wowhead started throttling. Their rewards come from QuestieDB or ATT, where fixed and choice rewards are not told apart.\n"
             "- QuestieDB's faction, race and class specific corrections (applied in game by QuestieDB) are not folded in yet.\n"
             "- Quests with no name in any source are left out (listed below).\n")

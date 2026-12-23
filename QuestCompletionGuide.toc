@@ -13,6 +13,7 @@ Data\Npcs.lua
 Data\Objects.lua
 Data\Items.lua
 Data\Zones.lua
+Data\Dungeons.lua
 Data\Areas.lua
 Data\Flights.lua
 Data\Rares.lua
@@ -51,6 +52,7 @@ List.lua
 Nav.lua
 Compass.lua
 Travel.lua
+Modes.lua
 Map.lua
 Buttons.lua
 Guide.lua

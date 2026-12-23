@@ -42,6 +42,7 @@ Quests in the database: **6186**. NPCs: 7326. Objects: 1313. Items: 7213. Rares:
 
 ## Known gaps
 
+- XP comes from Wowhead's quest lists (5,587 quests) and, for what they leave out, from Classic Era's own data.
 - Wowhead rewards were read from its quest lists; about 830 quests were not reached before Wowhead started throttling. Their rewards come from QuestieDB or ATT, where fixed and choice rewards are not told apart.
 - QuestieDB's faction, race and class specific corrections (applied in game by QuestieDB) are not folded in yet.
 - Quests with no name in any source are left out (listed below).
@@ -318,6 +319,209 @@ Each list shows at most 200 entries; the counts are complete.
 - 251494 Boulupulo
 - 261662 Old Ironfang
 
+### XP not known (the usual for its level used) (495)
+
+- 785 A Strategic Alliance: 0
+- 813 Finding the Antidote: 0
+- 926 Flawed Power Stone: 0
+- 960 Onu is Meditating: 0
+- 961 Onu is Meditating: 0
+- 5841 Welcome!: 0
+- 5842 Welcome!: 0
+- 5843 Welcome!: 0
+- 7381 The Return of Korrak: 0
+- 7382 Korrak the Everliving: 0
+- 7421 Darkspear Defense: 0
+- 7422 Tuft it Out: 0
+- 7423 I've Got A Fever For More Bone Chips: 0
+- 7424 What the Hoof?: 0
+- 7425 Staghelm's Mojo Jamboree: 0
+- 7426 One Man's Love: 0
+- 7427 Wanted: MORE DWARVES!: 0
+- 7428 Wanted: MORE ORCS!: 0
+- 7660 Wolf Swapping - Arctic Wolf: 0
+- 7661 Wolf Swapping - Red Wolf: 0
+- 7662 New Kodo - Teal: 0
+- 7663 New Kodo - Green: 0
+- 7664 Ivory Raptor Replacement: 0
+- 7665 Red Raptor Replacement: 0
+- 7671 Frostsaber Replacement: 0
+- 7672 Nightsaber Replacement: 0
+- 7673 Frost Ram Exchange: 0
+- 7674 Black Ram Exchange: 0
+- 7675 Icy Blue Mechanostrider Replacement: 0
+- 7676 White Mechanostrider Replacement: 0
+- 7677 White Stallion Exchange: 0
+- 7678 Palomino Exchange: 0
+- 7801 Additional Runecloth: 0
+- 7825 Additional Runecloth: 0
+- 7838 Arena Grandmaster: 0
+- 7886 Talismans of Merit: 0
+- 7887 Talismans of Merit: 0
+- 7888 Talismans of Merit: 0
+- 7921 Talismans of Merit: 0
+- 7922 Mark of Honor: 0
+- 7923 Mark of Honor: 0
+- 7924 Mark of Honor: 0
+- 7925 Mark of Honor: 0
+- 8081 More Resource Crates: 0
+- 8124 More Resource Crates: 0
+- 8157 More Resource Crates: 0
+- 8158 More Resource Crates: 0
+- 8159 More Resource Crates: 0
+- 8163 More Resource Crates: 0
+- 8164 More Resource Crates: 0
+- 8165 More Resource Crates: 0
+- 8228 Could I get a Fishing Flier?: 0
+- 8229 Could I get a Fishing Flier?: 0
+- 8267 Ribbons of Sacrifice: 6600
+- 8269 Ribbons of Sacrifice: 6600
+- 8289 Talismans of Merit: 0
+- 8292 Talismans of Merit: 0
+- 8293 Mark of Honor: 0
+- 8296 Mark of Honor: 800
+- 8298 More Resource Crates: 0
+- 8300 More Resource Crates: 0
+- 8303 Anachronos: 6600
+- 8342 Twilight Ring of Lordship: 0
+- 8362 Abyssal Crests: 0
+- 8363 Abyssal Signets: 0
+- 8383 Remember Alterac Valley!: 0
+- 8387 Invaders of Alterac Valley: 0
+- 8507 Field Duty: 0
+- 8508 Field Duty Papers: 0
+- 8565 Past Victories in Arathi: 40
+- 8566 Past Victories in Arathi: 40
+- 8567 Past Victories in Warsong Gulch: 40
+- 8568 Past Victories in Warsong Gulch: 40
+- 8569 Past Efforts in Warsong Gulch: 40
+- 8570 Past Efforts in Warsong Gulch: 40
+- 8731 Field Duty: 0
+- 8732 Field Duty Papers: 0
+- 8743 Bang a Gong!: 6600
+- 9029 A Bubbling Cauldron: 6600
+- 9094 Argent Dawn Gloves: 0
+- 9248 A Humble Offering: 0
+- 9317 Consecrated Sharpening Stones: 0
+- 9318 Blessed Wizard Oil: 0
+- 9320 Major Mana Potion: 0
+- 9321 Major Healing Potion: 0
+- 9333 Argent Dawn Gloves: 0
+- 9334 Blessed Wizard Oil: 0
+- 9335 Consecrated Sharpening Stones: 0
+- 9336 Major Healing Potion: 0
+- 9337 Major Mana Potion: 0
+- 9338 Allegiance to Cenarion Circle: 0
+- 9378 DND FLAG The Dread Citadel - Naxxramas: 6600
+- 9415 Report to Marshal Bluewall: 6600
+- 9416 Report to General Kirika: 6600
+- 9556 To The Victor...: 6600
+- 60860 Your Reward has Arrived!: 6600
+- 60870 A Special Gift: 6600
+- 78124 Nar'thalas Almanac: 780
+- 78127 The Dalaran Digest: 780
+- 78132 Dragonslayer's Helm: 0
+- 78133 Dragonslayer's Shield: 0
+- 78134 Dragonslayer's Lance: 0
+- 78142 Bewitchments and Glamours: 780
+- 78143 Secrets of the Dreamers: 780
+- 78145 Arcanic Systems Manual: 780
+- 78146 Goaz Scrolls: 780
+- 78147 Crimes Against Anatomy: 780
+- 78148 Runes of the Sorcerer-Kings: 780
+- 78149 Fury of the Land: 780
+- 79091 Archmage Antonidas: The Unabridged Autobiography: 780
+- 79092 Archmage Theocritus' Research Journal: 780
+- 79093 Rumi of Gnomeregan: The Collected Works: 780
+- 79094 The Lessons of Ta'zo: 780
+- 79095 The Apothecary's Metaphysical Primer: 780
+- 79096 Ataeric: On Arcane Curiosities: 780
+- 79097 Baxtan: On Destructive Magics: 780
+- 79482 Stolen Winter Veil Treats: 6600
+- 79483 Stolen Winter Veil Treats: 6600
+- 79492 Metzen the Reindeer: 6600
+- 79495 Metzen the Reindeer: 6600
+- 79535 Basilisks: Should Petrification be Feared?: 2050
+- 79637 A Ticking Present: 3150
+- 79947 Geomancy: The Stone-Cold Truth: 2050
+- 79948 Defensive Magics 101: 2050
+- 79949 A Web of Lies: Debunking Myths and Legends: 2050
+- 79950 Demons and You: 2050
+- 79951 Mummies: A Guide to the Unsavory Undead: 2050
+- 79952 RwlRwlRwlRwl!: 2050
+- 81730 Duskwood Mission I: Defeat Worgen: 0
+- 81731 Duskwood Mission II: Defeat Ogres: 0
+- 81732 Duskwood Mission III: Defeat Dragonkin: 0
+- 81733 Duskwood Mission IV: Ogre Intelligence: 0
+- 81734 Duskwood Mission V: Worgen Intelligence: 0
+- 81735 Duskwood Mission VI: Dragon Intelligence: 0
+- 81736 Duskwood Mission VII: Recover Shadowscythe: 0
+- 81737 Duskwood Mission VIII: Recover Ogre Magi text: 0
+- 81738 Duskwood Mission IX: Recover Dragon Egg: 0
+- 81739 Duskwood Mission X: Nightmare Moss: 0
+- 81740 Duskwood Mission XI: Cold Iron Ore: 0
+- 81741 Duskwood Mission XII: Dream-Touched Dragonscale: 0
+- 81742 Duskwood Mission XIII: Defeat Ylanthrius: 0
+- 81743 Duskwood Mission XIV: Defeat Vvarc'zul: 0
+- 81744 Duskwood Mission XV: Defeat Amokarok: 0
+- 81745 Duskwood Mission XVI: Rescue Kroll Mountainshade: 0
+- 81746 Duskwood Mission XVII: Rescue Alara Grovemender: 0
+- 81747 Duskwood Mission XVIII: Rescue Elenora Marshwalker: 0
+- 81768 Ashenvale Mission I: Defeat Satyrs: 3450
+- 81769 Ashenvale Mission II: Defeat Treants: 3450
+- 81770 Ashenvale Mission III: Defeat Dragonkin: 3450
+- 81771 Ashenvale Mission IV: Dragon Intelligence: 3450
+- 81772 Ashenvale Mission V: Satyr Intelligence: 3450
+- 81773 Ashenvale Mission VI: Treant Intelligence: 3450
+- 81774 Ashenvale Mission VII: Recover Dreamengine: 3450
+- 81775 Ashenvale Mission VIII: Recover Azsharan Prophecy: 3450
+- 81776 Ashenvale Mission IX: Recover Dream-Touched Dragonegg: 3450
+- 81777 Ashenvale Mission X: Dreamroot: 3450
+- 81778 Ashenvale Mission XI: Fool's Gold Dust: 3450
+- 81779 Ashenvale Mission XII: Dream-Infused Dragonscale: 3450
+- 81780 Ashenvale Mission XIII: Defeat Larsera: 3450
+- 81781 Ashenvale Mission XIV: Defeat Zalius: 3450
+- 81782 Ashenvale Mission XV: Defeat Shredder 9000: 3450
+- 81783 Ashenvale Mission XVI: Rescue Alyssian Windcaller: 3450
+- 81784 Ashenvale Mission XVII: Rescue Doran Dreambough: 3450
+- 81785 Ashenvale Mission XVIII: Rescue Maseara Autumnmoon: 3450
+- 81786 Hinterlands Mission I: Defeat Moonkin: 0
+- 81787 Hinterlands Mission II: Defeat Giant Turtles: 0
+- 81788 Hinterlands Mission III: Defeat Dragonkin: 0
+- 81789 Hinterlands Mission IV: Dragon Intelligence: 0
+- 81817 Hinterlands Mission V: Turtle Intelligence: 0
+- 81820 Hinterlands Mission VI: Moonkin Intelligence: 0
+- 81826 Hinterlands Mission VII: Recover Star-Touched Dragonegg: 0
+- 81830 Hinterlands Mission VIII: Recover Elunar Relic: 0
+- 81832 Hinterlands Mission IX: Recover Dreampearl: 0
+- 81833 Hinterlands Mission X: Star Lotus: 0
+- 81834 Hinterlands Mission XI: Starsilver Ore: 0
+- 81835 Hinterlands Mission XII: Starshells: 0
+- 81837 Hinterlands Mission XIII: Defeat Florius: 0
+- 81838 Hinterlands Mission XIV: Defeat Doomkin: 0
+- 81839 Hinterlands Mission XV: Defeat Ghamoo-Raja: 0
+- 81850 Hinterlands Mission XVI: Rescue Elianar Shadowdrinker: 0
+- 81851 Hinterlands Mission XVII: Rescue Serlina Starbright: 0
+- 81852 Hinterlands Mission XVIII: Rescue Veanna Cloudsleeper: 0
+- 81855 Feralas Mission I: Defeat Children of Cenarius: 0
+- 81856 Feralas Mission II: Defeat Harpies: 0
+- 81857 Feralas Mission III: Defeat Dragonkin: 0
+- 81858 Feralas Mission IV: Dragon Intelligence: 0
+- 81859 Feralas Mission V: Cenarion Intelligence: 0
+- 81860 Feralas Mission VI: Harpy Intelligence: 0
+- 81861 Feralas Mission VII: Recover Moonglow Dragonegg: 0
+- 81863 Feralas Mission VIII: Recover Keeper's Notes: 0
+- 81864 Feralas Mission IX: Recover Harpy Screed: 0
+- 81865 Feralas Mission X: Moonroot: 0
+- 81866 Feralas Mission XI: Greater Moonstone: 0
+- 81867 Feralas Mission XII: Greater Moondragon Scales: 0
+- 81868 Feralas Mission XIII: Defeat Tyrannikus: 0
+- 81870 Feralas Mission XIV: Defeat Alondrius: 0
+- 81871 Feralas Mission XV: Defeat Slirena: 0
+- 81872 Feralas Mission XVI: Rescue Mellias Earthtender: 0
+- 81873 Feralas Mission XVII: Rescue Nerene Brooksinger: 0
+- 81874 Feralas Mission XVIII: Rescue Jamniss Treemender: 0
+
 ### another version of the prerequisite will do (AllTheThings) (4)
 
 - 1476 Hearts of the Pure: 1472 or [1507]
@@ -512,6 +716,76 @@ Each list shows at most 200 entries; the counts are complete.
 - 96608 The Great Outdoors: [96628]
 - 99047 Not Dead Yet: [99046]
 - 99159 Finding Warmth: [99158]
+
+### dungeon quest of which the dungeon isn't known (67)
+
+- 1442 Seeking the Kor Gem
+- 1653 The Test of Righteousness
+- 2769 The Brassbolts Brothers
+- 3906 Disharmony of Flame
+- 4148 Bloodpetal Zapper
+- 4262 Overmaster Pyron
+- 5103 Hot Fiery Death
+- 5281 The Restless Souls
+- 5522 Leonid Barthalomew
+- 5526 Shards of the Felvine
+- 5721 The Battle of Darrowshire
+- 6187 Order Must Be Restored
+- 6402 Stormwind Rendezvous
+- 6403 The Great Masquerade
+- 6501 The Dragon's Eye
+- 6582 The Test of Skulls, Scryer
+- 6583 The Test of Skulls, Somnus
+- 6584 The Test of Skulls, Chronalis
+- 6585 The Test of Skulls, Axtroz
+- 7181 The Legend of Korrak
+- 7202 Korrak the Bloodrager
+- 7634 Ancient Sinew Wrapped Lamina
+- 7666 Again Into the Great Ossuary
+- 7737 Gaining Acceptance
+- 8181 Confront Yeh'kinya
+- 8182 The Hand of Rastakhan
+- 8315 The Calling
+- 8316 Armaments of War
+- 8351 Bor Wishes to Speak
+- 8352 Scepter of the Council
+- 8364 Abyssal Scepters
+- 8376 Armaments of War
+- 8377 Armaments of War
+- 8378 Armaments of War
+- 8379 Armaments of War
+- 8380 Armaments of War
+- 8381 Armaments of War
+- 8382 Armaments of War
+- 8530 The Alliance Needs Singed Corestones!
+- 8585 The Isle of Dread!
+- 8617 The Horde Needs Singed Corestones!
+- 8620 The Only Prescription
+- 8729 The Wrath of Neptulon
+- 8735 The Nightmare's Corruption
+- 8736 The Nightmare Manifests
+- 8868 Elune's Blessing
+- 8910 An Earnest Proposition
+- 8917 An Earnest Proposition
+- 9250 Frame of Atiesh
+- 9257 Atiesh, Greatstaff of the Guardian
+- 9269 Atiesh, Greatstaff of the Guardian
+- 9270 Atiesh, Greatstaff of the Guardian
+- 9271 Atiesh, Greatstaff of the Guardian
+- 79482 Stolen Winter Veil Treats
+- 79483 Stolen Winter Veil Treats
+- 79492 Metzen the Reindeer
+- 79495 Metzen the Reindeer
+- 79946 A Brother In Need
+- 79963 By The Light's Grace
+- 81790 Materials of Significance
+- 84152 An Earnest Proposition
+- 84159 An Earnest Proposition
+- 92401 A Frightened Request
+- 92415 Remember That I Love You
+- 93314 The Gods of the Summit
+- 97182 An Offering of Vengeance
+- 99435 The Great Masquerade
 
 ### given only while another is in the log, from AllTheThings' note (1)
 
@@ -1002,6 +1276,209 @@ Each list shows at most 200 entries; the counts are complete.
 ### profession rank from AllTheThings' note (1)
 
 - 96344 Friendly Advice: [164, 300, 165, 300, 197, 300]
+
+### quest listed elsewhere that is done in a dungeon (225)
+
+- 373 The Unsent Letter: The Deadmines
+- 1192 Indurium Ore: Uldaman
+- 1654 The Test of Righteousness: Shadowfang Keep
+- 1701 Fire Hardened Mail: Razorfen Kraul
+- 1740 The Orb of Soran'ruk: Shadowfang Keep
+- 1838 Brutal Armor: Razorfen Kraul
+- 1951 Rituals of Power: Scarlet Monastery
+- 1956 Power in Uldaman: Uldaman
+- 2848 Wild Leather Shoulders: Uldaman
+- 2855 Wild Leather Shoulders: Uldaman
+- 4143 Haze of Evil: The Temple of Atal'Hakkar
+- 4146 Zapper Fuel: The Temple of Atal'Hakkar
+- 5063 Cap of the Scarlet Savant: Stratholme
+- 5067 Leggings of Arcana: Stratholme
+- 5068 Breastplate of Bloodthirst: Stratholme
+- 5124 Fiery Plate Gauntlets: Blackrock Spire
+- 5166 Breastplate of the Chromatic Flight: Blackrock Spire
+- 5167 Legplates of the Chromatic Defier: Blackrock Spire
+- 5305 Sweet Serenity: Stratholme
+- 5306 Snakestone of the Shadow Huntress: Blackrock Spire
+- 5307 Corruption: Stratholme
+- 6821 Eye of the Emberseer: Blackrock Spire
+- 6822 The Molten Core: Molten Core
+- 6824 Hands of the Enemy: Molten Core
+- 7463 Arcane Refreshment: Dire Maul
+- 7490 Victory for the Horde: Onyxia's Lair
+- 7495 Victory for the Alliance: Onyxia's Lair
+- 7581 The Prison's Bindings: Dire Maul
+- 7629 Imp Delivery: Scholomance
+- 7631 Dreadsteed of Xoroth: Dire Maul
+- 7635 A Proper String: Onyxia's Lair
+- 7642 Collection of Goods: Stratholme
+- 7643 Ancient Equine Spirit: Dire Maul
+- 7647 Judgment and Redemption: Scholomance
+- 7649 Enchanted Thorium Platemail: Volume I: Dire Maul
+- 7650 Enchanted Thorium Platemail: Volume II: Dire Maul
+- 7651 Enchanted Thorium Platemail: Volume III: Dire Maul
+- 7668 The Darkreaver Menace: Scholomance
+- 7781 The Lord of Blackrock: Blackwing Lair
+- 7783 The Lord of Blackrock: Blackwing Lair
+- 7786 Thunderaan the Windseeker: Molten Core
+- 7898 Thorium Widget: Blackrock Spire
+- 7942 More Thorium Widgets: Blackrock Spire
+- 8232 The Green Drake: The Temple of Atal'Hakkar
+- 8236 The Azure Key: The Temple of Atal'Hakkar
+- 8253 Destroy Morphaz: The Temple of Atal'Hakkar
+- 8257 Blood of Morphaz: The Temple of Atal'Hakkar
+- 8258 The Darkreaver Menace: Scholomance
+- 8413 Da Voodoo: The Temple of Atal'Hakkar
+- 8418 Forging the Mightstone: The Temple of Atal'Hakkar
+- 8422 Trolls of a Feather: The Temple of Atal'Hakkar
+- 8425 Voodoo Feathers: The Temple of Atal'Hakkar
+- 8728 The Good News and The Bad News: Blackwing Lair
+- 8764 The Changing of Paths - Protector No More: Temple of Ahn'Qiraj
+- 8765 The Changing of Paths - Invoker No More: Temple of Ahn'Qiraj
+- 8766 The Changing of Paths - Conqueror No More: Temple of Ahn'Qiraj
+- 8780 Armor Kits for the Field: Uldaman
+- 8787 Armor Kits for the Field: Uldaman
+- 8829 The Ultimate Deception: Stratholme
+- 8869 Sweet Serenity: Stratholme
+- 8905 An Earnest Proposition: Stratholme
+- 8906 An Earnest Proposition: Blackrock Spire
+- 8907 An Earnest Proposition: Blackrock Spire
+- 8908 An Earnest Proposition: Stratholme
+- 8909 An Earnest Proposition: Stratholme
+- 8911 An Earnest Proposition: Blackrock Spire
+- 8912 An Earnest Proposition: Blackrock Spire
+- 8913 An Earnest Proposition: Stratholme
+- 8914 An Earnest Proposition: Blackrock Spire
+- 8915 An Earnest Proposition: Blackrock Spire
+- 8916 An Earnest Proposition: Stratholme
+- 8918 An Earnest Proposition: Stratholme
+- 8919 An Earnest Proposition: Blackrock Spire
+- 8920 An Earnest Proposition: Blackrock Spire
+- 8926 Just Compensation: Blackrock Spire
+- 8927 Just Compensation: Blackrock Spire
+- 8931 Just Compensation: Blackrock Spire
+- 8932 Just Compensation: Scholomance
+- 8933 Just Compensation: Stratholme
+- 8934 Just Compensation: Blackrock Spire
+- 8935 Just Compensation: Blackrock Spire
+- 8936 Just Compensation: Scholomance
+- 8937 Just Compensation: Stratholme
+- 8938 Just Compensation: Blackrock Spire
+- 8939 Just Compensation: Scholomance
+- 8940 Just Compensation: Blackrock Spire
+- 8941 Just Compensation: Blackrock Spire
+- 8942 Just Compensation: Blackrock Spire
+- 8943 Just Compensation: Scholomance
+- 8944 Just Compensation: Stratholme
+- 8951 Anthion's Parting Words: Blackrock Spire
+- 8952 Anthion's Parting Words: Stratholme
+- 8953 Anthion's Parting Words: Stratholme
+- 8954 Anthion's Parting Words: Stratholme
+- 8955 Anthion's Parting Words: Stratholme
+- 8956 Anthion's Parting Words: Stratholme
+- 8957 Anthion's Parting Words: Blackrock Spire
+- 8958 Anthion's Parting Words: Stratholme
+- 8959 Anthion's Parting Words: Blackrock Spire
+- 8961 Three Kings of Flame: Blackrock Spire
+- 8994 Final Preparations: Blackrock Spire
+- 8999 Saving the Best for Last: Blackrock Spire
+- 9000 Saving the Best for Last: Blackrock Spire
+- 9001 Saving the Best for Last: Blackrock Spire
+- 9002 Saving the Best for Last: Blackrock Spire
+- 9003 Saving the Best for Last: Blackrock Spire
+- 9004 Saving the Best for Last: Blackrock Spire
+- 9005 Saving the Best for Last: Blackrock Spire
+- 9006 Saving the Best for Last: Blackrock Spire
+- 9007 Saving the Best for Last: Blackrock Spire
+- 9008 Saving the Best for Last: Blackrock Spire
+- 9009 Saving the Best for Last: Blackrock Spire
+- 9010 Saving the Best for Last: Blackrock Spire
+- 9011 Saving the Best for Last: Blackrock Spire
+- 9012 Saving the Best for Last: Blackrock Spire
+- 9013 Saving the Best for Last: Blackrock Spire
+- 9014 Saving the Best for Last: Blackrock Spire
+- 9016 Anthion's Parting Words: Blackrock Spire
+- 9017 Anthion's Parting Words: Stratholme
+- 9018 Anthion's Parting Words: Stratholme
+- 9019 Anthion's Parting Words: Stratholme
+- 9020 Anthion's Parting Words: Stratholme
+- 9021 Anthion's Parting Words: Stratholme
+- 9022 Anthion's Parting Words: Blackrock Spire
+- 9023 The Perfect Poison: Zul'Gurub
+- 9053 A Better Ingredient: The Temple of Atal'Hakkar
+- 9251 Atiesh, the Befouled Greatstaff: Temple of Ahn'Qiraj
+- 9319 A Light in Dark Places: Blackrock Spire
+- 9386 A Light in Dark Places: Blackrock Spire
+- 79360 Elemental Aid: Razorfen Kraul
+- 82084 A Lesson in Literacy: Zul'Farrak
+- 84147 An Earnest Proposition: Stratholme
+- 84148 An Earnest Proposition: Blackrock Spire
+- 84149 An Earnest Proposition: Blackrock Spire
+- 84150 An Earnest Proposition: Stratholme
+- 84151 An Earnest Proposition: Stratholme
+- 84153 An Earnest Proposition: Blackrock Spire
+- 84154 An Earnest Proposition: Blackrock Spire
+- 84155 An Earnest Proposition: Stratholme
+- 84156 An Earnest Proposition: Blackrock Spire
+- 84157 An Earnest Proposition: Blackrock Spire
+- 84158 An Earnest Proposition: Stratholme
+- 84160 An Earnest Proposition: Stratholme
+- 84161 An Earnest Proposition: Blackrock Spire
+- 84162 An Earnest Proposition: Blackrock Spire
+- 84163 Just Compensation: Blackrock Spire
+- 84164 Just Compensation: Blackrock Spire
+- 84165 Just Compensation: Scholomance
+- 84166 Just Compensation: Stratholme
+- 84167 Just Compensation: Blackrock Spire
+- 84168 Just Compensation: Blackrock Spire
+- 84169 Just Compensation: Scholomance
+- 84170 Just Compensation: Stratholme
+- 84171 Just Compensation: Blackrock Spire
+- 84172 Just Compensation: Blackrock Spire
+- 84173 Just Compensation: Scholomance
+- 84174 Just Compensation: Blackrock Spire
+- 84175 Just Compensation: Blackrock Spire
+- 84176 Just Compensation: Blackrock Spire
+- 84177 Just Compensation: Scholomance
+- 84178 Just Compensation: Stratholme
+- 84179 Anthion's Parting Words: Blackrock Spire
+- 84180 Anthion's Parting Words: Stratholme
+- 84181 Anthion's Parting Words: Stratholme
+- 84182 Anthion's Parting Words: Stratholme
+- 84183 Anthion's Parting Words: Stratholme
+- 84184 Anthion's Parting Words: Stratholme
+- 84185 Anthion's Parting Words: Stratholme
+- 84186 Anthion's Parting Words: Blackrock Spire
+- 84187 Anthion's Parting Words: Blackrock Spire
+- 84188 Anthion's Parting Words: Stratholme
+- 84189 Anthion's Parting Words: Stratholme
+- 84190 Anthion's Parting Words: Stratholme
+- 84191 Anthion's Parting Words: Stratholme
+- 84192 Anthion's Parting Words: Blackrock Spire
+- 84193 Anthion's Parting Words: Stratholme
+- 84194 Anthion's Parting Words: Blackrock Spire
+- 84195 Saving the Best for Last: Blackrock Spire
+- 84196 Saving the Best for Last: Blackrock Spire
+- 84197 Saving the Best for Last: Blackrock Spire
+- 84198 Saving the Best for Last: Blackrock Spire
+- 84199 Saving the Best for Last: Blackrock Spire
+- 84200 Saving the Best for Last: Blackrock Spire
+- 84201 Saving the Best for Last: Blackrock Spire
+- 84202 Saving the Best for Last: Blackrock Spire
+- 84203 Saving the Best for Last: Blackrock Spire
+- 84204 Saving the Best for Last: Blackrock Spire
+- 84205 Saving the Best for Last: Blackrock Spire
+- 84206 Saving the Best for Last: Blackrock Spire
+- 84207 Saving the Best for Last: Blackrock Spire
+- 84208 Saving the Best for Last: Blackrock Spire
+- 84209 Saving the Best for Last: Blackrock Spire
+- 84210 Saving the Best for Last: Blackrock Spire
+- 84330 A Wee Bit O' Necromancy: Stratholme
+- 84377 End of the Dark Horde: Blackrock Spire
+- 92421 Light's Justice: Ruins of Lordaeron
+- 92422 The Wrath of Rath'mael: Ruins of Lordaeron
+- 94340 Craftsman's Writ: Truesilver Transformer: Blackrock Spire
+- 95036 A Moon-Kissed Blade: Shadowfang Keep
+- 95189 Crest of Lordaeron: Ruins of Lordaeron
 
 ### rewards differ QuestieDB vs Wowhead (Wowhead used) (106)
 

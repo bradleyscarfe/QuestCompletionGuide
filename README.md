@@ -1,7 +1,7 @@
 # Quest Completion Guide
 
-A WoW Forever addon for finishing every quest on one character: not a
-levelling guide, a completion guide. It will show every quest you still have
+A WoW Forever addon for finishing every quest on one character. It also has a
+guide for every dungeon quest and one for levelling fast. It will show every quest you still have
 on the map and in a list, then walk you through them so no breadcrumb is
 missed, every chain is finished, every drop item is collected, and every
 leftover quest item can be destroyed once its quest is done.
@@ -19,6 +19,17 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - Pick a zone or dungeon in the quest list, then press Open guide: the guide plans every
   quest you have left there, after the prerequisites and breadcrumbs that start
   elsewhere, and shows the step you're on with the ones after it below.
+- The kind of guide is picked at the bottom left of the quest list:
+  - Completionist: zone by zone, every quest, no breadcrumb skipped. The one described below.
+  - Dungeon quests: dungeon by dungeon from the lowest level up, every quest of the dungeons you tick under
+    "Dungeons", with the chains that unlock them wherever those are. Other quests only where the way passes them.
+    Dungeons are ticked to begin with, raids aren't. A dungeon waits until you are the level for its quests.
+  - Levelling: quests only, picked for XP per hour. It goes to the zone where the next hour gives the most XP, the
+    way there counted in, and leaves out what isn't worth its time: far trips for one quest, long chains, mobs well
+    above you. When another zone is clearly better, it moves on. It ends at the highest level.
+  Each keeps its own place, so you can switch and go back.
+- The top of the guide counts its quests that are done, also those it has you do in other zones. A quest counts
+  once it is handed in.
 - A step is one thing: one person to talk to, one object to use or one place to go. The name is
   the step's header, with a line for each quest to take or hand in there. Only objectives you
   kill, loot or gather for at the same time share a step. Those whose mobs are along the way to
@@ -139,7 +150,8 @@ rares' dragon: `tools/media/make_dragon.py`.
 list, tooltips and map pins. `python3 tools/test/preview.py m1452 out.png` draws the guide (add a scenario
 and `QuestCompletionGuideList` for the quest list) to look at without the game.
 `tools/test/formula.lua` checks the route of every guide against the rules above, `tools/test/zones.lua` plays every
-guide to the end, and `tools/test/whole.lua` one character through the whole game; how to run each is at its top.
+guide to the end, `tools/test/modes.lua` plays the dungeon and levelling guides from level 1 to 60, and
+`tools/test/whole.lua` one character through the whole game; how to run each is at its top.
 
 ## Licence
 

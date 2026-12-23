@@ -14,6 +14,7 @@ local PROF_SORTS = { [-24] = 1, [-101] = 1, [-121] = 1, [-181] = 1, [-182] = 1, 
 local KALIMDOR, EASTERN_KINGDOMS = 1414, 1415
 
 local frame, list, searchBox, zoneField, picker, progressText, statusText
+local modeField, dungeonButton, dungeonMenu, actions
 local groups             -- zone key -> { name, section, quests = {ids} }
 
 ---------------------------------------------------------------------- zone groups
@@ -107,7 +108,7 @@ local function addGroup(entries, g, search, oneCard)
     for _, qid in ipairs(g.quests) do
         local ok, status = visible(qid, search)
         if status ~= "other" and status ~= "unavailable" and status ~= "unknown" and not QCG.CANT_TAKE[status]
-            and QCG:CategoryShown(qid) then
+            and status ~= "missed" and QCG:CategoryShown(qid) then
             total = total + 1
             if status == "done" then done = done + 1 end
         end
@@ -260,6 +261,95 @@ local function createPicker()
     Widget.HideOnClickOutside(picker, { zoneField })
 end
 
+---------------------------------------------------------------------- the dungeons of the dungeon guide
+-- One line each with a tick: the level the guide goes there, the name, and how many of its quests are done.
+local DUNGEON_WIDTH, DUNGEON_ROWS = 320, 16
+
+local function createDungeonMenu()
+    local pad, row = Widget.MENU_PAD, Widget.MENU_ROW
+    dungeonMenu = CreateFrame("Frame", nil, frame)
+    dungeonMenu:SetSize(DUNGEON_WIDTH + 2 * pad, (DUNGEON_ROWS + 1) * row + 4 * pad)
+    dungeonMenu:SetFrameStrata("DIALOG")
+    dungeonMenu:EnableMouse(true)
+    Widget.SetPopup(dungeonMenu)
+    dungeonMenu:SetPoint("BOTTOMLEFT", dungeonButton, "TOPLEFT", 0, pad)
+
+    local dungeons
+    local function refresh()
+        local entries, raids = { { title = "Dungeons" } }, false
+        for _, d in ipairs(QCG:DungeonList()) do
+            if d.raid and not raids then raids, entries[#entries + 1] = true, { title = "Raids" } end
+            entries[#entries + 1] = d
+        end
+        dungeons:SetEntries(entries)
+    end
+    dungeons = Widget.List:New(dungeonMenu, { width = DUNGEON_WIDTH, height = DUNGEON_ROWS * row, rowHeight = row,
+        createRow = function(line)
+            Widget.AddRowHighlight(line)
+            line.level = Widget.CreateText(line, "QuestCompletionGuideFontSmall", "RIGHT")
+            line.level:SetPoint("LEFT", SPACE.s6, 0)
+            line.level:SetWidth(SPACE.s20)
+            line.tick = Widget.CreateTexture(line, "OVERLAY", 0, Widget.CHECK)
+            line.tick:SetSize(12, 12)
+            line.tick:SetPoint("RIGHT", -SPACE.s10, 0)
+            Widget.SetColor(line.tick, COLORS.accent)
+            line.count = Widget.CreateText(line, "QuestCompletionGuideFontSmall", "RIGHT")
+            line.count:SetPoint("RIGHT", -SPACE.s32, 0)
+            line.count:SetWidth(40)
+            line.text = Widget.CreateText(line, "QuestCompletionGuideFontBody")
+            line:SetScript("OnClick", function(self)
+                if not self.entry or self.entry.title then return end
+                QCG:ChooseDungeon(self.entry.area, not self.entry.chosen)
+                refresh()
+            end)
+        end,
+        updateRow = function(line, d)
+            if not d then return end
+            line:EnableMouse(not d.title)
+            line.text:SetFontObject(d.title and "QuestCompletionGuideFontH2" or "QuestCompletionGuideFontBody")
+            line.text:ClearAllPoints()
+            line.text:SetPoint("LEFT", d.title and SPACE.s10 or SPACE.s32, 0)
+            line.text:SetPoint("RIGHT", line.count, "LEFT", -SPACE.s6, 0)
+            line.text:SetText(d.title or d.name)
+            Widget.SetTextColor(line.text, d.title and COLORS.accent or d.chosen and COLORS.text or COLORS.textMuted)
+            line.level:SetText(d.level or "")
+            line.count:SetText(d.title and "" or d.done .. "/" .. d.quests)
+            line.tick:SetShown(d.chosen == true)
+        end })
+    dungeons:SetPoint("TOPLEFT", pad, -pad)
+
+    local rule = Widget.CreateTexture(dungeonMenu, "ARTWORK")
+    Widget.SetColor(rule, COLORS.rule)
+    rule:SetHeight(Widget.LINE)
+    rule:SetPoint("BOTTOMLEFT", pad, 2 * pad + row)
+    rule:SetPoint("BOTTOMRIGHT", -pad, 2 * pad + row)
+    for i, text in ipairs({ "All dungeons", "None" }) do
+        local item = Widget.CreateMenuItem(dungeonMenu)
+        item:SetPoint("BOTTOMLEFT", pad + (i - 1) * DUNGEON_WIDTH / 2, pad)
+        item:SetWidth(DUNGEON_WIDTH / 2)
+        item.text:SetText(text)
+        item:SetScript("OnClick", function()
+            for _, d in ipairs(QCG:DungeonList()) do
+                if i == 2 or not d.raid then QCG:ChooseDungeon(d.area, i == 1) end
+            end
+            refresh()
+        end)
+    end
+    dungeonMenu:SetScript("OnShow", refresh)
+    dungeonMenu:Hide()
+    Widget.HideOnClickOutside(dungeonMenu, { dungeonButton })
+end
+
+-- The kind of guide, and what goes with it.
+local function showMode()
+    if not modeField then return end
+    local mode = QCG:GuideMode()
+    modeField:SetValue(mode)
+    dungeonButton:SetShown(mode == "dungeon")
+    if mode ~= "dungeon" then dungeonMenu:Hide() end
+    actions:Layout()
+end
+
 ---------------------------------------------------------------------- the filters
 local function filterItems()
     local db, items = QCG.db, {}
@@ -378,7 +468,20 @@ local function createFrame()
         rowHeight = Widget.TABLE_ROW_HEIGHT, cards = true, headings = true, createRow = createRow, updateRow = updateRow })
     list:SetPoint("TOPLEFT", 0, -top)
 
-    local actions = Widget.PlaceActions(Widget.ActionRow:New(content), content)
+    actions = Widget.PlaceActions(Widget.ActionRow:New(content), content)
+    if QCG.MODES then -- a new file: missing until the game is restarted
+        modeField = Widget.Dropdown:New(actions, { width = 160, maxRows = #QCG.MODES, onPick = function(mode)
+            QCG:SetGuideMode(mode)
+            showMode()
+        end })
+        modeField:SetOptions(QCG.MODES)
+        actions:Add(modeField, "LEFT")
+        dungeonButton = actions:Add(Widget.Button:New(actions, "Dungeons", nil, nil, function()
+            dungeonMenu:SetShown(not dungeonMenu:IsShown())
+        end), "LEFT")
+        createDungeonMenu()
+        showMode()
+    end
     actions:Add(Widget.Button:New(actions, "Open guide", nil, nil, function()
         -- The guide for the zone picked here; "here" and "all zones" mean where you are now.
         local key = QCG.db.listZone
@@ -387,6 +490,7 @@ local function createFrame()
     end):MakeMain(), "RIGHT")
     frame:HookScript("OnShow", function()
         statusText:SetText("")
+        showMode()
         QCG:RefreshList()
     end)
 end
