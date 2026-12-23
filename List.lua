@@ -77,6 +77,13 @@ function QCG:CurrentZoneKey()
     return currentKey()
 end
 
+-- The zone picked in the list; "here" and "all zones" mean where you are now.
+function QCG:PickedZoneKey()
+    local key = self.db.listZone
+    if not key or key == "auto" or key == "all" then key = self:CurrentZoneKey() end
+    return key
+end
+
 ---------------------------------------------------------------------- building the view
 local function visible(qid, search)
     local status = QCG:Status(qid)
@@ -483,10 +490,7 @@ local function createFrame()
         showMode()
     end
     actions:Add(Widget.Button:New(actions, "Open guide", nil, nil, function()
-        -- The guide for the zone picked here; "here" and "all zones" mean where you are now.
-        local key = QCG.db.listZone
-        if not key or key == "auto" or key == "all" then key = QCG:CurrentZoneKey() end
-        QCG:OpenGuide(key)
+        QCG:OpenGuide(QCG:PickedZoneKey())
     end):MakeMain(), "RIGHT")
     frame:HookScript("OnShow", function()
         statusText:SetText("")

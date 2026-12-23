@@ -9,7 +9,8 @@ local COLORS, SPACE = Widget.COLORS, Widget.SPACE
 
 local WIDTH, HEIGHT = 400, 560
 local EDGE = SPACE.s12 -- the margin round the steps
-local TITLE = Widget.TITLE_HEIGHT + SPACE.s12 -- taller than in other windows: the progress bar is in it
+local BAR_ROOM = SPACE.s12 -- what the progress bar adds to the title bar
+local TITLE = Widget.TITLE_HEIGHT + BAR_ROOM -- without it when there is no bar: see setTitle
 local TOP = TITLE + EDGE -- the title bar, and the room under it
 local PANE = WIDTH - 2 * EDGE
 
@@ -1904,8 +1905,7 @@ QCG.StepKey = stepKey -- for World.lua
 
 -- Each character's route in each guide, so that after something else (another zone, a log out) you go on
 -- where you left off, and not with what happens to be near: { order = { step, ... }, at = place, hub = { hub =
--- place, spot = place, took = { [quest] = true } }, listed = { [quest] = true } }: `listed` are the quests it had
--- steps for, also from other zones, to count what is done. A step is its stepKey, "|" and which of its places it is
+-- place, spot = place, took = { [quest] = true } } }. A step is its stepKey, "|" and which of its places it is
 -- done at; a place is { map, x, y }; `hub` is the stop before the current one, if there were others there.
 local FORMULA = 2 -- goes up when routes are made in another way: an order saved before that isn't kept
 local function savedRoute(key)
@@ -1919,7 +1919,7 @@ local function savedRoute(key)
 end
 function QCG:ForgetRoute(key)
     local r = savedRoute(key)
-    r.order, r.at, r.hub, r.left, r.begun, r.listed = nil, nil, nil, nil, nil, nil
+    r.order, r.at, r.hub, r.left, r.begun = nil, nil, nil, nil, nil
 end
 function savedLeft(key, left)
     local r = savedRoute(key)
@@ -2200,58 +2200,77 @@ function QCG:GuideErrands()
     return out
 end
 
--- How far a guide is: its quests that are done, all of them, and how many of those were skipped. All of them are
--- what is done of its zone or dungeon, what it has or had steps for (quests from other zones too), and what was
--- skipped. So a quest that can't be done, or no longer, isn't in it, and at the end of the guide it is full.
+-- How far a guide is: how many of its quests are done, of how many, and how many of those were skipped. Nothing is
+-- kept for it: it comes from your quests as they are. Its quests are those of its zone or dungeon and those that take
+-- place there, with what leads to them in other zones, as far as they are done, in the guide now, or skipped. So a
+-- quest that can't be done, or no longer, isn't in it.
 function QCG:GuideProgress(key)
-    local group, route = self:GuideGroup(key), savedRoute(key)
-    local steps = self:GuidePlan(key) or {}
-    if not route.listed then
-        route.listed = {}
-        for _, entry in ipairs(route.order or {}) do -- a route from before this was kept
-            local qid = entry:match("^accept(%d+):") or entry:match("^turnin(%d+):")
-            if qid then route.listed[tonumber(qid)] = true end
-        end
-    end
-    local all, done, total, skipped = {}, 0, 0, 0
-    for _, x in ipairs(steps) do
-        if type(x.qid) == "number" then
-            route.listed[x.qid] = true
-            if not self:StepDone(x) then all[x.qid] = true end
-        end
+    local group, map = self:GuideGroup(key), key:sub(1, 1) == "m" and tonumber(key:sub(2)) or nil
+    local open, mine, line, done, total, skipped = {}, {}, {}, 0, 0, 0
+    for _, x in ipairs(self:GuidePlan(key) or {}) do
+        if type(x.qid) == "number" and not self:StepDone(x) then open[x.qid] = "todo" end
     end
     for _, qid in ipairs(self:SkippedIn(key)) do
-        if type(qid) == "number" then all[qid], skipped = true, skipped + 1 end -- not a place or a rare
+        if type(qid) == "number" then open[qid] = "skipped" end -- not a place or a rare
     end
-    for qid in pairs(route.listed) do if self:Status(qid) == "done" then all[qid] = true end end
-    -- The levelling guide takes what is worth it: what was done in the zone before isn't part of it.
-    for _, qid in ipairs(self:GuideMode() ~= "level" and group.quests or {}) do
-        if self:Status(qid) == "done" and (group.counts and group.counts(qid) or not group.counts and self:CategoryShown(qid)) then all[qid] = true end
-    end
-    for qid in pairs(all) do
+    local function add(qid)
+        if mine[qid] or not (open[qid] or self:Status(qid) == "done") then return end
+        mine[qid], line[#line + 1] = true, qid
         total = total + 1
-        if self:Status(qid) == "done" then done = done + 1 end
+        if open[qid] == "skipped" then skipped = skipped + 1 elseif not open[qid] then done = done + 1 end
+    end
+    for _, qid in ipairs(group.quests) do
+        if open[qid] or (group.counts or function(id) return self:CategoryShown(id) end)(qid) then add(qid) end
+    end
+    for _, qid in ipairs(map and self:QuestsTakingPlaceOn(map) or {}) do
+        if open[qid] or self:CategoryShown(qid) then add(qid) end
+    end
+    local at = 1
+    while line[at] do
+        local qid = line[at]
+        local q = self.Quests[qid]
+        for _, before in ipairs({ q[F.pre_all] or {}, q[F.pre_any] or {}, { q[F.parent] or q[F.after], q[F.parent] and q[F.after] },
+            { q[F.off_by] }, self:DoBefore(qid), self:FinishBefore(qid), self:RivalsOf(qid) }) do
+            for _, id in ipairs(before) do if self.Quests[id] then add(id) end end
+        end
+        at = at + 1
     end
     return done, total, skipped
 end
 
 -- The top of the window: the zone, and how much of its guide is done.
-local GUIDE_KIND = { level = "Levelling, ", dungeon = "Dungeon guide, ", complete = "" }
+local function setTitle(withBar)
+    track:SetShown(withBar)
+    local height = Widget.TITLE_HEIGHT + (withBar and BAR_ROOM or 0)
+    if height == TITLE then return end
+    TITLE, TOP = height, height + EDGE
+    frame.titleBar:SetHeight(TITLE - Widget.OUTLINE)
+    pane:SetPoint("TOPLEFT", EDGE, -TOP)
+    pane:SetHeight(HEIGHT - TOP - EDGE)
+end
 local function drawHeader()
     local key, mode = QCG.db.guideZone, QCG:GuideMode()
     local group = key and QCG:GuideGroup(key)
-    track:SetShown(group ~= nil)
+    setTitle(group ~= nil and mode ~= "level")
     if not group then
         header:SetText(mode == "level" and "Levelling" or mode == "dungeon" and "Dungeon quests" or "Quest guide")
         sub:SetText(mode ~= "complete" and QCG:LegState() or "Pick a zone in the quest list: /qcg")
         return
     end
     header:SetText(group.name)
+    if mode == "level" then -- it takes what is worth it now, so there is nothing to count up to
+        local quests, n = {}, 0
+        for _, x in ipairs(QCG:GuideSteps()) do
+            if not quests[x.qid] then quests[x.qid], n = true, n + 1 end
+        end
+        sub:SetText(n > 0 and string.format("Levelling, %d %s to do here", n, n == 1 and "quest" or "quests") or QCG:LegState() or "Levelling")
+        return
+    end
     local done, total, skipped = QCG:GuideProgress(key)
     local part = total > 0 and done / total or 1
-    sub:SetText(GUIDE_KIND[mode] .. (total == 0 and "no quests to do here" or done == total and string.format("all %d quests done", total)
-        or string.format("%d of %d quests done", done, total)) .. (skipped > 0 and ", " .. skipped .. " skipped" or ""))
-    if mode == "complete" and (done == total) then sub:SetText((sub:GetText():gsub("^%l", string.upper))) end
+    sub:SetText((mode == "dungeon" and "Dungeon guide, " or "") .. (total == 0 and "No quests to do here"
+        or done == total and string.format("All %d quests done", total) or string.format("%d of %d quests done", done, total))
+        .. (skipped > 0 and ", " .. skipped .. " skipped" or ""))
     bar:SetShown(part > 0)
     bar:SetWidth(math.max(BAR_WIDTH * part, Widget.BAR_THICKNESS))
     Widget.PaintSlices(bar.round, COLORS.accent, Widget.MixColors(COLORS.accent, COLORS.accentDeep, part), true)

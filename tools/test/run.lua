@@ -1934,7 +1934,7 @@ do -- the kinds of guide: picked in the quest list, with the dungeons of the dun
         assert(QCG:GuideMode() == mode, "picking the kind of guide did nothing")
     end
     local function entry(area) return function(f) return f.entry and f.entry.area == area end end
-    local zone, level = QCG.db.guideZone, LEVEL
+    local level = LEVEL
     QCG:ToggleList(); if not list.shown then QCG:ToggleList() end
     press("the kinds", function(f) return f.options == QCG.MODES end); press("the kinds", function(f) return f.options == QCG.MODES end)
     for _, f in ipairs(FRAMES) do if f.options == QCG.MODES then f.scripts.OnClick(f); f:UpdateMenu() end end
@@ -1963,7 +1963,7 @@ do -- the kinds of guide: picked in the quest list, with the dungeons of the dun
     QCG:CheckLeg(); runTimers()
     assert(not QCG.db.guideZone and QCG:LegState():find("highest level"), "levelling goes on at the highest level")
     pick("complete")
-    assert(QCG.db.guideZone == zone, "the completionist guide lost its zone")
+    assert(QCG.db.guideZone == QCG:PickedZoneKey(), "the completionist guide isn't for the zone in the list")
     LEVEL = level; fire("PLAYER_LEVEL_UP", level); runTimers()
     io.write("kinds of guide: dungeon guide starts with ", first, ", ", #steps, " steps\n")
 end

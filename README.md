@@ -27,9 +27,9 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   - Levelling: quests only, picked for XP per hour. It goes to the zone where the next hour gives the most XP, the
     way there counted in, and leaves out what isn't worth its time: far trips for one quest, long chains, mobs well
     above you. When another zone is clearly better, it moves on. It ends at the highest level.
-  Each keeps its own place, so you can switch and go back.
-- The top of the guide counts its quests that are done, also those it has you do in other zones. A quest counts
-  once it is handed in.
+  Nothing is kept of how far a guide was: switch, and it is worked out from your quests as they are now.
+- The top of the guide counts its quests that are done, also those that lead there from other zones. A quest counts
+  once it is handed in. Levelling only says how many are worth doing here now.
 - A step is one thing: one person to talk to, one object to use or one place to go. The name is
   the step's header, with a line for each quest to take or hand in there. Only objectives you
   kill, loot or gather for at the same time share a step. Those whose mobs are along the way to

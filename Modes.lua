@@ -568,13 +568,13 @@ function QCG:CheckLeg()
     if mode == "dungeon" then nextDungeon() else bestZone() end
 end
 
--- Goes over to another kind of guide. Each keeps where it was.
+-- Goes over to another kind of guide. Nothing is kept of how far it was: it starts from your quests as they are now,
+-- the completionist's with the zone picked in the quest list (or the one you are in), the others where they choose.
 function QCG:SetGuideMode(mode)
-    local db, old = self.db, self:GuideMode()
-    if mode == old then return end
-    db.guideZones = db.guideZones or {}
-    db.guideZones[old] = db.guideZone
-    db.guideMode, db.guideZone = mode ~= "complete" and mode or nil, db.guideZones[mode]
+    local db = self.db
+    if mode == self:GuideMode() then return end
+    db.guideZones = nil -- what an earlier version kept
+    db.guideMode, db.guideZone = mode ~= "complete" and mode or nil, mode == "complete" and self:PickedZoneKey() or nil
     chosenFor, nothingFor, waiting, looking = nil, nil, nil, nil
     self:Invalidate()
     if self.GuideMoved then self:GuideMoved() end
