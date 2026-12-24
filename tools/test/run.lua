@@ -63,6 +63,8 @@ end
 function Obj:GetText() return rawget(self, "_text") or "" end
 function Obj:CreateFontString() return newObj("FontString") end
 function Obj:CreateTexture() return newObj("Texture") end
+local pictures = {} -- every picture a texture was given
+function Obj:SetTexture(t) if type(t) == "string" then pictures[t] = true end end
 function Obj:SetAtlas(a) self.atlas = a; return true end
 function Obj:AddLine(t) table.insert(self.lines, t or "") end
 function Obj:AddDoubleLine(a, b) table.insert(self.lines, (a or "") .. " | " .. (b or "")) end
@@ -2152,4 +2154,22 @@ do -- how far a guide is: what is done of it moves from one side of the count to
     assert(elsewhere > 0, "no quest of another zone was counted")
     LEVEL = level; fire("PLAYER_LEVEL_UP", level); runTimers()
     io.write("progress: ", counted, " quests counted, ", elsewhere, " of them from other zones\n")
+end
+
+do -- everything is square, whatever a widget asks for; and every picture of ours that was used is there
+    local Widget, n = QCG.UI.Widget, 0
+    local function pieces(slices) local c = 0; for _ in pairs(slices.pieces) do c = c + 1 end; return c end
+    local frame = CreateFrame("Frame")
+    assert(pieces(Widget.AddRound(frame, "BACKGROUND", 0, 6, { [1] = true })) == 1, "a fill with corners of its own")
+    assert(pieces(Widget.CreateOutline(frame, "BORDER", 0, frame, 6)) == 4, "an outline with corners of its own")
+    for path in pairs(pictures) do
+        local name = path:match("^Interface\\AddOns\\TheQuestOne\\(.+)$")
+        if name then
+            name, n = name:gsub("\\", "/"):gsub("%.tga$", ""), n + 1
+            local file = io.open(name .. ".tga", "rb")
+            assert(file, "no such picture: " .. path); file:close()
+        end
+    end
+    assert(n > 10, "only " .. n .. " pictures were used")
+    io.write("look: square, ", n, " pictures of ours, all there\n")
 end

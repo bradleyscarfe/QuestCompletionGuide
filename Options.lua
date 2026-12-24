@@ -120,7 +120,7 @@ local function createMenu()
     menu:SetPoint("TOPLEFT", Widget.OUTLINE, -Widget.OUTLINE) -- inside the window's border
     menu:SetPoint("BOTTOMLEFT", Widget.OUTLINE, Widget.OUTLINE)
     menu:SetWidth(MENU - Widget.OUTLINE)
-    Widget.PaintSlices(Widget.AddRound(menu, "BACKGROUND", 0, Widget.RADIUS, { [1] = true, [7] = true }), COLORS.headerDeep, COLORS.chrome)
+    Widget.PaintSlices(Widget.AddRound(menu, "BACKGROUND", 0), COLORS.headerDeep, COLORS.chrome)
     Widget.Line(menu, "BORDER", 0, "RIGHT", 0, COLORS.headerLine)
     local logo = Widget.CreateTexture(menu, "ARTWORK", 0, "Interface\\AddOns\\TheQuestOne\\Media\\Wordmark")
     logo:SetSize(LOGO_WIDTH, LOGO_HEIGHT)
