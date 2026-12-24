@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <g id="crafting" fill="#fff">
+    <g id="crafting-sparks"><path d="M15 3v2.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 4l1.25 2" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M20.5 4l-1.25 2" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g id="crafting-horn"><path d="M2.34 9.67Q2 9 2.75 9L6.25 9Q6.5 9 6.5 9.25L6.5 13.25Q6.5 13.5 6.28 13.39L4.84 12.67Q3.5 12 2.83 10.66Z"/></g>
+    <g id="crafting-anvil"><path d="M8 9.25Q8 9 8.25 9L21.25 9Q22 9 21.82 9.73L21.18 12.27Q21 13 20.3 13.26L17.94 14.15Q17 14.5 17 15.5L17 16.75Q17 17 16.75 17L10.25 17Q10 17 10 16.75L10 15.5Q10 14.5 9.11 14.05L8.22 13.61Q8 13.5 8 13.25Z"/></g>
+    <g id="crafting-base"><rect x="7" y="18.5" width="13" height="3.5" rx="1"/></g>
+  </g>
+</svg>

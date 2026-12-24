@@ -263,7 +263,7 @@ function talk.QUEST_COMPLETE()
     if not on("reward") then return end
     local index, why = QCG:BestReward()
     if type(index) ~= "number" then return end
-    print("|cffffd100QuestCompletionGuide|r took " .. GetQuestItemLink("choice", index) .. " for " .. QCG:Name(GetQuestID()) .. ": " .. why .. ".")
+    print("|cffffd100The Quest One|r took " .. GetQuestItemLink("choice", index) .. " for " .. QCG:Name(GetQuestID()) .. ": " .. why .. ".")
     GetQuestReward(index)
     return true
 end

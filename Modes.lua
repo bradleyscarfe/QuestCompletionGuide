@@ -525,7 +525,7 @@ function QCG:BestDungeons(count)
         if hasSteps(d.key) then out[#out + 1] = d end
     end
     return out, later and string.format("Next is %s, at level %d", later.name, later.level)
-        or any and "Every quest of the dungeons you chose is done, or can't be done now" or "Choose a dungeon in the guide setup: /qcg"
+        or any and "Every quest of the dungeons you chose is done, or can't be done now" or "Choose a dungeon in the guide setup: /quest"
 end
 
 local function nextDungeon()
@@ -621,7 +621,7 @@ local function findZones(each, current)
 end
 QCG.FindZones = function(_, each) return findZones(each) end -- for the guide setup
 
-local NO_ZONE = "No quests left for your level. Try again a level up, or turn on more kinds of quests: /qcg options"
+local NO_ZONE = "No quests left for your level. Try again a level up, or turn on more kinds of quests: /quest options"
 QCG.NO_ZONE = NO_ZONE
 local function bestZone()
     local now = QCG.db.guideZone

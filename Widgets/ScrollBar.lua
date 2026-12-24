@@ -20,11 +20,10 @@ local CHECK_EVERY = 0.05 -- seconds between mouse-over checks
 local WIDTH = 4
 
 function Widget.CreateThumb(list)
-	-- a slim tan pill, with no track (UI-33a)
+	-- a slim tan pill, with no track
 	local thumb = CreateFrame("Frame", nil, list)
 	thumb:SetFrameLevel(list:GetFrameLevel() + 20)
-	local pill = Widget.CreateRound(thumb, "OVERLAY", 1, WIDTH / 2)
-	Widget.PlaceSlices(pill, thumb)
+	local pill = Widget.AddRound(thumb, "OVERLAY", 1, WIDTH / 2)
 	Widget.PaintSlices(pill, Widget.COLORS.scrollThumb, Widget.COLORS.scrollThumbDeep)
 	thumb:SetWidth(WIDTH)
 	thumb:Hide()

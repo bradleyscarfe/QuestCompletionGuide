@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <g id="search" fill="#fff">
+    <g id="search-lens"><circle cx="10" cy="10" r="7" fill="none" stroke="#fff" stroke-width="2"/></g>
+    <g id="search-handle"><path d="M15.54 17.67Q15.2 17.3 15.55 16.95L16.95 15.55Q17.3 15.2 17.67 15.54L21.26 18.82Q22 19.5 21.29 20.21L20.21 21.29Q19.5 22 18.82 21.26Z"/></g>
+  </g>
+</svg>

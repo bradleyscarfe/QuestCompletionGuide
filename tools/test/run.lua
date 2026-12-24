@@ -221,8 +221,8 @@ UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { m, x, y } end 
 EXPLORED = {}
 C_MapExplorationInfo = {
     GetExploredMapTextures = function(map)
-        local out, P = {}, QuestCompletionGuide.ExploreFields
-        for i, p in ipairs(QuestCompletionGuide.Explore[map] or {}) do
+        local out, P = {}, TheQuestOne.ExploreFields
+        for i, p in ipairs(TheQuestOne.Explore[map] or {}) do
             if EXPLORED[map .. ":" .. i] then out[#out + 1] = { fileDataIDs = p[P.files], offsetX = p[P.ox] or 0, offsetY = p[P.oy] or 0 } end
         end
         return out
@@ -234,10 +234,10 @@ MapCanvasPinMixin = {}
 local pins = {}
 local mapObj = {
     GetMapID = function() return 1429 end,
-    RemoveAllPinsByTemplate = function(_, template) if template == "QuestCompletionGuidePinTemplate" then pins = {} end end,
+    RemoveAllPinsByTemplate = function(_, template) if template == "TheQuestOnePinTemplate" then pins = {} end end,
     AcquirePin = function(self, template, ...)
         if template:find("Area") or template:find("StepPin") then return end -- tested on their own
-        local pin = CreateFromMixins(template:find("Target") and QuestCompletionGuideTargetPinMixin or QuestCompletionGuidePinMixin)
+        local pin = CreateFromMixins(template:find("Target") and TheQuestOneTargetPinMixin or TheQuestOnePinMixin)
         pin.CreateTexture = function() return newObj("Texture") end
         if not template:find("Target") then pin.Texture = newObj("Texture") end -- in its template
         for _, m in ipairs({"UseFrameLevelType","SetScalingLimits","SetSize"}) do pin[m] = function() end end
@@ -258,12 +258,12 @@ unpack = unpack or table.unpack
 collectgarbage("collect")
 local before = collectgarbage("count")
 local ns = {}
-for line in io.lines("QuestCompletionGuide.toc") do
+for line in io.lines("TheQuestOne.toc") do
     local f = line:match("^([%w_\\]+%.lua)%s*$")
     if f then
         local chunk, why = loadfile((f:gsub("\\", "/")))
         assert(chunk or f:find("RaresSeen"), why) -- that one is only in a copy built with RareScanner's data
-        if chunk then chunk("QuestCompletionGuide", ns) end
+        if chunk then chunk("TheQuestOne", ns) end
     end
 end
 ns.UI.Anim.Fade = function(f, to, _, done) f:SetAlpha(to); if done then done(f) end end -- at once: no frames pass here
@@ -295,7 +295,7 @@ end
 local function fire(event, ...)
     for _, f in ipairs(frames_by_event[event] or {}) do f.scripts.OnEvent(f, event, ...) end
 end
-fire("ADDON_LOADED", "QuestCompletionGuide")
+fire("ADDON_LOADED", "TheQuestOne")
 fire("PLAYER_LOGIN")
 -- KNOW(maps): every flight path is known, or those of these maps, and every flight map was seen. FLIGHTS=new starts with none.
 ERR_NEWTAXIPATH = "New flight path discovered!"
@@ -317,10 +317,11 @@ for k, v in pairs(counts) do parts[#parts + 1] = k .. "=" .. v end
 table.sort(parts)
 io.write("statuses: ", table.concat(parts, " "), "\n")
 
+assert(SLASH_THEQUESTONE1 == "/quest" and SLASH_THEQUESTONE2 == "/qcg", "/qcg, from its old name, has to go on working")
 -- The list on "where I am".
-SlashCmdList.QUESTCOMPLETIONGUIDE("quests")
+SlashCmdList.THEQUESTONE("quests")
 runTimers()
-local list = _G.QuestCompletionGuideList
+local list = _G.TheQuestOneList
 assert(list and list.shown, "list did not open")
 QCG:RefreshList()
 local function showView(n)
@@ -503,7 +504,7 @@ assert(#bungle >= 3, "Bungle in the Jungle is not in the Un'Goro guide")
 LOG, READY, FLAGGED, COLLAPSED = { 3914 }, {}, {}, true
 local function take(q) table.insert(LOG, q) end
 local function drop(q) for i, id in ipairs(LOG) do if id == q then table.remove(LOG, i) break end end end
-if not QuestCompletionGuideGuide:IsShown() then QCG:ToggleGuide() end
+if not TheQuestOneGuide:IsShown() then QCG:ToggleGuide() end
 fire("QUEST_LOG_UPDATE"); runTimers()
 QCG:GuidePlan("m1449", true); QCG:RefreshGuide(); QCG:UpdateGuideTarget()
 local played, noArrow, stuck = 0, 0, nil
@@ -702,7 +703,7 @@ if bought then
     for _, p in ipairs(QCG:PrepItems(QCG:GuideSteps())) do assert(p.prep ~= bought.prep, "a prep item in the bags is still listed") end
     io.write("prep item in bags hidden\n")
 end
-SlashCmdList.QUESTCOMPLETIONGUIDE("status")
+SlashCmdList.THEQUESTONE("status")
 io.write(table.concat(log, "\n", math.max(1, #log - 4)), "\n")
 
 -- What the guide takes as collected comes only from the game. Every quest with an item to collect:
@@ -712,7 +713,7 @@ local realObjectives = C_QuestLog.GetQuestObjectives
 HaveQuestData = function() return DATA end
 FLAGGED, DONE, BAGS = {}, {}, {}
 QCG:Resync(); runTimers()
-QuestCompletionGuideGuide:Hide()
+TheQuestOneGuide:Hide()
 for qid in pairs(QCG.Quests) do
     local targets = QCG:ObjectiveTargets(qid)
     local t = targets[1]
@@ -798,9 +799,9 @@ assert(not QCG:DestroyLeftover(needed), "destroyed an item a quest needs")
 assert(slots[2] and slots[4] and slots[5] and slots[7])
 -- Through the window: click the line.
 QCG.db.guideZone = "m1429"
-QuestCompletionGuideGuide:Show(); QCG:RefreshGuide()
+TheQuestOneGuide:Show(); QCG:RefreshGuide()
 local clicked, wheel
-for _, f in ipairs(FRAMES) do wheel = wheel or f.parent == QuestCompletionGuideGuide and f.scripts.OnMouseWheel end
+for _, f in ipairs(FRAMES) do wheel = wheel or f.parent == TheQuestOneGuide and f.scripts.OnMouseWheel end
 for turn = 0, 20 do -- it can be below what fits in the window
     if turn > 0 then wheel(nil, -1) end
     for _, f in ipairs(FRAMES) do
@@ -812,14 +813,14 @@ end
 assert(clicked, "no clean-up line in the window")
 assert(not slots[4] and slots[2] and slots[5] and slots[7], "one click must destroy exactly one stack")
 assert(QCG:DestroyLeftover(usedUp) and not slots[7])
-QuestCompletionGuideGuide:Hide()
+TheQuestOneGuide:Hide()
 -- Every other line on show answers to the pointer too, in a few zones.
 local hovered, pointed = 0, 0
 for _, key in ipairs({ "m1429", "m1436", "m1433", "m1440", "m1449" }) do
     QCG.db.guideZone = key
     local step = QCG:CurrentStep()
     here = { step.spot.map, step.spot.x, step.spot.y } -- there already: no trip to show
-    QuestCompletionGuideGuide:Show(); QCG:RefreshGuide()
+    TheQuestOneGuide:Show(); QCG:RefreshGuide()
     for _, f in ipairs(FRAMES) do
         local line = f.shown and f.entry and f.entry.line
         if line and not line.heading and not line.destroy and not line.open then
@@ -835,7 +836,7 @@ for _, key in ipairs({ "m1429", "m1436", "m1433", "m1440", "m1449" }) do
 end
 assert(hovered > 5 and pointed > 0)
 io.write("lines hovered and clicked: ", hovered, ", arrow moved by ", pointed, "\n")
-QuestCompletionGuideGuide:Hide()
+TheQuestOneGuide:Hide()
 io.write("clean-up click: ", log[#log], "\n")
 io.write("clean-up: ", #left, " items once everything is done, ", shared, " shared by several quests\n")
 BAGS, DONE = {}, {}
@@ -888,7 +889,7 @@ while QCG:StarterOf(step.qid) ~= "npc" do -- one with somebody to target
     QCG:SkipQuest(step.qid, "m1429"); QCG:GuidePlan("m1429", true); step = QCG:CurrentStep()
 end
 here = { step.spot.map, step.spot.x, step.spot.y } -- there already: no trip to show
-QuestCompletionGuideGuide:Show(); runTimers()
+TheQuestOneGuide:Show(); runTimers()
 local function covered(name)
     for _, b in ipairs(QCG.CoverFrames) do
         if b.shown and b.row and b.names[1] == name then return b end
@@ -935,14 +936,14 @@ for _ = 1, 6 do
     else for i, q in ipairs(LOG) do if q == x.qid then table.remove(LOG, i) break end end FLAGGED[x.qid] = true end
     fire("QUEST_LOG_UPDATE"); runTimers()
 end
-QuestCompletionGuideGuide:Hide(); QuestCompletionGuideGuide:Show()
-QuestCompletionGuideGuide:Hide()
+TheQuestOneGuide:Hide(); TheQuestOneGuide:Show()
+TheQuestOneGuide:Hide()
 combat = false
 fire("PLAYER_REGEN_ENABLED")
 for _, list in ipairs({ QCG.ButtonFrames, QCG.CoverFrames }) do
     for _, b in ipairs(list) do assert(not b.shown, "a button left behind by the closed guide") end
 end
-QuestCompletionGuideGuide:Show(); runTimers()
+TheQuestOneGuide:Show(); runTimers()
 assert(checkCovers() > 0, "the lines didn't catch up after the fight")
 for _, e in ipairs(QCG:StopItems(QCG:CurrentStop())) do assert(onBar(e.item), "the bar didn't catch up after the fight") end
 -- A choice in the window: every quest of it has a line, and a click picks one and plans the route with it.
@@ -1099,14 +1100,14 @@ do
     look(1)
     assert(#rows == 1)
     -- A click on the radar looks for them by name, all of them after a few clicks, and lists who it finds.
-    local scanner = QuestCompletionGuideScan
+    local scanner = TheQuestOneScan
     local function press(there) -- as the game runs the macro: `there` = name -> the unit it gets
         scanner.scripts.PostClick(scanner, "LeftButton", true)
         local asked = {}
         for line in scanner.attributes.macrotext1:gmatch("[^\n]+") do
             local name = line:match("^/targetexact (.+)$")
             if name then asked[name] = true; UNITS.target = there[name] or UNITS.target
-            else assert(line == SLASH_QUESTCOMPLETIONGUIDEFOUND1); SlashCmdList.QUESTCOMPLETIONGUIDEFOUND("") end
+            else assert(line == SLASH_THEQUESTONEFOUND1); SlashCmdList.THEQUESTONEFOUND("") end
         end
         assert(#scanner.attributes.macrotext1 <= 255)
         scanner.scripts.PostClick(scanner, "LeftButton", false)
@@ -1169,7 +1170,7 @@ do
     QCG.db.radarRares = false
     assert(look(1) == "radar" and #rows == 1, "a rare is listed with that turned off")
     QCG.db.radarRares = true
-    QuestCompletionGuideGuide:Hide()
+    TheQuestOneGuide:Hide()
     QCG:ClearTarget()
     QCG:CheckErrands()
     assert(look(1) == "radar" and rows[1].id == "n" .. rareNpc, "a rare isn't shown with nowhere to go")
@@ -1222,7 +1223,7 @@ do
     io.write("asked for: ", n.rep, " reputation, ", n.points, " Legacy Points, ", n.spell, " spell\n")
     assert(n.rep == 5 and n.points > 0 and n.spell > 0)
 
-    -- A quest the giver doesn't offer leaves, and comes back when it does, at the next level or with /qcg sync.
+    -- A quest the giver doesn't offer leaves, and comes back when it does, at the next level or with /quest sync.
     local tried = 0
     for qid, q in pairs(QCG.Quests) do
         local npc = q[F.st_npc] and q[F.st_npc][1]
@@ -1237,15 +1238,15 @@ do
             LEVEL = 59; fire("PLAYER_LEVEL_UP", 59); runTimers()
             assert(QCG:Status(qid) ~= "needs", "not asked again at the next level")
             LEVEL = 60; fire("PLAYER_LEVEL_UP", 60); runTimers()
-            SlashCmdList.QUESTCOMPLETIONGUIDE("sync"); runTimers(); is("available", "not asked again after a sync")
+            SlashCmdList.THEQUESTONE("sync"); runTimers(); is("available", "not asked again after a sync")
             OFFERED = { 1 }; talk("QUEST_DETAIL"); is("available", "a page that follows another closed it")
             NOW = NOW + 10; talk("QUEST_DETAIL"); is("needs", "the only quest offered is another one, but it is open")
             local before = (q[F.pre_all] or q[F.pre_any] or {})[1]
-            SlashCmdList.QUESTCOMPLETIONGUIDE("sync"); runTimers()
+            SlashCmdList.THEQUESTONE("sync"); runTimers()
             if before then
                 fire("QUEST_TURNED_IN", before); OFFERED = {}; talk("GOSSIP_SHOW"); is("available", "closed while the giver was still busy")
             end
-            SlashCmdList.QUESTCOMPLETIONGUIDE("sync"); runTimers()
+            SlashCmdList.THEQUESTONE("sync"); runTimers()
         end
     end
     assert(tried == 40)
@@ -1512,7 +1513,7 @@ do
         return false
     end
     local canvas = { GetSize = function() return 1000, 660 end }
-    local pin = CreateFromMixins(QuestCompletionGuideAreaPinMixin, drawing())
+    local pin = CreateFromMixins(TheQuestOneAreaPinMixin, drawing())
     for _, name in ipairs({ "UseFrameLevelType", "SetSize", "SetPosition" }) do pin[name] = function() end end
     pin.GetMap = function() return { GetCanvas = function() return canvas end } end
     Minimap = newObj("Minimap")
@@ -1529,7 +1530,7 @@ do
         if parent == Minimap then for k, v in pairs(drawing()) do f[k] = v end end
         return f
     end
-    QuestCompletionGuideGuide:Show()
+    TheQuestOneGuide:Show()
     local areas, places, icons, seen = 0, 0, {}, nil
     local several, aside = 0, 0
     local inShape = { 0, 0, 0 } -- spots tried, inside, and where the radar and the map differ
@@ -1594,7 +1595,7 @@ do
                     end
                 end
                 -- The radar goes by the same shape, without what is on the way: on wherever the step is colored, off elsewhere.
-                local own, only = {}, CreateFromMixins(QuestCompletionGuideAreaPinMixin, drawing())
+                local own, only = {}, CreateFromMixins(TheQuestOneAreaPinMixin, drawing())
                 for _, s in ipairs(area.sections) do if not s.extra then own[#own + 1] = s end end
                 for _, name in ipairs({ "UseFrameLevelType", "SetSize", "SetPosition" }) do only[name] = function() end end
                 only.GetMap = pin.GetMap
@@ -1656,7 +1657,7 @@ do
             RemoveAllPinsByTemplate = function(_, template) got[template] = {} end,
             AcquirePin = function(_, template, ...)
                 local p = newObj("Frame")
-                for k, v in pairs(template:find("StepPin") and QuestCompletionGuideStepPinMixin or QuestCompletionGuideAreaPinMixin) do p[k] = v end
+                for k, v in pairs(template:find("StepPin") and TheQuestOneStepPinMixin or TheQuestOneAreaPinMixin) do p[k] = v end
                 if not template:find("StepPin") then for k, v in pairs(drawing()) do p[k] = v end end
                 p.GetMap = function() return map end
                 for _, name in ipairs({ "UseFrameLevelType", "SetScalingLimits", "SetPosition" }) do p[name] = function() end end
@@ -1677,7 +1678,7 @@ do
                 on = m
                 if id then
                     provider:RefreshAllData()
-                    assert(#got.QuestCompletionGuideStepPinTemplate <= #sections, "more on the map than the step")
+                    assert(#got.TheQuestOneStepPinTemplate <= #sections, "more on the map than the step")
                     n.steps = n.steps + 1
                 end
                 for _, s in ipairs(sections or {}) do
@@ -1692,10 +1693,10 @@ do
                             if sp.x > 1 and sp.x < 99 and sp.y > 1 and sp.y < 99 then
                                 provider:RefreshAllData()
                                 local near
-                                for _, p in ipairs(got.QuestCompletionGuideStepPinTemplate) do
+                                for _, p in ipairs(got.TheQuestOneStepPinTemplate) do
                                     if apart(p.section.at, sp) < 0.01 then near = p end
                                 end
-                                local others = #got.QuestCompletionGuideStepPinTemplate > 1 -- in the way, or nearer to it
+                                local others = #got.TheQuestOneStepPinTemplate > 1 -- in the way, or nearer to it
                                 assert(near or others, "not where the game has it: " .. x.qid)
                                 n.pinned = n.pinned + (near and 1 or 0)
                                 if near then
@@ -1718,7 +1719,7 @@ do
                 if #all > 1 then
                     PINS, NOW = { [m] = all }, NOW + 2
                     provider:RefreshAllData()
-                    local pinsNow = got.QuestCompletionGuideStepPinTemplate
+                    local pinsNow = got.TheQuestOneStepPinTemplate
                     for i, a in ipairs(pinsNow) do
                         for j = 1, i - 1 do
                             local b = pinsNow[j]
@@ -1765,7 +1766,7 @@ do -- places to discover and rares to look for
         QCG:CheckErrands()
         runTimers()
     end
-    QuestCompletionGuideGuide:Show()
+    TheQuestOneGuide:Show()
     for _, key in ipairs({ "m1429", "m1413", "m1434" }) do
         QCG:OpenGuide(key)
         local map = tonumber(key:sub(2))
@@ -2003,7 +2004,7 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
         return press(label, function(f) return type(f.label) == "table" and f.label.GetText and f.label:GetText() == label end)
     end
     local function open()
-        QCG:ToggleSetup(); if not QuestCompletionGuideSetup.shown then QCG:ToggleSetup() end
+        QCG:ToggleSetup(); if not TheQuestOneSetup.shown then QCG:ToggleSetup() end
         runTimers()
     end
     local function kind(mode) -- the cards are in the order of QCG.MODES
@@ -2036,7 +2037,7 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
     press("the second", function(f) return f.entry and f.entry.key == best[2].key end)
     button("Start guide")
     assert(QCG:GuideMode() == "dungeon" and QCG.db.guideZone == best[2].key, "not the dungeon that was picked")
-    assert(QuestCompletionGuideGuide.shown and not QuestCompletionGuideSetup.shown and #QCG:GuideSteps() > 0, "the guide didn't start")
+    assert(TheQuestOneGuide.shown and not TheQuestOneSetup.shown and #QCG:GuideSteps() > 0, "the guide didn't start")
     local steps = #QCG:GuideSteps()
     -- Unticked, it goes on to the best of the others.
     start("dungeon"); press("a dungeon", rowOf(best[2].area)); QCG:CheckLeg(); runTimers()

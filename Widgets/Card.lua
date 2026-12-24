@@ -1,13 +1,17 @@
 -- A copy of Quartermaster's Widgets/Card.lua, made by tools/sync_widgets.py: change it there.
 --[[
-Card: everything in a window sits in cards (Figma "Card · ..."): a faint blue light, stronger at its top, inside a 1 px Rule, no
-padding of its own drawn. A card that starts with a heading has the heading as its first row. Its padding (card.pad) is an option: content cards (forms, controls, grids of icons) keep CARD_PAD (12); list cards
-pass 0 and their rows (List Items, tiles, table rows) run edge to edge with the same 12 inside each row.
+Card: the bordered boxes. Two kinds:
 
-	local card = Widget.Card:New(parent)           -- a content card: card.pad = CARD_PAD; the caller places and sizes it
-	local list = Widget.Card:New(parent, 0)        -- a list card: no padding, its rows pad themselves
-	Widget.AddCard(frame)                          -- the same look on a frame that exists (a list)
-	local head = Widget.AddCardHeading(card, "Crafting")   -- a 36 heading row with a Rule under it (Body Medium)
+	Widget.AddCard(frame)        a table's box: the Card blue inside a round 1 px Card Border, on a frame that exists
+	Widget.AddItemCard(frame)    one item of a list: a box of its own, 60 tall: Row Light inside a round 1 px Button
+	                             Border; under the mouse it lights up a little, and chosen (frame.selected) it is Selected
+	                             inside an Accent border. Widget.PaintItemCard(frame) paints it for its state, fading
+	Widget.Card:New(parent)      a frame with a table's box
+
+Forms, settings and whole lists have no box: they stand on the window. A section starts with a heading bar:
+
+	local head = Widget.AddSectionHeading(frame, "Attached", "3 items")   -- across the frame's top (Heading.lua)
+	head:SetText("Attached", "4 items")
 ]]
 
 local QM = select(2, ...).UI
@@ -15,50 +19,54 @@ local Widget = QM.Widget
 local COLORS = Widget.COLORS
 local Card = Widget.Register("Card")
 
-Widget.CARD_GAP = Widget.SPACE.s10 -- between cards, and from a toolbar row to the card under it
-Widget.CARD_HEADING_HEIGHT = 36 -- Figma "List Heading"
--- The one padding (Brad, 2026-12-13): content sits this far inside a content card, and a list row's content this far
--- inside its row, so both line up.
+-- The one padding: content sits this far inside a box or a heading bar's section.
 Widget.CARD_PAD = Widget.SPACE.s12
-Widget.CARD_BODY_PAD = Widget.CARD_PAD
 
 function Widget.AddCard(frame)
-	if frame.cardFill then
+	if frame.cardRing then
 		return frame
 	end
-	frame.cardFill = Widget.CreateTexture(frame, "BACKGROUND", -6)
-	frame.cardFill:SetPoint("TOPLEFT", Widget.OUTLINE, -Widget.OUTLINE)
-	frame.cardFill:SetPoint("BOTTOMRIGHT", -Widget.OUTLINE, Widget.OUTLINE)
-	Widget.SetGradient(frame.cardFill, COLORS.card, COLORS.cardDeep)
-	frame.cardRing = Widget.CreateOutline(frame, "BORDER", -2, frame)
-	Widget.PaintSlices(frame.cardRing, COLORS.rule)
+	frame.cardFill = Widget.AddRound(frame, "BACKGROUND", -6, Widget.RADIUS)
+	Widget.PaintSlices(frame.cardFill, COLORS.card, COLORS.cardDeep, true)
+	frame.cardRing = Widget.AddFrame(frame, "BORDER", -2, Widget.RADIUS, COLORS.cardBorder)
 	return frame
 end
 
-function Card:Init(pad)
+function Card:Init()
 	Widget.AddCard(self)
-	self.pad = pad or Widget.CARD_PAD
 end
 
--- A card's heading row: Body Medium title, a Caption note after it, an optional value at the right, a Rule under.
-function Widget.AddCardHeading(card, title, note)
-	local head = CreateFrame("Frame", nil, card)
-	head:SetPoint("TOPLEFT", Widget.OUTLINE, -Widget.OUTLINE)
-	head:SetPoint("TOPRIGHT", -Widget.OUTLINE, -Widget.OUTLINE)
-	head:SetHeight(Widget.CARD_HEADING_HEIGHT - Widget.OUTLINE)
-	head.title = Widget.CreateText(head, "QuestCompletionGuideFontH1")
-	head.title:SetPoint("LEFT", Widget.SPACE.s12, 0)
-	head.note = Widget.CreateText(head, "QuestCompletionGuideFontSmall")
-	head.note:SetPoint("LEFT", head.title, "RIGHT", Widget.SPACE.s6, 0)
-	head.value = Widget.CreateText(head, "QuestCompletionGuideFontBody", "RIGHT")
-	head.value:SetPoint("RIGHT", -Widget.SPACE.s10, 0)
-	head.rule = Widget.Line(head, "BORDER", 0, "BOTTOM", 0, COLORS.rule)
-	function head:SetText(text, noteText, valueText)
-		self.title:SetText(text or "")
-		self.note:SetText(noteText or "")
-		self.value:SetText(valueText or "")
+local function ApplyItemCard(frame, colors)
+	Widget.PaintSlices(frame.itemFill, colors.left, colors.right, true)
+	Widget.PaintSlices(frame.itemRing, colors.edge)
+end
+
+function Widget.PaintItemCard(frame)
+	local left, right, edge = COLORS.rowLight, COLORS.rowLightDeep, COLORS.buttonBorder
+	if frame.selected then
+		left, right, edge = COLORS.selected, COLORS.selectedDeep, COLORS.accent
+	elseif frame.hovered then
+		left, right, edge = Widget.Lit(left), Widget.Lit(right), COLORS.cardBorder
 	end
+	Widget.FadeColors(frame, { left = left, right = right, edge = edge }, ApplyItemCard)
+end
+
+function Widget.AddItemCard(frame)
+	frame.itemFill = Widget.AddRound(frame, "BACKGROUND", -4, Widget.RADIUS)
+	frame.itemRing = Widget.CreateOutline(frame, "BORDER", -2, frame, Widget.RADIUS)
+	Widget.PaintItemCard(frame)
+end
+
+function Widget.ShowItemCard(frame, shown)
+	Widget.ShowSlices(frame.itemFill, shown)
+	Widget.ShowSlices(frame.itemRing, shown)
+end
+
+-- A section's heading bar across the top of `frame`.
+function Widget.AddSectionHeading(frame, title, note)
+	local head = Widget.Heading:New(frame)
+	head:SetPoint("TOPLEFT")
+	head:SetPoint("TOPRIGHT")
 	head:SetText(title, note)
-	card.heading = head
 	return head
 end

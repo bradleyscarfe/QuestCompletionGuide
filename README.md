@@ -1,4 +1,6 @@
-# Quest Completion Guide
+# The Quest One
+
+Called Quest Completion Guide until 2026-12-23.
 
 A WoW Forever addon for finishing every quest on one character. It also has a
 guide for every dungeon quest and one for levelling fast. It will show every quest you still have
@@ -10,7 +12,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 
 ## Using it
 
-- `/qcg` opens the guide setup, the one place a guide is started. Its steps:
+- `/quest` opens the guide setup, the one place a guide is started (`/qcg`, from the addon's old name, does the same). Its steps:
   1. The kind of guide:
      - Completionist: zone by zone, every quest, no breadcrumb skipped. The one described below.
      - Dungeon quests: every quest of the dungeons you choose, with the chains that unlock them wherever those are.
@@ -29,10 +31,10 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   and one dungeon guide. The + after the tabs starts another in the setup; choosing a zone that is open already goes to its tab.
   Click a tab to go on with that guide: the route, the maps, the compass and the automation all go by the tab you are on.
   The X on a tab closes it, and so does a middle-click. When they don't all fit, the arrow after the tabs lists every one.
-- `/qcg quests` opens the quest list, which is only for looking: every quest your character can ever do, completed ones too. It
+- `/quest quests` opens the quest list, which is only for looking: every quest your character can ever do, completed ones too. It
   follows the zone you are in; the zone field picks another zone or "All zones". Hover a quest for where it starts, what it
   needs, its chain, quest items and rewards. Click it for a waypoint to the giver. Its search and filters change nothing in the guide.
-- `/qcg options` opens the options: those of your guide, the kinds of quests for the guide and the maps (dungeon, raid,
+- `/quest options` opens the options: those of your guide, the kinds of quests for the guide and the maps (dungeon, raid,
   class, profession, seasonal, PvP, repeatable), the automation, and the settings of the maps, the compass and the radar.
   Buttons at the top of each window open the others, and the first icon under the tabs of the guide opens the options.
 - Automation, each its own switch in the options; hold Shift while you talk to someone to do it yourself:
@@ -55,7 +57,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   one person, mob or object is. The circle is where the game itself has the quest. What is on the way has a navy circle
   and a lighter area; the compass and the radar go by the step itself. A rare or a place to discover shows only when the
   step has it, a rare with the way it patrols. Point at one for what to do there; click for a waypoint.
-  "Current step" in the options (or `/qcg area`) turns it off.
+  "Current step" in the options (or `/quest area`) turns it off.
 - Uncovering the zone's map and checking for its rares are steps too, "Discover Skull Rock" and "Look for
   Morgaine the Sly", part of the route like the quests. A place is done when the game has it
   uncovered. A rare is done for good when you kill it, or for now once you have looked in up to three of the places
@@ -113,7 +115,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   back as you had them). The five nearest are listed, nearest first, until they are dead or out of
   range, and a click on one targets it. Out of a fight a click on the radar looks for the step's mobs by
   name, without a nameplate or the mouse on them: it targets one of each kind that is near and lists it. Clicking a quest, a map pin or a line of the guide that names
-  nobody points the compass there instead, until you arrive or click its marker on the world map. `/qcg
+  nobody points the compass there instead, until you arrive or click its marker on the world map. `/quest
   compass` turns it on or off.
 - Click a line that names an NPC or mobs to target the nearest of them. On a later step, with
   nobody near, the compass points there instead. Right-click a line to point the compass there.
@@ -131,14 +133,14 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   "Learn the flight path", for those of its zone and any you come past. They can be skipped like other steps.
   In another zone than the step's, going there is the step also when you walk.
 - The world map shows a pin on every quest giver with a quest you can take now.
-- `/qcg map` turns the pins on or off; `/qcg status` (what the addon sees), `/qcg sync` reads your completed quests again.
+- `/quest map` turns the pins on or off; `/quest status` (what the addon sees), `/quest sync` reads your completed quests again.
 
 Quests you can't take are hidden on the maps and in the guide:
 other classes and races, professions you haven't learned (or not at the skill
 needed), quests above your level, quests that ask for reputation, Legacy Points
 or riding you don't have, and holiday quests while their holiday isn't
 on the calendar. When you talk to a quest giver and a quest isn't on offer, it is
-hidden too, until it is offered, your next level or `/qcg sync`. In the guide, a quest whose prerequisite you can't take yet is
+hidden too, until it is offered, your next level or `/quest sync`. In the guide, a quest whose prerequisite you can't take yet is
 left out too; it shows up once you can.
 
 Quest status: available (tan), in your log (white), not yet (grey: a
@@ -162,15 +164,14 @@ addon's own copy, and it never reads Quartermaster in game. To bring over a newe
 
     python3 tools/sync_widgets.py <Quartermaster's folder> [widget ...]
 
-Don't edit `Widgets/*.lua` by hand. `UI.lua` holds the little the widgets need from their addon. The badge and the
-picture behind the windows are this addon's own: `tools/media/make_guide_icons.py`, `tools/media/make_window_art.py`; so is the
-rares' dragon: `tools/media/make_dragon.py`.
+Don't edit `Widgets/*.lua` by hand. `UI.lua` holds the little the widgets need from their addon. The badge is
+this addon's own: `tools/media/make_icon_sheets.py`; so is the rares' dragon: `tools/media/make_dragon.py`.
 
 ## Testing offline
 
 `lua5.1 tools/test/run.lua` loads the addon with a stub WoW API and drives the
 list, tooltips and map pins. `python3 tools/test/preview.py m1452 out.png` draws the guide (add a scenario
-and `QuestCompletionGuideList` for the quest list) to look at without the game.
+and `TheQuestOneList` for the quest list) to look at without the game.
 `tools/test/formula.lua` checks the route of every guide against the rules above, `tools/test/zones.lua` plays every
 guide to the end, `tools/test/modes.lua` plays the dungeon and levelling guides from level 1 to 60,
 `tools/test/whole.lua` one character through the whole game, `tools/test/tabs.lua` opens, changes between and closes several guides, `tools/test/flights.lua` tries which flight paths you know, and `tools/test/talk.lua` tries the automation with quest
@@ -180,3 +181,5 @@ givers and flight masters; how to run each is at its top.
 
 GPLv3. The quest data is derived in part from QuestieDB by the Questie team
 (GPLv3) and AllTheThings (MIT); see `docs/data-sources.md`.
+Text is set in [Alegreya](Widgets/Media/Fonts/Alegreya-OFL.txt) and [Source Sans](Widgets/Media/Fonts/SourceSans3-OFL.txt),
+used under the SIL Open Font License.

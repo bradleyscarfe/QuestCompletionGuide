@@ -1,7 +1,7 @@
---[[ QuestCompletionGuide core: what the character has done, what each quest needs, and the
+--[[ The Quest One core: what the character has done, what each quest needs, and the
 category toggles. The list (List.lua) and the map pins (Map.lua) read everything through here. ]]--
 local ADDON, QCG = ...
-_G.QuestCompletionGuide = QCG
+_G.TheQuestOne = QCG
 
 local Quests, Npcs, Objects, Items = QCG.Quests, QCG.Npcs, QCG.Objects, QCG.Items
 local F = QCG.QuestFields
@@ -1129,13 +1129,13 @@ end
 local listeners = {}
 function QCG:OnRefresh(fn) listeners[#listeners + 1] = fn end
 
--- Runs one part on its own: an error in it is reported, and the rest still runs. /qcg status lists
+-- Runs one part on its own: an error in it is reported, and the rest still runs. /quest status lists
 -- them.
 local errors = {}
 local function try(what, fn, ...)
     local ok, err = pcall(fn, ...)
     if ok then return end
-    if not errors[what] then geterrorhandler()("QuestCompletionGuide, " .. what .. ": " .. tostring(err)) end
+    if not errors[what] then geterrorhandler()("The Quest One, " .. what .. ": " .. tostring(err)) end
     errors[what] = tostring(err)
 end
 
@@ -1234,12 +1234,12 @@ safeRegister("ADDON_LOADED")
 safeRegister("PLAYER_LOGIN")
 
 local factionsDue = false
-local seen = {} -- event -> times, for /qcg status
+local seen = {} -- event -> times, for /quest status
 ev:SetScript("OnEvent", function(_, event, arg1)
     seen[event] = (seen[event] or 0) + 1
     if event == "ADDON_LOADED" and arg1 == ADDON then
-        QuestCompletionGuideDB = QuestCompletionGuideDB or {}
-        local db = QuestCompletionGuideDB
+        TheQuestOneDB = TheQuestOneDB or {}
+        local db = TheQuestOneDB
         local function fill(into, from)
             for k, v in pairs(from) do
                 if type(v) == "table" then
@@ -1278,7 +1278,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         try("reading holidays", readHolidays)
         if QCG.OnLogin then try("map pins", QCG.OnLogin, QCG) end
         if not (QCG.UI and QCG.ToggleSetup and QCG.AUTOMATION) then
-            print("|cffffd100QuestCompletionGuide|r has new files. Close the game and start it again: a /reload doesn't load them.")
+            print("|cffffd100The Quest One|r has new files. Close the game and start it again: a /reload doesn't load them.")
         end
         QCG:Invalidate()
     elseif event == "QUEST_TURNED_IN" then
@@ -1327,12 +1327,13 @@ function QCG:Resync()
     QCG:Invalidate()
 end
 
-SLASH_QUESTCOMPLETIONGUIDE1 = "/qcg"
-SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
+SLASH_THEQUESTONE1 = "/quest"
+SLASH_THEQUESTONE2 = "/qcg" -- from its old name
+SlashCmdList.THEQUESTONE = function(msg)
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")
     if msg == "map" then
         QCG.db.mapPins = not QCG.db.mapPins
-        print("|cffffd100QuestCompletionGuide|r map pins " .. (QCG.db.mapPins and "on" or "off"))
+        print("|cffffd100The Quest One|r map pins " .. (QCG.db.mapPins and "on" or "off"))
         QCG:Invalidate()
     elseif msg == "guide" then
         if QCG.ToggleGuide then QCG:ToggleGuide() end
@@ -1344,13 +1345,13 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
         QCG:ToggleCompass()
     elseif msg == "area" then
         QCG.db.areas = not QCG.db.areas
-        print("|cffffd100QuestCompletionGuide|r current step on the maps " .. (QCG.db.areas and "on" or "off"))
+        print("|cffffd100The Quest One|r current step on the maps " .. (QCG.db.areas and "on" or "off"))
     elseif msg == "pins" then
         QCG:PinReport()
     elseif msg == "status" then
         local n = 0
         for _ in pairs(completed) do n = n + 1 end
-        print(string.format("|cffffd100QuestCompletionGuide|r level %s, %d quests in the log, %d completed", tostring(player.level), QCG:LogCount(), n))
+        print(string.format("|cffffd100The Quest One|r level %s, %d quests in the log, %d completed", tostring(player.level), QCG:LogCount(), n))
         print(string.format("   events: accepted %d, handed in %d, removed %d, log updates %d", seen.QUEST_ACCEPTED or 0,
             seen.QUEST_TURNED_IN or 0, seen.QUEST_REMOVED or 0, seen.QUEST_LOG_UPDATE or 0))
         local step = QCG.CurrentStep and QCG:CurrentStep()
@@ -1362,9 +1363,9 @@ SlashCmdList.QUESTCOMPLETIONGUIDE = function(msg)
     elseif msg == "sync" then
         wipe(refusals())
         QCG:Resync()
-        print("|cffffd100QuestCompletionGuide|r completed quests read again")
+        print("|cffffd100The Quest One|r completed quests read again")
     elseif msg == "help" then
-        print("|cffffd100QuestCompletionGuide|r /qcg: set up a guide. /qcg guide: open the guide. /qcg quests: look at all quests. /qcg options: the settings. /qcg map: map pins on or off. /qcg compass: the compass and radar on or off. /qcg area: the current step on the maps on or off. /qcg sync: read completed quests again.")
+        print("|cffffd100The Quest One|r /quest: set up a guide. /quest guide: open the guide. /quest quests: look at all quests. /quest options: the settings. /quest map: map pins on or off. /quest compass: the compass and radar on or off. /quest area: the current step on the maps on or off. /quest sync: read completed quests again.")
     elseif QCG.ToggleSetup then
         QCG:ToggleSetup()
     end

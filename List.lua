@@ -7,7 +7,7 @@ local Widget = QCG.UI.Widget
 local COLORS, SPACE = Widget.COLORS, Widget.SPACE
 
 local STATUS_ORDER = { active = 1, available = 2, locked = 3, lowlevel = 4, noskill = 5, needs = 6, offseason = 7, missed = 8, done = 9 }
--- The cards of a zone's list, by status.
+-- The sections of a zone's list, by status.
 local CARDS = { "In your quest log", "Available", "Waiting on another quest", "Can't be taken yet", "Can't be taken yet", "Can't be taken yet",
     "Can't be taken yet", "Can no longer be done", "Completed" }
 local CLASS_SORTS = { [-61] = 1, [-81] = 1, [-82] = 1, [-141] = 1, [-161] = 1, [-162] = 1, [-261] = 1, [-262] = 1, [-263] = 1 }
@@ -207,7 +207,7 @@ function QCG:CreateZonePicker(field, chosen, pick, more)
     local zones = Widget.List:New(popup, { width = ZONE_WIDTH, height = height, rowHeight = Widget.MENU_ROW,
         createRow = function(row)
             Widget.AddRowHighlight(row)
-            row.text = Widget.CreateText(row, "QuestCompletionGuideFontBody")
+            row.text = Widget.CreateText(row, "TheQuestOneFontBody")
             row.text:SetPoint("LEFT", SPACE.s10, 0)
             row.text:SetPoint("RIGHT", -SPACE.s32, 0)
             row.tick = Widget.CreateTexture(row, "OVERLAY", 0, Widget.CHECK)
@@ -243,8 +243,12 @@ function QCG:CreateZonePicker(field, chosen, pick, more)
         item.text:SetText(text)
         item.section, item.key = section, key
         item.Paint = function(self)
-            local rest = self.hovered and COLORS.hover or COLORS.clear
-            Widget.SetFlatGradient(self, self.open and COLORS.accentWash or rest, self.open and COLORS.hover or rest)
+            Widget.ShowSlices(self.face, self.open or self.hovered or false)
+            if self.open then
+                Widget.PaintSlices(self.face, COLORS.selected, COLORS.selectedDeep, true)
+            else
+                Widget.PaintSlices(self.face, COLORS.hover)
+            end
         end
         if section then
             local chevron = Widget.CreateChevron(item)
@@ -322,13 +326,13 @@ local function createRow(row)
         QCG:QuestTooltip(GameTooltip, self.qid)
         GameTooltip:Show()
     end
-    row.level = Widget.CreateText(row, "QuestCompletionGuideFontSmall", "RIGHT")
+    row.level = Widget.CreateText(row, "TheQuestOneFontSmall", "RIGHT")
     row.level:SetPoint("LEFT", SPACE.s12, 0)
     row.level:SetWidth(LEVEL_WIDTH)
-    row.tag = Widget.CreateText(row, "QuestCompletionGuideFontSmall", "RIGHT")
+    row.tag = Widget.CreateText(row, "TheQuestOneFontSmall", "RIGHT")
     row.tag:SetPoint("RIGHT", -Widget.ROW_PAD, 0)
     row.tag:SetWidth(TAG_WIDTH)
-    row.name = Widget.CreateText(row, "QuestCompletionGuideFontBody")
+    row.name = Widget.CreateText(row, "TheQuestOneFontItemName")
     row.name:SetPoint("LEFT", row.level, "RIGHT", SPACE.s8, 0)
     row.name:SetPoint("RIGHT", row.tag, "LEFT", -SPACE.s8, 0)
 end
@@ -348,9 +352,9 @@ end
 local function createFrame()
     if not groups then buildGroups() end
     local links = QCG.WindowLinks and QCG:WindowLinks("quests") -- a new file: missing until the game is restarted
-    frame = Widget.Window:New(UIParent, { name = "QuestCompletionGuideList", title = "Quests",
+    frame = Widget.Window:New(UIParent, { name = "TheQuestOneList", title = "Quests",
         buttons = links,
-        width = Widget.MAIN_WIDTH, height = Widget.MAIN_HEIGHT, stayInCombat = true, art = "Quests" })
+        width = Widget.MAIN_WIDTH, height = Widget.MAIN_HEIGHT, stayInCombat = true })
     -- It opens in the middle and stays where you drag it: not in the row of Quartermaster's windows.
     frame:SetPoint("CENTER")
     frame.dragged = true
@@ -378,10 +382,9 @@ local function createFrame()
     end, "Quest name")
     searchBox.holder:SetPoint("LEFT", zoneField, "RIGHT", SPACE.s8, 0)
 
-    local top = Widget.TOOLBAR_HEIGHT + Widget.CARD_GAP
-    list = Widget.List:New(content, { width = width, height = Widget.MAIN_HEIGHT - Widget.TITLE_HEIGHT - Widget.STATUS_HEIGHT
-        - 2 * Widget.CONTENT_PAD - top,
-        rowHeight = Widget.TABLE_ROW_HEIGHT, cards = true, headings = true, createRow = createRow, updateRow = updateRow })
+    local top = Widget.TOOLBAR_HEIGHT + Widget.TOOLBAR_GAP
+    list = Widget.List:New(content, { width = width, height = Widget.ContentHeight(Widget.MAIN_HEIGHT) - top,
+        rowHeight = SPACE.s32, boxes = true, headings = true, createRow = createRow, updateRow = updateRow })
     list:SetPoint("TOPLEFT", 0, -top)
 
     frame:HookScript("OnShow", function()

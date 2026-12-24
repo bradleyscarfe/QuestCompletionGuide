@@ -1,12 +1,12 @@
 -- A copy of Quartermaster's Widgets/Menu.lua, made by tools/sync_widgets.py: change it there.
 --[[
-Menu: the one popup menu look, used by every menu and dropdown list (Figma "Dropdown List" and "Menu Item"): Fill
-inside a 1 px Border, the popup shadow, 2 padding, closed by a click anywhere outside it. Each line is a Menu Item: 24
-tall, 10 in from each side, Hover (a faint tan) under the mouse, and an Accent tick at the right on the chosen line.
+Menu: the one popup menu look, used by every menu and dropdown list: Fill
+inside a round 1 px Card Border, the popup shadow, 4 padding, closed by a click anywhere outside it. Each line is a Menu Item: 24
+tall, 10 in from each side, round, Hover under the mouse, and an Accent tick at the right on the chosen line.
 
 	local menu = Widget.Menu:New(parent, width, keep)
 	menu:SetItems({
-		{ title = "Linen Cloth" },                                   -- an H2 title line (Accent Medium, can't be clicked)
+		{ title = "Linen Cloth" },                                   -- an H2 title line (Accent, can't be clicked)
 		{ text = "Favourite", checked = true, onClick = function(info, item) ... end },
 		{ separator = true },                                        -- a 1 px Rule across the menu
 		{ text = "Delete", danger = true, onClick = ... },           -- Danger text
@@ -28,14 +28,14 @@ local COLORS = Widget.COLORS
 local Menu = Widget.Register("Menu")
 
 Widget.MENU_ROW = Widget.SPACE.s24 -- a Menu Item
-Widget.MENU_PAD = Widget.SPACE.s2 -- the items sit this far inside the menu's outline
+Widget.MENU_PAD = Widget.SPACE.s4 -- the items sit this far inside the menu's outline
 local ITEM_PAD = Widget.SPACE.s10
 local TICK_SIZE = 12
 local SEPARATOR = 5 -- a separator line's height: the rule in the middle
 
 local function PaintItem(item)
 	local lit = item.hovered and item:IsEnabled() and not item.isTitle
-	Widget.SetFlatColor(item, lit and COLORS.hover or COLORS.clear)
+	Widget.ShowSlices(item.face, lit and true or false)
 end
 
 local function OnItemEnter(item)
@@ -56,8 +56,10 @@ end
 function Widget.CreateMenuItem(menu)
 	local item = CreateFrame("Button", nil, menu)
 	item:SetHeight(Widget.MENU_ROW)
-	Widget.SetFlat(item, COLORS.clear)
-	item.text = Widget.CreateText(item, "QuestCompletionGuideFontBody")
+	item.face = Widget.AddRound(item, "BACKGROUND", 0, Widget.SMALL_RADIUS)
+	Widget.PaintSlices(item.face, COLORS.hover)
+	Widget.ShowSlices(item.face, false)
+	item.text = Widget.CreateText(item, "TheQuestOneFontBody")
 	item.text:SetPoint("LEFT", ITEM_PAD, 0)
 	item.text:SetPoint("RIGHT", -(ITEM_PAD + TICK_SIZE + Widget.SPACE.s6), 0)
 	item.tick = Widget.CreateTexture(item, "OVERLAY", 0, Widget.CHECK)
@@ -65,7 +67,7 @@ function Widget.CreateMenuItem(menu)
 	item.tick:SetPoint("RIGHT", -ITEM_PAD, 0)
 	Widget.SetColor(item.tick, COLORS.accent)
 	item.tick:Hide()
-	item.note = Widget.CreateText(item, "QuestCompletionGuideFontSmall", "RIGHT")
+	item.note = Widget.CreateText(item, "TheQuestOneFontSmall", "RIGHT")
 	item.note:SetPoint("RIGHT", -ITEM_PAD, 0)
 	item:SetScript("OnEnter", OnItemEnter)
 	item:SetScript("OnLeave", OnItemLeave)
@@ -77,7 +79,7 @@ function Menu:Init(width, keep)
 	self:SetWidth(width)
 	self:SetFrameStrata("DIALOG")
 	self:EnableMouse(true)
-	Widget.SetPopup(self) -- Fill in a 1 px Border, with the popup shadow
+	Widget.SetPopup(self) -- Fill in a round 1 px Card Border, with the popup shadow
 	self.items, self.separators = {}, {}
 	self:Hide()
 	Widget.HideOnClickOutside(self, keep)
@@ -128,7 +130,7 @@ function Menu:SetItems(items)
 			item:ClearAllPoints()
 			item:SetPoint("TOPLEFT", Widget.MENU_PAD, -y)
 			item:SetPoint("RIGHT", self, "RIGHT", -Widget.MENU_PAD, 0)
-			item.text:SetFontObject(info.title and "QuestCompletionGuideFontH2" or "QuestCompletionGuideFontBody") -- titles are H2
+			item.text:SetFontObject(info.title and "TheQuestOneFontH2" or "TheQuestOneFontBody") -- titles are H2
 			item.text:SetText(info.title or info.text or "")
 			local color = info.title and COLORS.accent or info.disabled and COLORS.textDisabled
 				or info.danger and COLORS.danger or COLORS.text
@@ -152,7 +154,7 @@ function Menu:SetItems(items)
 	self:SetHeight(max(y + Widget.MENU_PAD, 2 * Widget.MENU_PAD + Widget.MENU_ROW))
 end
 
--- Shows the menu 2 under `anchor`. side "BOTTOMRIGHT" lines up the right edges, otherwise the left edges.
+-- Shows the menu 4 under `anchor`. side "BOTTOMRIGHT" lines up the right edges, otherwise the left edges.
 function Menu:Open(anchor, side)
 	self:ClearAllPoints()
 	if side == "BOTTOMRIGHT" then

@@ -1,7 +1,7 @@
 -- A copy of Quartermaster's Widgets/EditBox.lua, made by tools/sync_widgets.py: change it there.
 --[[
-EditBox: a text field (UI-24): no border, the Button fill, muted placeholder text while it is empty and a 2 Accent
-border while you type.
+EditBox: a text field: the Field blue inside a round 1 px outline that turns Accent while you type, and muted
+placeholder text while it is empty.
 
 	local box = Widget.EditBox:New(parent, width, height, "Recipient", multiLine, function(text, typed) ... end)
 	box.holder:SetPoint("TOPLEFT", 16, -64)   -- place the field by its holder
@@ -33,10 +33,10 @@ end
 function EditBox:Init(_, _, placeholder, multiLine, onChange)
 	local holder = self.holder
 	holder.box = self
-	Widget.AddWell(holder) -- the recessed field (UI-24); its edge turns Accent while typing
+	Widget.AddWell(holder) -- the recessed field; its edge turns Accent while typing
 	self:SetPoint("TOPLEFT", Widget.SPACE.s10, multiLine and -6 or 0)
 	self:SetPoint("BOTTOMRIGHT", -Widget.SPACE.s10, multiLine and 6 or 0)
-	self:SetFontObject("QuestCompletionGuideFontBody")
+	self:SetFontObject("TheQuestOneFontBody")
 	self:SetAutoFocus(false)
 	self:SetMultiLine(multiLine or false)
 	if multiLine then
@@ -47,7 +47,7 @@ function EditBox:Init(_, _, placeholder, multiLine, onChange)
 	else
 		self:SetScript("OnEnterPressed", self.ClearFocus)
 	end
-	self.placeholder = Widget.CreateText(holder, "QuestCompletionGuideFontBody")
+	self.placeholder = Widget.CreateText(holder, "TheQuestOneFontBody")
 	self.placeholder:SetPoint(multiLine and "TOPLEFT" or "LEFT", self, multiLine and "TOPLEFT" or "LEFT", 0, 0)
 	self.placeholder:SetText(placeholder or "")
 	Widget.SetTextColor(self.placeholder, COLORS.textMuted)
@@ -79,11 +79,11 @@ function EditBox:Focus()
 	self:HighlightText()
 end
 
--- A short error in the Danger colour directly under the field (UI-28); nil clears it. The field's own height does not
+-- A short error in the Danger colour directly under the field; nil clears it. The field's own height does not
 -- change: the error sits in the room under it.
 function EditBox:SetError(text)
 	if not self.error then
-		self.error = Widget.CreateText(self.holder, "QuestCompletionGuideFontSmall")
+		self.error = Widget.CreateText(self.holder, "TheQuestOneFontSmall")
 		self.error:SetPoint("TOPLEFT", self.holder, "BOTTOMLEFT", 0, -Widget.SPACE.s2)
 		Widget.SetTextColor(self.error, COLORS.danger)
 	end
@@ -91,7 +91,7 @@ function EditBox:SetError(text)
 	self.error:SetShown(text ~= nil)
 end
 
--- A field that takes an item dropped on it (STK-02, GRP-02): dragging an item from the bags onto it, or clicking it
+-- A field that takes an item dropped on it: dragging an item from the bags onto it, or clicking it
 -- while an item is on the cursor, puts the item's link in it. Shift-click is not used: in the bags it splits a stack.
 local function OnItemDrop(self)
 	local kind, _, link = GetCursorInfo()

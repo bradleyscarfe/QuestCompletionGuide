@@ -17,9 +17,9 @@ LUA = """UI/Config Anim/Anim Widgets/Widget Widgets/Style Widgets/Container Widg
 Widgets/Button Widgets/CheckBox Widgets/TextButton Widgets/Tab Widgets/IconButton Widgets/SecureCover Widgets/EditBox
 Widgets/SearchBox Widgets/Heading Widgets/ScrollBar Widgets/Row Widgets/List Widgets/Menu Widgets/Dropdown
 Widgets/Toolbar Widgets/Footer Widgets/ActionRow Widgets/Window""".split()  # in the order they load
-MEDIA = """Check.tga Chevron.tga Close.tga Disc.tga FrameR3.tga FrameWindow.tga Glow.tga Icons.tga Pencil.tga
-White.tga Fonts/FiraSans-Regular.ttf Fonts/FiraSans-Medium.ttf Fonts/FiraSans-SemiBold.ttf
-Fonts/FiraSans-OFL.txt""".split()  # not the logo: Widgets/Media/Badge.tga is ours (tools/media/make_guide_icons.py)
+MEDIA = """Check.tga Chevron.tga Close.tga Corners.tga Disc.tga Glow.tga Gold.tga Icons.tga Pencil.tga White.tga
+Fonts/Alegreya-Medium.ttf Fonts/Alegreya-Bold.ttf Fonts/Alegreya-OFL.txt Fonts/SourceSans3-Regular.ttf
+Fonts/SourceSans3-Medium.ttf Fonts/SourceSans3-SemiBold.ttf Fonts/SourceSans3-OFL.txt""".split()  # not the logo: Widgets/Media/Badge.tga is ours (tools/media/make_icon_sheets.py)
 NAMESPACE = "local _, QM = ..."
 
 # What we have otherwise than Quartermaster, by widget: what is in its file once it has this too, then (its text, ours).
@@ -55,8 +55,8 @@ for name in LUA:
         assert text.count(theirs) == 1, name + ": changed in Quartermaster, look at OURS again: " + theirs
         text = text.replace(theirs, ours)
     text = text.replace(NAMESPACE, "local QM = select(2, ...).UI")
-    text = text.replace(THEIRS + "Font", "QuestCompletionGuideFont")
-    text = text.replace("AddOns\\\\" + THEIRS + "\\\\Media", "AddOns\\\\QuestCompletionGuide\\\\Widgets\\\\Media")
+    text = text.replace(THEIRS + "Font", "TheQuestOneFont")
+    text = text.replace("AddOns\\\\" + THEIRS + "\\\\Media", "AddOns\\\\TheQuestOne\\\\Widgets\\\\Media")
     code = re.sub(r"--\[\[.*?\]\]|--[^\n]*", "", text, flags=re.S)
     assert THEIRS not in code and "Quartermaster" not in code, name + ": still names " + THEIRS
     with open(out, "w", encoding="utf-8", newline="\n") as f:
@@ -64,8 +64,8 @@ for name in LUA:
 for name in [] if only else MEDIA:
     shutil.copyfile(os.path.join(src, "Media", name), "Widgets/Media/" + name)
 
-toc = open("QuestCompletionGuide.toc", encoding="utf-8").read()
+toc = open("TheQuestOne.toc", encoding="utf-8").read()
 toc = re.sub(r"(?m)^Widgets\\.*\n", "", toc)
 toc = toc.replace("UI.lua\n", "UI.lua\n" + "\n".join(loads) + "\n", 1)
-open("QuestCompletionGuide.toc", "w", encoding="utf-8", newline="\n").write(toc)
+open("TheQuestOne.toc", "w", encoding="utf-8", newline="\n").write(toc)
 print("copied", len(only or LUA), "widget files and", 0 if only else len(MEDIA), "media files")

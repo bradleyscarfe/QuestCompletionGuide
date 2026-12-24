@@ -1,7 +1,7 @@
 -- A copy of Quartermaster's Widgets/Footer.lua, made by tools/sync_widgets.py: change it there.
 --[[
-Footer: the status bar at the bottom of every window, on navy Chrome: STATUS_HEIGHT (34) tall with a 1 px Rule along
-its top. Text only (Brad, 2026-12-13): context at the left (gold, counts, the skill bar), a passing message at the
+Footer: the status bar at the bottom of every window, a little darker than it: STATUS_HEIGHT (34) tall with a 1 px
+Header Line along its top. Text only: context at the left (gold, counts, the skill bar), a passing message at the
 right; action buttons go in an ActionRow under the cards instead. Window makes it (opts.footer = false: none).
 
 	local footer = window.footer
@@ -24,17 +24,18 @@ function Footer:Init(left, pad, height)
 	self:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", pad + (left or 0), 0)
 	self:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -pad, 0)
 	self:SetHeight(height or Widget.STATUS_HEIGHT)
-	-- the status bar: navy Chrome from the window's edge (or the column's, in a two-column window) to its other edge,
-	-- with a 1 px Rule along its whole top
-	local band = Widget.CreateTexture(self, "BACKGROUND", -1)
+	-- the status bar: from the window's edge (or the side menu's) to its other edge, round at the window's corners, with
+	-- a 1 px line along its whole top
+	local band = CreateFrame("Frame", nil, self)
 	band:SetPoint("TOPLEFT", self, "TOPLEFT", -(pad - (left and 0 or Widget.OUTLINE)), 0)
 	band:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", pad - Widget.OUTLINE, Widget.OUTLINE)
-	Widget.SetColor(band, Widget.COLORS.chrome)
+	Widget.PaintSlices(Widget.AddRound(self, "BACKGROUND", -1, Widget.RADIUS, { [7] = not left, [9] = true }, band),
+		Widget.COLORS.footer)
 	local rule = Widget.CreateTexture(self, "BORDER")
 	rule:SetHeight(Widget.LINE)
 	rule:SetPoint("TOPLEFT", band, "TOPLEFT")
 	rule:SetPoint("TOPRIGHT", band, "TOPRIGHT")
-	Widget.SetColor(rule, Widget.COLORS.rule)
+	Widget.SetColor(rule, Widget.COLORS.headerLine)
 	self.left, self.right = {}, {}
 end
 
@@ -47,7 +48,7 @@ end
 
 -- A line of footer text (Body).
 function Footer:AddText(side)
-	return self:Add(Widget.CreateText(self, "QuestCompletionGuideFontBody"), side)
+	return self:Add(Widget.CreateText(self, "TheQuestOneFontBody"), side)
 end
 
 -- Places the shown items: the left ones left to right, the right ones right to left, all centred on the 20 line

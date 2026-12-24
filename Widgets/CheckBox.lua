@@ -1,7 +1,7 @@
 -- A copy of Quartermaster's Widgets/CheckBox.lua, made by tools/sync_widgets.py: change it there.
 --[[
-CheckBox: every on/off setting (UI-23). A 20 square well (the field style), filled with the tan gradient and a dark tick
-while on, and its label after it; 28 tall and as wide as the box and label (on the 2 grid). Disabled greys the label and
+CheckBox: every on/off setting. A 16 square well (the field style, its corners 3), filled with the tan gradient and a dark
+tick while on, and its label after it; 28 tall and as wide as the box and label (on the 2 grid). Disabled greys the label and
 the tick and has no tan fill.
 
 	local box = Widget.CheckBox:New(parent, "Usable only", function(checked) ... end)
@@ -15,7 +15,8 @@ local COLORS = Widget.COLORS
 local CheckBox = Widget.Register("CheckBox")
 CheckBox.frameType = "Button"
 
-local BOX, TICK, LABEL_GAP = 20, 14, Widget.SPACE.s6
+local BOX, RADIUS, LABEL_GAP = 16, 3, Widget.SPACE.s8
+CheckBox.BOX = BOX
 
 local function OnClick(self)
 	self:SetChecked(not self.checked)
@@ -29,7 +30,7 @@ local function Paint(self)
 	Widget.SetWellState(self.box, enabled and "normal" or "disabled")
 	Widget.SetTextColor(self.label, enabled and COLORS.text or COLORS.textDisabled)
 	local filled = self.checked and enabled
-	self.fill:SetShown(filled)
+	Widget.ShowSlices(self.fill, filled)
 	if filled then
 		Widget.PaintSlices(self.box.wellEdge, COLORS.accent)
 	end
@@ -41,15 +42,12 @@ function CheckBox:Init(text, onToggle)
 	self.box = CreateFrame("Frame", nil, self)
 	self.box:SetSize(BOX, BOX)
 	self.box:SetPoint("LEFT")
-	Widget.AddWell(self.box)
-	self.fill = Widget.CreateTexture(self.box, "BACKGROUND", 3)
-	self.fill:SetPoint("TOPLEFT", Widget.OUTLINE, -Widget.OUTLINE)
-	self.fill:SetPoint("BOTTOMRIGHT", -Widget.OUTLINE, Widget.OUTLINE)
-	Widget.SetAccentGradient(self.fill, "VERTICAL")
-	self.mark = Widget.CreateTexture(self.box, "ARTWORK", 0, Widget.CHECK)
-	self.mark:SetSize(TICK, TICK)
+	Widget.AddWell(self.box, RADIUS)
+	self.fill = Widget.AddRound(self.box, "BACKGROUND", 2, RADIUS)
+	Widget.PaintSlices(self.fill, COLORS.accent, COLORS.accentDeep)
+	self.mark = Widget.CreateGold(self.box, "ARTWORK", 0, "tick")
 	self.mark:SetPoint("CENTER")
-	self.label = Widget.CreateText(self, "QuestCompletionGuideFontBody")
+	self.label = Widget.CreateText(self, "TheQuestOneFontBody")
 	self.label:SetPoint("LEFT", self.box, "RIGHT", LABEL_GAP, 0)
 	self.onToggle = onToggle
 	self:SetScript("OnClick", OnClick)

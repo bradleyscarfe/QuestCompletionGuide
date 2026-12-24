@@ -1,6 +1,6 @@
 -- A copy of Quartermaster's Widgets/TextButton.lua, made by tools/sync_widgets.py: change it there.
 --[[
-TextButton: a text with no box, for small secondary actions (UI-21: Max, Full Scan, Scan Again). Text at rest, Accent
+TextButton: a text with no box, for small secondary actions (Max, Full Scan, Scan Again). Text at rest, Accent
 under the mouse, Disabled when it can't be used. Tab.lua is built on it.
 
 	local max = Widget.TextButton:New(parent, "Max", nil, onClick)   -- as wide as its text (width optional)
@@ -25,7 +25,7 @@ end
 
 function TextButton:Init(text, width, onClick, height)
 	self:SetHeight(height or Widget.BUTTON_HEIGHT)
-	self.label = self:CreateFontString(nil, "OVERLAY", "QuestCompletionGuideFontBody")
+	self.label = self:CreateFontString(nil, "OVERLAY", "TheQuestOneFontBody")
 	self.label:SetPoint("CENTER")
 	self:SetFontString(self.label)
 	self.fixedWidth = width

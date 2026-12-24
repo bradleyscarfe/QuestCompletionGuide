@@ -1,6 +1,6 @@
 -- A copy of Quartermaster's Widgets/Dropdown.lua, made by tools/sync_widgets.py: change it there.
 --[[
-Dropdown: a field-like button (UI-27: 200 wide in a form) showing the chosen option, that opens a Menu listing them all
+Dropdown: a field-like button (200 wide in a form) showing the chosen option, that opens a Menu listing them all
 (scrolling past maxRows). The list is as wide as the field, 2 under it; the chosen option has a tan tick, the one under
 the mouse a faint tint.
 
@@ -51,13 +51,13 @@ local function OnDisable(self)
 end
 
 local OPTION_ROW = Widget.MENU_ROW
-local LIST_PAD = Widget.MENU_PAD -- the options sit this far inside the list's 1 px outline
+local LIST_PAD = Widget.MENU_PAD -- the options sit this far inside the list
 local MENU_GAP = Widget.SPACE.s2 -- between the field and its open list
 
 function Dropdown:Init(opts)
 	self:SetSize(opts.width, Widget.FIELD_HEIGHT)
-	Widget.AddWell(self) -- the field style (UI-24b)
-	self.label = Widget.CreateText(self, "QuestCompletionGuideFontBody")
+	Widget.AddWell(self) -- the field style
+	self.label = Widget.CreateText(self, "TheQuestOneFontBody")
 	self.label:SetPoint("LEFT", Widget.SPACE.s10, 0)
 	self.label:SetPoint("RIGHT", -28, 0)
 	self.chevron = Widget.CreateChevron(self)

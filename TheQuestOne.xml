@@ -1,0 +1,15 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.blizzard.com/wow/ui/ http://wowprogramming.com/FrameXML/UI.xsd">
+  <Frame name="TheQuestOnePinTemplate" hidden="true" enableMouse="true" mixin="TheQuestOnePinMixin" virtual="true">
+    <Size x="18" y="18"/>
+    <Layers>
+      <Layer level="OVERLAY">
+        <Texture parentKey="Texture" setAllPoints="true"/>
+      </Layer>
+    </Layers>
+  </Frame>
+  <Frame name="TheQuestOneTargetPinTemplate" hidden="true" enableMouse="true" mixin="TheQuestOneTargetPinMixin" virtual="true">
+    <Size x="26" y="26"/>
+  </Frame>
+  <Frame name="TheQuestOneAreaPinTemplate" hidden="true" enableMouse="false" mixin="TheQuestOneAreaPinMixin" virtual="true"/>
+  <Frame name="TheQuestOneStepPinTemplate" hidden="true" enableMouse="true" mixin="TheQuestOneStepPinMixin" virtual="true"/>
+</Ui>

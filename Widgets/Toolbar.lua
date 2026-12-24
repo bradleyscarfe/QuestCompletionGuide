@@ -1,7 +1,7 @@
 -- A copy of Quartermaster's Widgets/Toolbar.lua, made by tools/sync_widgets.py: change it there.
 --[[
-Toolbar: the controls above a card (Figma "Toolbar row"): filter tabs at the left, toolbar buttons (search, columns,
-"...") at the right, 32 tall, no border, 10 above the card under it. Controls never sit inside cards.
+Toolbar: the controls above a card: filter tabs at the left, toolbar buttons (search, columns,
+"...") at the right, 32 tall, no border, TOOLBAR_GAP (14) above the list under it.
 
 	local bar = Widget.Toolbar:New(parent, width)
 	bar:SetFilters({ { key = "all", text = "All" }, { key = "sold", text = "Sold" } }, "all", function(key) end)
@@ -11,8 +11,8 @@ Toolbar: the controls above a card (Figma "Toolbar row"): filter tabs at the lef
 	bar:SetToggles(filters, { mats = true }, function(key) end)   -- tabs that switch on and off on their own
 	bar:SetActiveKeys({ mats = true, recipes = true })
 
-Filter Tab: 24 tall, 8 padding; active = a tan wash and a Medium Accent label; inactive = no face, Muted label.
-Toolbar Button: 24 square, the Button face in a 1 px Rule, a 16 Accent icon (Text under the mouse).
+Filter Tab: 24 tall, 8 padding; active = Selected inside a round 1 px Accent outline, a Medium Accent label; inactive = no
+face, Muted label. Toolbar Button: 24 square, a small Button (Button.lua) with a 16 Accent icon (Text under the mouse).
 ]]
 
 local QM = select(2, ...).UI
@@ -29,8 +29,9 @@ local GAP = Widget.SPACE.s6
 
 local function PaintFilter(tab)
 	local active = tab.active
-	tab.face:SetShown(active)
-	tab.label:SetFontObject(active and "QuestCompletionGuideFontBodyMedium" or "QuestCompletionGuideFontBody")
+	Widget.ShowSlices(tab.face, active)
+	Widget.ShowSlices(tab.ring, active)
+	tab.label:SetFontObject(active and "TheQuestOneFontBodyMedium" or "TheQuestOneFontBody")
 	Widget.SetTextColor(tab.label, active and COLORS.accent or tab.hovered and COLORS.text or COLORS.textMuted)
 end
 
@@ -49,11 +50,10 @@ function Toolbar:SetFilters(filters, selected, onPick)
 		if not tab then
 			tab = CreateFrame("Button", nil, self)
 			tab:SetHeight(CONTROL)
-			tab.face = Widget.CreateRound(tab, "BACKGROUND", 0, 4)
-			Widget.PlaceSlices(tab.face, tab)
-			Widget.PaintSlices(tab.face, COLORS.accentWash, COLORS.selected)
-			function tab.face:SetShown(shown) Widget.ShowSlices(self, shown) end
-			tab.label = Widget.CreateText(tab, "QuestCompletionGuideFontBody", "CENTER")
+			tab.face = Widget.AddRound(tab, "BACKGROUND", 0, Widget.SMALL_RADIUS)
+			Widget.PaintSlices(tab.face, COLORS.selected, COLORS.selectedDeep)
+			tab.ring = Widget.AddFrame(tab, "BORDER", 0, Widget.SMALL_RADIUS, COLORS.accent)
+			tab.label = Widget.CreateText(tab, "TheQuestOneFontBody", "CENTER")
 			tab.label:SetPoint("CENTER")
 			tab:SetScript("OnEnter", function(t) t.hovered = true PaintFilter(t) end)
 			tab:SetScript("OnLeave", function(t) t.hovered = false PaintFilter(t) end)
@@ -68,7 +68,7 @@ function Toolbar:SetFilters(filters, selected, onPick)
 			self.filters[i] = tab
 		end
 		tab.key = info.key
-		tab.label:SetFontObject("QuestCompletionGuideFontBodyMedium") -- measured at the active weight, so tabs never move
+		tab.label:SetFontObject("TheQuestOneFontBodyMedium") -- measured at the active weight, so tabs never move
 		tab.label:SetText(info.text)
 		tab:SetWidth(ceil(tab.label:GetStringWidth()) + 2 * TAB_PAD)
 		tab:ClearAllPoints()
@@ -106,7 +106,11 @@ function Toolbar:SetFilter(key)
 end
 
 local function PaintButton(button)
-	Widget.SetFlatColor(button, button.hovered and COLORS.buttonHover or COLORS.button)
+	if button.hovered then
+		Widget.PaintSlices(button.face, COLORS.buttonHover, COLORS.button)
+	else
+		Widget.PaintSlices(button.face, COLORS.button, COLORS.buttonDeep)
+	end
 	Widget.SetColor(button.icon, (button.hovered or button.on) and COLORS.text or COLORS.accent)
 end
 
@@ -116,12 +120,8 @@ function Toolbar:AddButton(icon, tooltip, onClick)
 	button:SetSize(CONTROL, CONTROL)
 	button:SetPoint("RIGHT", -self.right, 0)
 	self.right = self.right + CONTROL + GAP
-	Widget.SetFlat(button, COLORS.button, -7)
-	button.flatFill:ClearAllPoints()
-	button.flatFill:SetPoint("TOPLEFT", Widget.OUTLINE, -Widget.OUTLINE)
-	button.flatFill:SetPoint("BOTTOMRIGHT", -Widget.OUTLINE, Widget.OUTLINE)
-	button.ring = Widget.CreateOutline(button, "BORDER", 0, button)
-	Widget.PaintSlices(button.ring, COLORS.rule)
+	Widget.AddButtonLook(button)
+	Widget.PaintSlices(button.ring, COLORS.buttonBorder)
 	button.icon = Widget.CreateTexture(button, "ARTWORK")
 	button.icon:SetSize(16, 16)
 	button.icon:SetPoint("CENTER")

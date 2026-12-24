@@ -1,6 +1,6 @@
 -- A copy of Quartermaster's Anim/Anim.lua, made by tools/sync_widgets.py: change it there.
 --[[
-Anim: every animation in Quartermaster (CORE-04). Windows fade in and out, slide into place, sections open and close, cards
+Anim: every animation in The Item One. Windows fade in and out, slide into place, sections open and close, cards
 collapse. Every animation eases out. One small driver frame runs them, and only while one is playing.
 
 	QM.Anim.Fade(frame, 1, 0.15)                        -- from the frame's alpha now to 1

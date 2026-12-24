@@ -14,7 +14,7 @@ assert(loadstring(src..[[
 local part, parts = ...
 local QCG = ns
 QCG.THINK_ROUNDS=false -- looking for better routes in the background takes longer than playing them
-if not QuestCompletionGuideGuide or not QuestCompletionGuideGuide:IsShown() then QCG:ToggleGuide() end
+if not TheQuestOneGuide or not TheQuestOneGuide:IsShown() then QCG:ToggleGuide() end
 local besides=not (os.getenv("MODE") or os.getenv("QUESTS")) QCG.db.options.complete.places,QCG.db.options.complete.rares=besides,besides -- QUESTS=1: only quests
 local keys={} for k in pairs(QCG:GetGroups()) do keys[#keys+1]=k end table.sort(keys)
 -- You walk from step to step. MODE=fixed keeps the first plan, MODE=always plans anew after each stop;
@@ -126,7 +126,7 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
         if kind=="npc" then error("nobody to target for "..x.kind.." "..x.qid) end
       end
       for _,e in ipairs(QCG:StopItems(stop)) do if QCG:ItemCount(e.item)==0 then error("an item you don't have") end end
-      if played%10==0 then QuestCompletionGuideGuide:Show() QCG:RefreshGuide() QCG:UpdateGuideTarget() if x.spot and x.spot.map and not QCG:GetTarget() then arrow=arrow+1 end QuestCompletionGuideGuide:Hide() end
+      if played%10==0 then TheQuestOneGuide:Show() QCG:RefreshGuide() QCG:UpdateGuideTarget() if x.spot and x.spot.map and not QCG:GetTarget() then arrow=arrow+1 end TheQuestOneGuide:Hide() end
       if x.spot and x.spot.cont then
         local c,a,b=QCG:PlayerWorldPos()
         walked=walked+(QCG:Yards(c,a,b,x.spot.cont,x.spot.north,x.spot.west) or 20000)
@@ -189,7 +189,7 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
       end
       -- What is on the way is under the step, and not listed again after it.
       if played%7==3 then
-        local shown=QuestCompletionGuideGuide and QuestCompletionGuideGuide:IsShown() if not shown then QCG:ToggleGuide() end
+        local shown=TheQuestOneGuide and TheQuestOneGuide:IsShown() if not shown then QCG:ToggleGuide() end
         QCG:RefreshGuide() local seen={}
         for _,r in ipairs(QCG.guideRows) do local y=r.line and not r.line.giver and not r.line.skip and not r.line.choice and r.line.x
           if y and y.kind then local k=y.kind..y.qid..(y.target and y.target.label..(y.target.ents and y.target.ents[1] and y.target.ents[1][2] or "") or "")

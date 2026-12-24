@@ -1,143 +1,164 @@
 -- A copy of Quartermaster's Widgets/Style.lua, made by tools/sync_widgets.py: change it there.
 --[[
-Style: the drawing pieces of the v2 look (Part U7), used by every widget. Nothing here is a widget of its own.
+Style: the drawing pieces of the look, used by every widget. Nothing here is a widget of its own.
 
-Quartermaster draws everything from a few white images in Quartermaster/Media, tinted in game (UI-74a):
-	FrameWindow, FrameR3                     outline rings: a 1 unit white line (tinted) round a clear middle,
-	                                         rounded corners (drawn by qm-tools/art/frames.py)
-	Disc                                     a filled circle: the ends of rounded fills
-	Glow                                     a soft blur: drop shadows
-	White                                    a plain white square: any flat colour or gradient
+The Item One draws everything from a few white images in TheItemOne/Media, tinted in game:
+	Corners      quarter circles and quarter rings, one per radius: the round corners of every fill and outline
+	Gold         the thin gold pieces: window corners, the diamonds, a gold button's ends, a tick (tools/make_look.py)
+	Glow         a soft blur: drop shadows
+	Disc         a filled circle
+	White        a plain white square: any flat colour, line or gradient
 
-Each image is drawn as nine pieces (corners, edges, middle), so its corners keep their size however big the frame:
+A round fill or outline is its corners, at a fixed size, and plain pieces between them, so it stays sharp however big
+the frame:
 
-	local ring = Widget.CreateSlices(button, "BORDER", 0, "button")   -- one of the KINDS below
-	Widget.PlaceSlices(ring, button)                                  -- fills the frame (inset optional)
-	Widget.PaintSlices(ring, topColor, bottomColor)                   -- a top-to-bottom gradient, or one colour
+	local fill = Widget.CreateRound(frame, "BACKGROUND", 0, 6)        -- a radius of 2, 3, 4 or 6
+	Widget.PlaceSlices(fill, frame)                                   -- over the frame (inset optional)
+	Widget.PaintSlices(fill, first, last, horizontal)                 -- a gradient (top to bottom, or left to right), or one colour
+	local ring = Widget.CreateOutline(frame, "BORDER", 0, frame, 6)   -- a 1 px outline; no radius: square
+	Widget.PaintSlices(ring, color)
 	Widget.ShowSlices(ring, false)
 
-Colour fades (UI-55a): Widget.FadeColors(frame, colors, apply) moves frame's colours to `colors` (a table of
+Colour fades: Widget.FadeColors(frame, colors, apply) moves frame's colours to `colors` (a table of
 name -> COLORS entry) over 0.12 s, calling apply(frame, current) every step. A hidden frame is set at once.
 ]]
 
 local QM = select(2, ...).UI
-local ipairs, pairs, min, max = ipairs, pairs, math.min, math.max
+local ipairs, pairs, min = ipairs, pairs, math.min
 local Widget = QM.Widget
 local MEDIA = Widget.MEDIA
 
--- name -> image, corner size in units, the corner's share of the image, no middle piece
-local KINDS = {
-	window = { file = MEDIA.."FrameWindow", corner = 6, coord = 6 / 16, hollow = true },
-	button = { file = MEDIA.."FrameR3", corner = 4, coord = 4 / 16, hollow = true }, -- buttons, popups, Medium icons
-	glow = { file = MEDIA.."Glow", coord = 0.5 },
+Widget.OUTLINE = 1 -- the outline itself: content starts this far in
+
+---------------------------------------------------------------------------------------------------------------------
+-- Round fills and outlines. Pieces: 1 2 3 / 4 5 6 / 7 8 9, left to right, top to bottom.
+---------------------------------------------------------------------------------------------------------------------
+
+-- Media/Corners.tga: a cell of 32 for each kind and radius, holding its top left corner at 3 pixels to a unit, 2 in.
+local CORNERS, CELL, CLEAR, SCALE = MEDIA.."Corners", 32, 2, 3
+local CORNERS_WIDTH = 8 * CELL
+local CORNER_CELLS = {
+	disc = { [2] = 0, [3] = 1, [4] = 2, [6] = 3 },
+	ring = { [3] = 4, [4] = 5, [6] = 6, [7] = 7 },
 }
+local POINTS = { [1] = "TOPLEFT", [3] = "TOPRIGHT", [7] = "BOTTOMLEFT", [9] = "BOTTOMRIGHT" }
 
--- Rounded fills: a Disc cut in four for corners of `radius`.
-local function RoundKind(radius)
-	return { file = MEDIA.."Disc", corner = radius, coord = 0.5 }
+local function NewPiece(owner, layer, sublevel)
+	local piece = owner:CreateTexture(nil, layer or "BORDER", nil, sublevel or 0)
+	piece:SetTexture(Widget.WHITE)
+	return piece
 end
 
--- The frame border of each kind: everything inside it is the face or content.
-Widget.OUTLINE = 1 -- the outline itself: fills and faces start this far in
-
-local function Coords(index, coord)
-	if index == 1 then
-		return 0, coord
-	elseif index == 2 then
-		-- a middle stripe; a 0.5 corner (a disc) has none, so take a sliver from the middle
-		return min(coord, 0.49), max(1 - coord, 0.51)
+-- One corner (index 1, 3, 7 or 9): its cell, turned to face its way.
+local function SetCorner(piece, kind, radius, index)
+	local cell = CORNER_CELLS[kind][radius]
+	local left, right = (cell * CELL + CLEAR) / CORNERS_WIDTH, (cell * CELL + CLEAR + radius * SCALE) / CORNERS_WIDTH
+	local top, bottom = CLEAR / CELL, (CLEAR + radius * SCALE) / CELL
+	if index == 3 or index == 9 then
+		left, right = right, left
 	end
-	return 1 - coord, 1
+	if index >= 7 then
+		top, bottom = bottom, top
+	end
+	piece:SetTexture(CORNERS)
+	piece:SetTexCoord(left, right, top, bottom)
 end
 
---[[ Nine textures on `owner` showing one image kind (a KINDS name, or { file, corner, coord } from RoundKind).
-Pieces: 1 2 3 / 4 5 6 / 7 8 9, left to right, top to bottom. ]]
-function Widget.CreateSlices(owner, layer, sublevel, kind)
-	local info = type(kind) == "table" and kind or KINDS[kind]
-	local slices = { info = info, pieces = {} }
-	for row = 1, 3 do
-		for col = 1, 3 do
-			local index = (row - 1) * 3 + col
-			if not (info.hollow and index == 5) then
-				local piece = owner:CreateTexture(nil, layer or "BORDER", nil, sublevel or 0)
-				piece:SetTexture(info.file)
-				local left, right = Coords(col, info.coord)
-				local top, bottom = Coords(row, info.coord)
-				piece:SetTexCoord(left, right, top, bottom)
-				slices.pieces[index] = piece
-			end
+local function PlaceCorners(p, region, size, inset)
+	for index, point in pairs(POINTS) do
+		local piece = p[index]
+		if piece then
+			piece:ClearAllPoints()
+			piece:SetSize(size, size)
+			piece:SetPoint(point, region, point, (index == 1 or index == 7) and inset or -inset, index <= 3 and -inset or inset)
 		end
 	end
+end
+
+-- Which corners of a round fill are round: corners as CreateRound takes them (all when nil).
+function Widget.SetRoundCorners(slices, corners)
+	for index in pairs(POINTS) do
+		local piece = slices.pieces[index]
+		if not corners or corners[index] then
+			SetCorner(piece, "disc", slices.radius, index)
+		else
+			piece:SetTexture(Widget.WHITE)
+			piece:SetTexCoord(0, 1, 0, 1)
+		end
+	end
+end
+
+-- A filled shape with round corners of `radius` (2, 3, 4 or 6). corners (optional) says which are round: { [1] = true,
+-- [3] = true } for the top two only (1 top left, 3 top right, 7 bottom left, 9 bottom right).
+function Widget.CreateRound(owner, layer, sublevel, radius, corners)
+	local slices = { radius = radius, whole = true, pieces = {} }
+	for _, index in ipairs({ 1, 3, 4, 5, 6, 7, 9 }) do
+		slices.pieces[index] = NewPiece(owner, layer, sublevel)
+	end
+	Widget.SetRoundCorners(slices, corners)
 	return slices
+end
+
+-- Puts a round fill over `region` (a frame or texture), `inset` in on every side (negative: outside it), and
+-- remembers the region for gradients.
+function Widget.PlaceSlices(slices, region, inset)
+	inset = inset or 0
+	local size, p = slices.radius, slices.pieces
+	slices.region, slices.size = region, size
+	PlaceCorners(p, region, size, inset)
+	for _, index in ipairs({ 4, 5, 6 }) do
+		p[index]:ClearAllPoints()
+	end
+	-- the sides between their corners, and the middle from top to bottom
+	p[4]:SetPoint("TOPLEFT", p[1], "BOTTOMLEFT")
+	p[4]:SetPoint("BOTTOMRIGHT", p[7], "TOPRIGHT")
+	p[6]:SetPoint("TOPLEFT", p[3], "BOTTOMLEFT")
+	p[6]:SetPoint("BOTTOMRIGHT", p[9], "TOPRIGHT")
+	p[5]:SetPoint("TOPLEFT", p[1], "TOPRIGHT")
+	p[5]:SetPoint("BOTTOMRIGHT", p[9], "BOTTOMLEFT")
+	return slices
+end
+
+-- A round fill over a whole frame, painted again when the frame's size changes (its gradient runs over the size).
+-- region (optional): another frame it covers, so it can lie among the owner's own layers.
+function Widget.AddRound(owner, layer, sublevel, radius, corners, region)
+	region = region or owner
+	local fill = Widget.PlaceSlices(Widget.CreateRound(owner, layer, sublevel, radius, corners), region)
+	region:HookScript("OnSizeChanged", function() Widget.RepaintSlices(fill) end)
+	return fill
 end
 
 -- A crisp 1 px outline round `region`: four plain lines the game snaps to whole pixels (a stretched ring image
--- shimmers into dots at small UI scales). Shaped like slices, so PaintSlices, RepaintSlices and ShowSlices work on it.
-function Widget.CreateOutline(owner, layer, sublevel, region)
-	local function Piece()
-		local piece = owner:CreateTexture(nil, layer or "BORDER", nil, sublevel or 0)
-		piece:SetTexture(Widget.WHITE)
-		return piece
+-- shimmers into dots at small UI scales), and with a radius (3, 4, 6 or 7) four small corner pictures between them.
+-- outset (optional) puts it that far outside the region.
+function Widget.CreateOutline(owner, layer, sublevel, region, radius, outset)
+	local w, size, out = Widget.OUTLINE, radius or 0, outset or 0
+	local p = {}
+	if radius then
+		for index in pairs(POINTS) do
+			p[index] = NewPiece(owner, layer, sublevel)
+			SetCorner(p[index], "ring", radius, index)
+		end
+		PlaceCorners(p, region, size, -out)
 	end
-	local top, bottom, left, right = Piece(), Piece(), Piece(), Piece()
-	local w = Widget.OUTLINE
-	top:SetPoint("TOPLEFT", region, "TOPLEFT")
-	top:SetPoint("TOPRIGHT", region, "TOPRIGHT")
-	top:SetHeight(w)
-	bottom:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT")
-	bottom:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT")
-	bottom:SetHeight(w)
-	left:SetPoint("TOPLEFT", region, "TOPLEFT", 0, -w)
-	left:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT", 0, w)
-	left:SetWidth(w)
-	right:SetPoint("TOPRIGHT", region, "TOPRIGHT", 0, -w)
-	right:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", 0, w)
-	right:SetWidth(w)
-	return { info = { corner = 0 }, region = region, size = 0, pieces = { [2] = top, [4] = left, [6] = right, [8] = bottom } }
-end
-
--- A rounded fill of `radius` (a tile's hover, a bar, a scroll thumb).
-function Widget.CreateRound(owner, layer, sublevel, radius)
-	return Widget.CreateSlices(owner, layer, sublevel, RoundKind(radius))
-end
-
--- Puts the pieces over `region` (a frame or texture), `inset` in on every side (negative: outside it), and
--- remembers the region for gradients. A corner of 0 (a rounded fill whose radius was not known) uses half the
--- region's height, for pills.
-function Widget.PlaceSlices(slices, region, inset, corner)
-	inset = inset or 0
-	local size = corner or slices.info.corner
-	slices.region, slices.size = region, size
-	local p = slices.pieces
-	local function Corner(piece, point, x, y)
-		piece:ClearAllPoints()
-		piece:SetSize(size, size)
-		piece:SetPoint(point, region, point, x, y)
+	for _, index in ipairs({ 2, 4, 6, 8 }) do
+		p[index] = NewPiece(owner, layer, sublevel)
 	end
-	Corner(p[1], "TOPLEFT", inset, -inset)
-	Corner(p[3], "TOPRIGHT", -inset, -inset)
-	Corner(p[7], "BOTTOMLEFT", inset, inset)
-	Corner(p[9], "BOTTOMRIGHT", -inset, inset)
-	-- top and bottom edges between their corners; left and right edges between the top and bottom corners
-	p[2]:ClearAllPoints()
-	p[2]:SetPoint("TOPLEFT", p[1], "TOPRIGHT")
-	p[2]:SetPoint("BOTTOMRIGHT", p[3], "BOTTOMLEFT")
-	p[8]:ClearAllPoints()
-	p[8]:SetPoint("TOPLEFT", p[7], "TOPRIGHT")
-	p[8]:SetPoint("BOTTOMRIGHT", p[9], "BOTTOMLEFT")
-	p[4]:ClearAllPoints()
-	p[4]:SetPoint("TOPLEFT", p[1], "BOTTOMLEFT")
-	p[4]:SetPoint("BOTTOMRIGHT", p[7], "TOPRIGHT")
-	p[6]:ClearAllPoints()
-	p[6]:SetPoint("TOPLEFT", p[3], "BOTTOMLEFT")
-	p[6]:SetPoint("BOTTOMRIGHT", p[9], "TOPRIGHT")
-	if p[5] then
-		p[5]:ClearAllPoints()
-		p[5]:SetPoint("TOPLEFT", p[1], "BOTTOMRIGHT")
-		p[5]:SetPoint("BOTTOMRIGHT", p[9], "TOPLEFT")
-	end
-	slices.inset = inset
-	return slices
+	local along = size - out -- how far in from the region's corner a line starts
+	p[2]:SetPoint("TOPLEFT", region, "TOPLEFT", along, out)
+	p[2]:SetPoint("TOPRIGHT", region, "TOPRIGHT", -along, out)
+	p[2]:SetHeight(w)
+	p[8]:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT", along, -out)
+	p[8]:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", -along, -out)
+	p[8]:SetHeight(w)
+	local down = radius and along or w - out -- square: the sides run between the top and bottom lines
+	p[4]:SetPoint("TOPLEFT", region, "TOPLEFT", -out, -down)
+	p[4]:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT", -out, down)
+	p[4]:SetWidth(w)
+	p[6]:SetPoint("TOPRIGHT", region, "TOPRIGHT", out, -down)
+	p[6]:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", out, down)
+	p[6]:SetWidth(w)
+	return { region = region, size = size, pieces = p }
 end
 
 local function Mix(a, b, t)
@@ -146,7 +167,7 @@ local function Mix(a, b, t)
 end
 Widget.MixColors = Mix
 
--- The game's two-colour gradient on one texture (UI-74a). Vertical: `top` at the top; horizontal: `top` at the left.
+-- The game's two-colour gradient on one texture. Vertical: `top` at the top; horizontal: `top` at the left.
 function Widget.SetGradient(texture, top, bottom, horizontal)
 	if not bottom then
 		texture:SetGradient("VERTICAL", CreateColor(top[1], top[2], top[3], top[4] or 1),
@@ -168,13 +189,22 @@ end
 
 -- Colours the pieces: one colour, or a gradient from `first` to `last` over the whole region (top to bottom, or
 -- left to right when horizontal), each row of pieces taking its share so the gradient runs on without steps.
+local ACROSS = { { 1, 4, 7 }, { 2, 5, 8 }, { 3, 6, 9 } }
+local DOWN = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } }
+
+local function PaintPiece(piece, first, last, horizontal)
+	if piece then
+		piece:SetVertexColor(1, 1, 1, 1)
+		SetGradient(piece, first, last, horizontal)
+	end
+end
+
 function Widget.PaintSlices(slices, first, last, horizontal)
 	slices.colors = { first, last, horizontal }
 	local p = slices.pieces
 	if not last then
 		for _, piece in pairs(p) do
-			piece:SetVertexColor(1, 1, 1, 1)
-			SetGradient(piece, first)
+			PaintPiece(piece, first)
 		end
 		return
 	end
@@ -182,16 +212,14 @@ function Widget.PaintSlices(slices, first, last, horizontal)
 	local share = length > 0 and min((slices.size or 0) / length, 0.5) or 0
 	local a, b = Mix(first, last, share), Mix(first, last, 1 - share)
 	-- bands of pieces along the gradient: the first band, the middle, the last
-	local bands = horizontal and { { 1, 4, 7 }, { 2, 5, 8 }, { 3, 6, 9 } } or { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } }
 	local stops = { { first, a }, { a, b }, { b, last } }
-	for band, indexes in ipairs(bands) do
+	for band, indexes in ipairs(horizontal and ACROSS or DOWN) do
 		for _, index in ipairs(indexes) do
-			local piece = p[index]
-			if piece then
-				piece:SetVertexColor(1, 1, 1, 1)
-				SetGradient(piece, stops[band][1], stops[band][2], horizontal)
-			end
+			PaintPiece(p[index], stops[band][1], stops[band][2], horizontal)
 		end
+	end
+	if slices.whole and not horizontal then
+		PaintPiece(p[5], first, last) -- a fill's middle runs from top to bottom by itself
 	end
 end
 
@@ -209,81 +237,168 @@ function Widget.ShowSlices(slices, shown)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Frames (UI-60, UI-63): the bronze ring around windows, popups, cards, buttons and icons.
+-- Frames: the borders and backgrounds of windows, popups, tables, headings and icons.
 ---------------------------------------------------------------------------------------------------------------------
 
--- A bronze ring filling `frame`. Returns the slices.
-function Widget.AddFrame(frame, layer, sublevel)
-	local ring = Widget.CreateOutline(frame, layer or "BORDER", sublevel or 0, frame)
-	Widget.PaintSlices(ring, Widget.COLORS.border, Widget.COLORS.border)
-	frame:HookScript("OnSizeChanged", function() Widget.RepaintSlices(ring) end)
+-- A 1 px outline round `frame` in one colour (Border unless given), round with a radius. Returns it.
+function Widget.AddFrame(frame, layer, sublevel, radius, color)
+	local ring = Widget.CreateOutline(frame, layer or "BORDER", sublevel or 0, frame, radius)
+	Widget.PaintSlices(ring, color or Widget.COLORS.border)
 	return ring
 end
 
--- The popup look (UI-35, UI-63): Fill at full opacity inside a 2 band frame, with a soft shadow.
+-- The background of windows and dialogs: Fill Light at the top left to Fill Deep at the bottom right. The game has no
+-- slanted gradient: a left-to-right one with a top-to-bottom one at half strength over it adds up to exactly that.
+-- Takes two sublevels: sublevel and the next.
+function Widget.AddBackdrop(frame, sublevel, radius)
+	local light, deep = Widget.COLORS.fillLight, Widget.COLORS.fillDeep
+	Widget.PaintSlices(Widget.AddRound(frame, "BACKGROUND", sublevel, radius), light, deep, true)
+	Widget.PaintSlices(Widget.AddRound(frame, "BACKGROUND", sublevel + 1, radius), { light[1], light[2], light[3], 0.5 },
+		{ deep[1], deep[2], deep[3], 0.5 })
+end
+
+-- The popup look: Fill inside a round 1 px Card Border, with a soft shadow.
 function Widget.SetPopup(frame, color)
-	Widget.SetFlat(frame, color or Widget.COLORS.fill, -7)
-	frame.flatFill:ClearAllPoints()
-	frame.flatFill:SetPoint("TOPLEFT", Widget.OUTLINE, -Widget.OUTLINE)
-	frame.flatFill:SetPoint("BOTTOMRIGHT", -Widget.OUTLINE, Widget.OUTLINE)
-	Widget.AddFrame(frame, "BACKGROUND", -6)
+	Widget.PaintSlices(Widget.AddRound(frame, "BACKGROUND", -7, Widget.RADIUS), color or Widget.COLORS.fill)
+	Widget.AddFrame(frame, "BACKGROUND", -5, Widget.RADIUS, Widget.COLORS.cardBorder)
 	Widget.AddShadow(frame, "popup")
 end
 
--- An icon frame (UI-65, UI-66) around `region`. Painted with Widget.SetIconQuality.
+-- A heading bar's look: Group, left to right, inside a round 1 px Button Border.
+function Widget.AddBar(frame)
+	Widget.PaintSlices(Widget.AddRound(frame, "BACKGROUND", -4, Widget.RADIUS), Widget.COLORS.group,
+		Widget.COLORS.groupDeep, true)
+	Widget.AddFrame(frame, "BORDER", -2, Widget.RADIUS, Widget.COLORS.buttonBorder)
+end
+
+-- An icon frame around `region`: square. Painted with Widget.SetIconQuality.
 function Widget.AddIconFrame(owner, region, layer)
 	local ring = Widget.CreateOutline(owner, layer or "BORDER", 1, region)
 	Widget.SetIconQuality(ring, nil)
 	return ring
 end
 
--- The band in the item's quality colour, shaded light to dark; no quality (or an unknown one) is bronze.
+-- The outline in the item's quality colour; no quality (or an unknown one) is Border.
 function Widget.SetIconQuality(ring, quality)
-	local color = quality and Widget.QUALITY_COLORS[quality]
-	if color then
-		Widget.PaintSlices(ring, color)
-	else
-		Widget.PaintSlices(ring, Widget.COLORS.border, Widget.COLORS.border)
-	end
+	Widget.PaintSlices(ring, quality and Widget.QUALITY_COLORS[quality] or Widget.COLORS.border)
 end
 
--- Every icon is cropped 8% on each side (UI-67).
+-- Every icon is cropped 8% on each side.
 function Widget.CropIcon(texture)
 	texture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Wells (UI-23, UI-24): the recessed field of inputs, dropdowns and checkboxes.
+-- Gold: the thin gold pieces laid over a few edges: a window's corners, the line under its title, a dialog's top edge
+-- and a gold button's ends.
 ---------------------------------------------------------------------------------------------------------------------
 
--- Field colour inside a 1 dark edge with 3 corners (two rounded fills, so the edge can turn Accent), a soft inner
--- shadow along the top and a faint light lip below. Widget.SetWellState paints it.
-function Widget.AddWell(frame)
-	frame.wellEdge = Widget.CreateOutline(frame, "BACKGROUND", 1, frame)
-	frame.well = Widget.CreateTexture(frame, "BACKGROUND", 0)
-	frame.well:SetAllPoints(frame)
-	Widget.SetColor(frame.well, Widget.COLORS.field)
-	frame.wellShadow = Widget.CreateTexture(frame, "BACKGROUND", 2)
-	frame.wellShadow:SetPoint("TOPLEFT", 2, -1)
-	frame.wellShadow:SetPoint("TOPRIGHT", -2, -1)
-	frame.wellShadow:SetHeight(3)
-	SetGradient(frame.wellShadow, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }) -- flat look: no inner shadow
-	frame.wellLip = Widget.CreateTexture(frame, "BACKGROUND", 0)
-	frame.wellLip:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 3, 0)
-	frame.wellLip:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", -3, 0)
-	frame.wellLip:SetHeight(1)
-	Widget.SetColor(frame.wellLip, { 1, 1, 1, 0 }) -- flat look: no lip
+-- Media/Gold.tga (256 square, 3 pixels to a unit): name -> left, top, width, height in pixels
+local GOLD_SIZE = 256
+local GOLD = {
+	corner = { 0, 0, 96, 96 }, -- a window's top left corner: 32 square, the window's own corner 4 in
+	cornerPlain = { 100, 0, 96, 96 }, -- the same without its short inner line
+	mark = { 200, 0, 48, 48 }, -- the diamond under a title: 16 square, its middle in the middle
+	markFill = { 200, 52, 48, 48 },
+	edge = { 200, 104, 48, 48 }, -- a dialog's diamond
+	dot = { 200, 156, 18, 18 }, -- the small diamond at a line's end: 6 square
+	buttonEnd = { 0, 112, 60, 108 }, -- a gold button's left end: 20 x 36, the button's corner 8 in and 4 down
+	buttonEndFill = { 64, 112, 60, 108 }, -- the dark shape behind its diamond
+	tick = { 128, 112, 48, 48 }, -- a check box's tick, on its 16 square
+}
+
+-- One of the pieces as a texture at its own size. right, bottom: turned to face that way.
+function Widget.CreateGold(owner, layer, sublevel, name, right, bottom)
+	local cell = GOLD[name]
+	local piece = Widget.CreateTexture(owner, layer, sublevel, MEDIA.."Gold")
+	piece:SetSize(cell[3] / SCALE, cell[4] / SCALE)
+	local left, across = cell[1] / GOLD_SIZE, (cell[1] + cell[3]) / GOLD_SIZE
+	local top, down = cell[2] / GOLD_SIZE, (cell[2] + cell[4]) / GOLD_SIZE
+	if right then
+		left, across = across, left
+	end
+	if bottom then
+		top, down = down, top
+	end
+	piece:SetTexCoord(left, across, top, down)
+	Widget.SetColor(piece, Widget.COLORS.accent)
+	return piece
+end
+
+-- The four corners of a window. plain leaves out the short inner lines.
+function Widget.AddGoldCorners(frame, layer, sublevel, plain)
+	for index, point in pairs(POINTS) do
+		local right, bottom = index == 3 or index == 9, index >= 7
+		local piece = Widget.CreateGold(frame, layer, sublevel, plain and "cornerPlain" or "corner", right, bottom)
+		piece:SetPoint(point, frame, point, right and 4 or -4, bottom and -4 or 4)
+	end
+end
+
+-- A diamond in the middle of a gold line, with a shorter fine line under each half. `y` is the line's middle, from the
+-- frame's top; `x` its middle from the frame's. style "mark" (under a title) or "edge" (on a dialog's top edge).
+local MARKS = {
+	mark = { diamond = "mark", from = 6, to = 94, dots = 96.5, fineFrom = 9, fineTo = 36, line = 1, fill = 1 },
+	edge = { diamond = "edge", from = 5, to = 27, fineFrom = 6, fineTo = 16, line = 1, fill = 4.2 / 5.5 },
+}
+
+function Widget.AddGoldMark(frame, layer, sublevel, style, x, y)
+	local info, COLORS = MARKS[style], Widget.COLORS
+	local function Line(from, to, top, color)
+		local line = Widget.CreateTexture(frame, layer, sublevel)
+		line:SetPoint("TOPLEFT", frame, "TOP", x + from, top)
+		line:SetSize(to - from, Widget.LINE)
+		Widget.SetColor(line, color)
+	end
+	local top = y + Widget.LINE / 2
+	for _, side in ipairs({ -1, 1 }) do
+		local left = side < 0
+		Line(left and -info.to or info.from, left and -info.from or info.to, top, COLORS.accent)
+		Line(left and -info.fineTo or info.fineFrom, left and -info.fineFrom or info.fineTo, top - 4, COLORS.fineLine)
+		if info.dots then
+			Widget.CreateGold(frame, layer, sublevel, "dot"):SetPoint("CENTER", frame, "TOP", x + side * info.dots, y)
+		end
+	end
+	local fill = Widget.CreateGold(frame, layer, sublevel, "markFill")
+	fill:SetSize(16 * info.fill, 16 * info.fill)
+	fill:SetPoint("CENTER", frame, "TOP", x, y)
+	Widget.SetColor(fill, COLORS.fill)
+	Widget.CreateGold(frame, layer, sublevel + 1, info.diamond):SetPoint("CENTER", frame, "TOP", x, y)
+end
+
+-- The thin lines and diamonds at both ends of a gold button (28 tall). Returns their textures, to show and hide.
+function Widget.AddGoldEnds(button, layer, sublevel)
+	local pieces = {}
+	for _, right in ipairs({ false, true }) do
+		local point, x = right and "TOPRIGHT" or "TOPLEFT", right and 8 or -8
+		local fill = Widget.CreateGold(button, layer, sublevel, "buttonEndFill", right)
+		Widget.SetColor(fill, Widget.COLORS.fillDeep)
+		fill:SetPoint(point, x, 4)
+		local line = Widget.CreateGold(button, layer, sublevel + 1, "buttonEnd", right)
+		line:SetPoint(point, x, 4)
+		pieces[#pieces + 1], pieces[#pieces + 2] = fill, line
+	end
+	return pieces
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- Wells: the field of inputs, dropdowns and checkboxes.
+---------------------------------------------------------------------------------------------------------------------
+
+-- Field colour inside a round 1 px outline that turns Accent while typing. Widget.SetWellState paints it.
+function Widget.AddWell(frame, radius)
+	radius = radius or Widget.SMALL_RADIUS
+	Widget.PaintSlices(Widget.AddRound(frame, "BACKGROUND", 0, radius), Widget.COLORS.field)
+	frame.wellEdge = Widget.CreateOutline(frame, "BACKGROUND", 4, frame, radius)
 	Widget.SetWellState(frame, "normal")
 end
 
--- state: "normal", "focus" (Accent edge, UI-24) or "disabled" (no inner shadow, UI-24a).
+-- state: "normal", "focus" (Accent edge) or "disabled".
 function Widget.SetWellState(frame, state)
-	frame.wellShadow:SetShown(state ~= "disabled")
 	Widget.PaintSlices(frame.wellEdge, state == "focus" and Widget.COLORS.accent or Widget.COLORS.border)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Shadows (UI-61): a soft blur round the frame, shifted down. kind = "popup" (windows have none). Returns the slices.
+-- Shadows: a soft blur round the frame, shifted down. kind = "popup" (windows have none). Returns the slices.
 ---------------------------------------------------------------------------------------------------------------------
 
 local SHADOWS = {
@@ -292,8 +407,16 @@ local SHADOWS = {
 
 function Widget.AddShadow(frame, kind)
 	local info = SHADOWS[kind]
-	local shadow = Widget.CreateSlices(frame, "BACKGROUND", -8, "glow")
+	local shadow = { pieces = {} }
 	local p = shadow.pieces
+	-- the soft circle in nine: its corners, and a sliver of its middle stretched between them
+	local from, to = { 0, 0.49, 0.5 }, { 0.5, 0.51, 1 }
+	for index = 1, 9 do
+		local col, row = (index - 1) % 3 + 1, math.floor((index - 1) / 3) + 1
+		p[index] = NewPiece(frame, "BACKGROUND", -8)
+		p[index]:SetTexture(MEDIA.."Glow")
+		p[index]:SetTexCoord(from[col], to[col], from[row], to[row])
+	end
 	-- the blur reaches `blur` outside the frame; the image's soft half sits outside, its solid middle under the frame
 	local reach = info.blur
 	for _, index in ipairs({ 1, 3, 7, 9 }) do
@@ -320,7 +443,7 @@ function Widget.AddShadow(frame, kind)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Colour fades (UI-55a)
+-- Colour fades
 ---------------------------------------------------------------------------------------------------------------------
 
 Widget.COLOR_FADE = 0.12 -- seconds

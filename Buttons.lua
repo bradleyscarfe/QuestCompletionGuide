@@ -1,4 +1,4 @@
--- QuestCompletionGuide: what the guide can do for you with a click. A line that names an NPC or
+-- The Quest One: what the guide can do for you with a click. A line that names an NPC or
 -- mobs targets them, and a bar along the bottom has the items to use for the step's quests.
 local _, QCG = ...
 if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
@@ -64,7 +64,7 @@ end
 
 local function makeButton(i)
     if not holder then
-        holder = CreateFrame("Frame", "QuestCompletionGuideButtons", UIParent)
+        holder = CreateFrame("Frame", "TheQuestOneButtons", UIParent)
         holder:SetSize(1, 1)
         holder:SetFrameStrata("HIGH")
         holder:Show()
@@ -83,7 +83,7 @@ local function makeButton(i)
     b.icon:SetPoint("TOPLEFT", 1, -1)
     b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
     Widget.CropIcon(b.icon)
-    b.count = Widget.CreateText(b, "QuestCompletionGuideFontCount", "RIGHT")
+    b.count = Widget.CreateText(b, "TheQuestOneFontCount", "RIGHT")
     b.count:SetPoint("BOTTOMRIGHT", -3, 3)
     b.cooldown = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
     b.cooldown:SetAllPoints(b.icon)
@@ -188,7 +188,7 @@ local covers, coverHolder = {}, nil
 
 local function makeCover(i)
     if not coverHolder then
-        coverHolder = CreateFrame("Frame", "QuestCompletionGuideTargets", UIParent, "SecureHandlerStateTemplate")
+        coverHolder = CreateFrame("Frame", "TheQuestOneTargets", UIParent, "SecureHandlerStateTemplate")
         coverHolder:SetSize(1, 1)
         RegisterStateDriver(coverHolder, "visibility", "[combat] hide; show")
     end
@@ -255,7 +255,7 @@ local marks, markHolder = {}, nil
 
 local function makeMark(i)
     if not markHolder then
-        markHolder = CreateFrame("Frame", "QuestCompletionGuideRadarTargets", UIParent)
+        markHolder = CreateFrame("Frame", "TheQuestOneRadarTargets", UIParent)
         markHolder:SetSize(1, 1)
     end
     local b = CreateFrame("Button", nil, markHolder, "SecureActionButtonTemplate")
@@ -302,8 +302,8 @@ end
 -- SCAN_HIT, for the radar to note who it got. Not in a fight, where it would take your target away.
 local SCAN_HIT = "/qcgf"
 local scanner, scanFrom = nil, 0
-SLASH_QUESTCOMPLETIONGUIDEFOUND1 = SCAN_HIT
-SlashCmdList.QUESTCOMPLETIONGUIDEFOUND = function() if QCG.ScanHit then QCG.ScanHit() end end
+SLASH_THEQUESTONEFOUND1 = SCAN_HIT
+SlashCmdList.THEQUESTONEFOUND = function() if QCG.ScanHit then QCG.ScanHit() end end
 
 -- As many of the names as fit, from the one after the last click's last; and how many that is.
 local function scanMacro(names)
@@ -325,7 +325,7 @@ function QCG:CoverScan(names, left, top, size)
         return
     end
     if not scanner then
-        scanner = CreateFrame("Button", "QuestCompletionGuideScan", UIParent, "SecureActionButtonTemplate")
+        scanner = CreateFrame("Button", "TheQuestOneScan", UIParent, "SecureActionButtonTemplate")
         scanner:SetFrameStrata("LOW")
         scanner:SetFrameLevel(40)
         scanner:RegisterForClicks("LeftButtonUp", "LeftButtonDown")

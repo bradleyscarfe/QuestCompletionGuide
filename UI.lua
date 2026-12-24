@@ -1,4 +1,4 @@
--- QuestCompletionGuide: what the widgets need from their addon. The widgets themselves are our own copy
+-- The Quest One: what the widgets need from their addon. The widgets themselves are our own copy
 -- of Quartermaster's, in Widgets/ (tools/sync_widgets.py brings newer ones over). They keep to QCG.UI,
 -- so nothing here touches Quartermaster, whether it is installed or not.
 local _, QCG = ...
