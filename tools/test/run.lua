@@ -321,8 +321,8 @@ assert(SLASH_THEQUESTONE1 == "/quest" and SLASH_THEQUESTONE2 == "/qcg", "/qcg, f
 -- The list on "where I am".
 SlashCmdList.THEQUESTONE("quests")
 runTimers()
-local list = _G.TheQuestOneList
-assert(list and list.shown, "list did not open")
+local list = _G.TheQuestOneSettings
+assert(list and list.shown and list.title:GetText() == "Quests", "list did not open")
 QCG:RefreshList()
 local function showView(n)
     for i = 1, math.min(n, #QCG.listView) do
@@ -1156,6 +1156,7 @@ do
     UNITS.nameplate1.yards = 4
     fire("NAME_PLATE_UNIT_ADDED", "nameplate8"); QCG:CheckErrands()
     assert(look(1) == "radar" and #rows == 2 and rows[1].id == "n" .. rareNpc and rows[1].dragon.shown and not (rows[2].dragon and rows[2].dragon.shown), "a rare isn't listed first with its dragon")
+    assert(rows[1]:GetHeight() > rows[2]:GetHeight(), "a rare's row has no room for its dragon")
     x = here[2]; here = { spotNow.map, x + 30, spotNow.y }
     fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
     look(1)
@@ -2010,7 +2011,7 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
     local function kind(mode) -- the cards are in the order of QCG.MODES
         local n = 0
         for _, f in ipairs(FRAMES) do
-            if f.wash and f.cardRing then n = n + 1; if QCG.MODES[n].value == mode then f.scripts.OnClick(f); runTimers(); return end end
+            if f.cardFill and f.cardRing and rawget(f, "Paint") and f.scripts.OnClick then n = n + 1; if QCG.MODES[n].value == mode then f.scripts.OnClick(f); runTimers(); return end end
         end
         error("no card for " .. mode)
     end
@@ -2024,6 +2025,7 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
     end
     local function rowOf(area) return function(f) return f.entry and f.entry.area == area and f.box end end
     local level, options = LEVEL, QCG.db.options
+    TheQuestOneSettings:HideNow() -- the quest list is still open
     LEVEL = 25; fire("PLAYER_LEVEL_UP", 25); runTimers()
 
     -- Nothing changes in the guide until it is started; then it is what was picked.
@@ -2072,7 +2074,7 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
     -- Completionist: what is recommended, or any zone from the list. The auction house and outlevelled quests as chosen.
     LEVEL = 25; fire("PLAYER_LEVEL_UP", 25); runTimers()
     start("complete")
-    press("the zones", function(f) return f.chevron and f.menu and f:GetParent().pad end)
+    press("the zones", function(f) return f.chevron and f.menu end)
     press("Kalimdor", function(f) return f.section == "Kalimdor" end)
     local zone = press("a zone", function(f) return f.entry and f.entry.section == "Kalimdor" end).entry
     button("Start guide")
@@ -2087,11 +2089,36 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
     end
     options.complete.skipLow = false; QCG:Invalidate(); runTimers()
 
-    -- The options window has them all, and shows those of the guide you have.
-    QCG:ToggleOptions()
-    button("Quest givers"); assert(QCG.db.mapPins == false, "an option doesn't switch"); button("Quest givers")
-    button("Use the auction house"); assert(options.complete.auction == false); button("Use the auction house")
-    QCG:ToggleOptions()
+    -- The settings, a page for each kind, in one window with the quest list.
+    local window, db = TheQuestOneSettings, QCG.db
+    local function on(title) return window.shown and not window.closing and window.title:GetText() == title end
+    QCG:ToggleOptions(); assert(on("Guide"), "the settings don't open")
+    local switches = {}
+    for _, title in ipairs({ "Guide", "Quest types", "Automation", "Compass", "Maps" }) do
+        button(title); assert(on(title), "the menu doesn't go to " .. title)
+        for _, f in ipairs(FRAMES) do if f.setting and visible(f) then
+            assert(not switches[f.setting], "twice in the settings: " .. f.setting)
+            local was = f.checked
+            local function kept() -- how many of what is kept are on
+                local n = 0
+                for _, where in ipairs({ db, db.show, db.auto, options.complete }) do for _, v in pairs(where) do if v == true then n = n + 1 end end end
+                return n
+            end
+            local before = kept()
+            f.scripts.OnClick(f); assert(kept() == before + (was and -1 or 1), "it doesn't switch: " .. f.setting)
+            f.scripts.OnClick(f); assert(kept() == before and f.checked == was, "it doesn't switch back: " .. f.setting)
+            switches[f.setting] = true
+        end end
+    end
+    runTimers()
+    for _, o in ipairs(QCG.OPTIONS) do assert(switches[o.label], "not in the settings: " .. o.label) end
+    for _, a in ipairs(QCG.AUTOMATION) do assert(switches[a.label], "not in the settings: " .. a.label) end
+    for _, cat in ipairs(QCG.CATEGORIES) do assert(db.show[cat.key] == nil or switches[cat.label], "not in the settings: " .. cat.label) end
+    QCG:ToggleList(); assert(on("Quests") and #QCG.listView > 0, "the quest list isn't in the window of the settings")
+    assert(window.footer.left[1]:GetText():find("quests done"), "the quest list doesn't say how many are done")
+    QCG:ToggleOptions(); assert(on("Maps"), "not the page of settings you were on last")
+    assert(window.footer.left[1]:GetText():find("/quest", 1, true), "still the quest list's footer")
+    QCG:ToggleOptions(); assert(not on("Maps"), "the settings don't close")
     LEVEL = level; fire("PLAYER_LEVEL_UP", level); runTimers()
     io.write("guide setup: dungeons from ", best[1].name, " (level ", best[1].level, "), ", steps, " steps in the second; ", shown, " zones to level in; ",
         first.name, " for the completionist; ", low, " quests outlevelled at 25\n")

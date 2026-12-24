@@ -16,10 +16,10 @@ import sys
 LUA = """UI/Config Anim/Anim Widgets/Widget Widgets/Style Widgets/Container Widgets/Card Widgets/EmptyState
 Widgets/Button Widgets/CheckBox Widgets/TextButton Widgets/Tab Widgets/IconButton Widgets/SecureCover Widgets/EditBox
 Widgets/SearchBox Widgets/Heading Widgets/ScrollBar Widgets/Row Widgets/List Widgets/Menu Widgets/Dropdown
-Widgets/Toolbar Widgets/Footer Widgets/ActionRow Widgets/Window""".split()  # in the order they load
+Widgets/Toolbar Widgets/Footer Widgets/ActionRow Widgets/FormRow Widgets/NavItem Widgets/Window""".split()  # in the order they load
 MEDIA = """Check.tga Chevron.tga Close.tga Corners.tga Disc.tga Glow.tga Gold.tga Icons.tga Pencil.tga White.tga
 Fonts/Alegreya-Medium.ttf Fonts/Alegreya-Bold.ttf Fonts/Alegreya-OFL.txt Fonts/SourceSans3-Regular.ttf
-Fonts/SourceSans3-Medium.ttf Fonts/SourceSans3-SemiBold.ttf Fonts/SourceSans3-OFL.txt""".split()  # not the logo: Widgets/Media/Badge.tga is ours (tools/media/make_icon_sheets.py)
+Fonts/SourceSans3-Medium.ttf Fonts/SourceSans3-SemiBold.ttf Fonts/SourceSans3-OFL.txt""".split()  # not the logo: ours is in Media/ (tools/media/make_logo.py)
 NAMESPACE = "local _, QM = ..."
 
 # What we have otherwise than Quartermaster, by widget: what is in its file once it has this too, then (its text, ours).

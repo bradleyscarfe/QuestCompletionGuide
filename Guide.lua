@@ -3232,7 +3232,7 @@ end
 local ICONS = {}
 for i, name in ipairs({ "talk", "accept", "turnin", "kill", "loot", "use", "explore", "fly",
     "boat", "zeppelin", "tram", "goto", "buy", "destroy", "tick", "cross", "replan", "skip", "place", "rare",
-    "route", "complete", "dungeon", "level" }) do
+    "route", "complete", "dungeon", "level", "automation" }) do
     local col, row = (i - 1) % 8, math.floor((i - 1) / 8)
     ICONS[name] = { col / 8, (col + 1) / 8, row / 4, (row + 1) / 4 }
 end
@@ -3661,7 +3661,7 @@ local function createFrame()
         route.begun, route.shopped = false, nil -- from the start: what is to be bought and gathered first
         planAgain()
     end }
-    local options = { icon = "general", tooltip = "Options", onClick = function() if QCG.ToggleOptions then QCG:ToggleOptions() end end }
+    local options = { icon = "general", tooltip = "Settings", onClick = function() if QCG.ToggleOptions then QCG:ToggleOptions() end end }
     local skipInfo = { icon = SHEET, onClick = function() QCG:SkipStep() end }
     frame = Widget.Window:New(UIParent, { name = "TheQuestOneGuide", width = WIDTH, height = HEIGHT,
         buttons = { options, skipInfo, replan }, footer = false, plain = true, pad = EDGE, stayInCombat = true })

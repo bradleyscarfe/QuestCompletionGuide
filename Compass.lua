@@ -9,7 +9,7 @@ local Widget, Anim = QCG.UI.Widget, QCG.UI.Anim
 local COLORS, SPACE = Widget.COLORS, Widget.SPACE
 
 local MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
-local SIZE = 116 -- across
+local SIZE, GLOW = 116, 96 -- across, and the light in its middle
 local FADE, SLIDE = 0.25, 12 -- seconds to come and go, and how far it slides down as it does
 local SWEEP = 2.4 -- seconds for the radar to go round once
 local RUSH, TOLD = 0.6, 2.5 -- seconds it goes round four times as fast after a click, and says that nobody is near
@@ -17,6 +17,7 @@ local LOOK, SCAN = 0.05, 0.25 -- seconds between looks at where you are, and at 
 local RANGE = 40 -- yards you go from where you last saw a mob before it is out of range
 local LINGER = 2 -- seconds a thing to use stays listed after it was last seen, or a mob where the game gives no position
 local ROW, PORTRAIT, MOST = 40, 32, 5 -- the list under the radar: a row, its portrait, and how many rows
+local RARE_ROW, RARE_DROP = 48, 4 -- a rare's row is taller, and its portrait lower in it: room for the dragon around it
 local pi = math.pi
 
 local hud, face, compass, radar, list
@@ -72,6 +73,10 @@ local function create()
     disc:SetPoint("TOPLEFT", 4, -4)
     disc:SetPoint("BOTTOMRIGHT", -4, 4)
     Widget.SetGradient(disc, COLORS.fill, COLORS.fillDeep)
+    local glow = Widget.CreateTexture(face, "BACKGROUND", 0, Widget.MEDIA .. "Glow") -- a little lighter in the middle
+    glow:SetSize(GLOW, GLOW)
+    glow:SetPoint("CENTER")
+    Widget.SetColor(glow, COLORS.header)
 
     compass, radar = part(1), part(1)
     compass.card = picture(compass, "CompassCard", COLORS.accent)
@@ -89,6 +94,11 @@ local function create()
     rim:SetAlpha(1)
     rim:Show()
     Widget.SetAccentGradient(picture(rim, "CompassRim"), "VERTICAL")
+    local ahead = CreateFrame("Frame", nil, compass) -- the mark on the rim, which comes and goes with the compass
+    ahead:SetAllPoints(face)
+    ahead:SetFrameLevel(face:GetFrameLevel() + 3)
+    ahead:EnableMouse(false)
+    picture(ahead, "CompassAhead", COLORS.accent)
 
     list = CreateFrame("Frame", nil, hud)
     list:SetSize(1, 1)
@@ -197,31 +207,31 @@ local function arrange()
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", list, "TOP", -width / 2, -y - r.slide)
         r:SetAlpha(r.strength)
-        y = y + ROW * r.open
+        y = y + r.tall * r.open
     end
 end
 
--- A rare has a silver dragon curled around its portrait (tools/media/make_dragon.py) instead of the ring. The hole
--- in the picture is 58 of its 100 across.
-local DRAGON = (PORTRAIT - 4) / 0.58
-local DARK = { 0.03, 0.06, 0.13, 1 } -- the line around the dragon
+-- A rare has a silver dragon curled around the outside of its portrait's ring (tools/media/make_dragon.py, which has
+-- these sizes too).
+local DRAGON = 56
 local function setRare(r, rare)
+    r.tall, r.drop = rare and RARE_ROW or ROW, rare and RARE_DROP or 0
+    r:SetHeight(r.tall)
+    r.ring:SetPoint("TOPLEFT", 0, -r.drop)
     if rare and not r.dragon then
         r.dragon = Widget.CreateTexture(r, "OVERLAY", 0, MEDIA .. "RareDragon")
         r.dragon:SetSize(DRAGON, DRAGON)
         r.dragon:SetPoint("CENTER", r.ring)
     end
     if r.dragon then r.dragon:SetShown(rare) end
-    if rare then Widget.SetColor(r.ring, DARK) else Widget.SetAccentGradient(r.ring, "VERTICAL") end
 end
 
 local function newRow()
     local r = CreateFrame("Frame", nil, list)
-    r:SetSize(1, ROW)
+    r:SetWidth(1) -- its height is for setRare
     r:EnableMouse(false)
     r.ring = Widget.CreateTexture(r, "BACKGROUND", 0, Widget.MEDIA .. "Disc")
     r.ring:SetSize(PORTRAIT, PORTRAIT)
-    r.ring:SetPoint("TOPLEFT")
     Widget.SetAccentGradient(r.ring, "VERTICAL")
     r.portrait = r:CreateTexture(nil, "ARTWORK") -- the game draws portraits round
     r.portrait:SetPoint("TOPLEFT", r.ring, 2, -2)
@@ -242,6 +252,7 @@ local function newRow()
     Widget.SetColor(r.icon, COLORS.accent)
     r.text = Widget.CreateText(r, "TheQuestOneFontBodyMedium")
     r.text:SetPoint("LEFT", r.ring, "RIGHT", SPACE.s10, 0)
+    setRare(r, false)
     return r
 end
 
@@ -268,7 +279,7 @@ local function sort(place)
         -- One on its way out stays where it is: behind the one before it.
         r.place = r.leaving and (i > 1 and rows[i - 1].place or 0) or place[r.guid]
         r.order, was[r] = i, y + r.slide
-        y = y + ROW * r.open
+        y = y + r.tall * r.open
     end
     table.sort(rows, function(a, b)
         if a.place ~= b.place then return a.place < b.place end
@@ -281,7 +292,7 @@ local function sort(place)
             r.slide = r.slideFrom
             Anim.Tween(r, "slide", Anim.MOVE, sliding)
         end
-        y = y + ROW * r.open
+        y = y + r.tall * r.open
     end
 end
 
@@ -384,8 +395,8 @@ local function cover(starting)
     for _, r in ipairs(mode and list.drop == list.goal and rows or {}) do
         local left, top = r:GetLeft(), r:GetTop()
         if left and top and not r.leaving and r.open == 1 and r.slide == 0 and isMob(r) then
-            over[#over + 1] = { row = r, unit = known[r.guid] and known[r.guid].plate, name = QCG:NpcName(tonumber(r.id:sub(2))), left = left - SPACE.s8, top = top + (ROW - PORTRAIT) / 2,
-                width = PORTRAIT + SPACE.s10 + r.text:GetStringWidth() + 2 * SPACE.s8, height = ROW }
+            over[#over + 1] = { row = r, unit = known[r.guid] and known[r.guid].plate, name = QCG:NpcName(tonumber(r.id:sub(2))), left = left - SPACE.s8, top = top - r.drop + (r.tall - PORTRAIT) / 2,
+                width = PORTRAIT + SPACE.s10 + r.text:GetStringWidth() + 2 * SPACE.s8, height = r.tall }
         end
     end
     QCG:CoverRadar(over)

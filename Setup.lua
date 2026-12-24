@@ -12,17 +12,15 @@ local GAP, PAD = Widget.SECTION_GAP, Widget.CARD_PAD
 local BEST = 4 -- so many zones or dungeons are recommended
 
 ---------------------------------------------------------------------- shared with the other windows
--- The buttons in a window's title bar that open the others. `own`: the window they are for.
+-- The buttons in a window's title bar that open the others. `own`: the window they are for, "setup" or "settings".
 function QCG:WindowLinks(own)
-    local out = {}
-    for _, w in ipairs({
-        { key = "setup", icon = QCG.GUIDE_SHEET, tooltip = "Guide setup", onClick = function() QCG:ToggleSetup() end },
-        { key = "quests", icon = "list", tooltip = "All quests", onClick = function() QCG:ToggleList() end },
-        { key = "options", icon = "general", tooltip = "Options", onClick = function() QCG:ToggleOptions() end },
-    }) do
-        if w.key ~= own then out[#out + 1] = w end
+    if own == "settings" then
+        return { { key = "setup", icon = QCG.GUIDE_SHEET, tooltip = "Guide setup", onClick = function() QCG:ToggleSetup() end } }
     end
-    return out
+    return {
+        { key = "quests", icon = "list", tooltip = "All quests", onClick = function() QCG:ToggleList() end },
+        { key = "options", icon = "general", tooltip = "Settings", onClick = function() QCG:ToggleOptions() end },
+    }
 end
 function QCG:DrawLinks(links)
     for _, w in ipairs(links or {}) do
@@ -219,7 +217,7 @@ local function createZones(page)
     QCG:CreateZonePicker(field, function() return draft.key end, pick)
 
     local EMPTY = {
-        complete = { "Nothing left around your level", "Choose any zone below, or turn on more kinds of quests in the options." },
+        complete = { "Nothing left around your level", "Choose any zone below, or turn on more quest types in the settings." },
         dungeon = { "No dungeon for you now" },
         level = { "No zone for you now", QCG.NO_ZONE },
     }
@@ -301,7 +299,7 @@ local function createFrame()
         height = -Widget.CONTENT_TOP + STRIP + GAP + BODY + GAP + Widget.BUTTON_HEIGHT + Widget.CONTENT_BOTTOM,
         buttons = links, footer = false, stayInCombat = true })
     frame:SetPoint("CENTER")
-    frame.dragged = true -- not in the row of Quartermaster's windows
+    frame.dragged = true -- not in the row of The Item One's windows
     frame:HookScript("OnHide", function(self)
         self.dragged = true
         if search then search.stop = true; search = nil end

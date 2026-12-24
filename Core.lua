@@ -1277,7 +1277,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if C_Calendar and C_Calendar.OpenCalendar then pcall(C_Calendar.OpenCalendar) end
         try("reading holidays", readHolidays)
         if QCG.OnLogin then try("map pins", QCG.OnLogin, QCG) end
-        if not (QCG.UI and QCG.ToggleSetup and QCG.AUTOMATION) then
+        if not (QCG.UI and QCG.ToggleOptions and QCG.AUTOMATION) then
             print("|cffffd100The Quest One|r has new files. Close the game and start it again: a /reload doesn't load them.")
         end
         QCG:Invalidate()

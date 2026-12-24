@@ -1,4 +1,4 @@
---[[ What the addon does for you at quest givers and flight masters, each its own switch in the options window
+--[[ What the addon does for you at quest givers and flight masters, each its own switch in the settings window
 (QCG.db.auto): take and hand in the quests of the guide, choose the reward, go through what people have to say, and
 fly where the guide goes. Holding Shift while you talk to someone leaves it to you.
 Nothing is taken or handed in that could cost you another quest: those stay open for you to look at. ]]--

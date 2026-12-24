@@ -621,7 +621,7 @@ local function findZones(each, current)
 end
 QCG.FindZones = function(_, each) return findZones(each) end -- for the guide setup
 
-local NO_ZONE = "No quests left for your level. Try again a level up, or turn on more kinds of quests: /quest options"
+local NO_ZONE = "No quests left for your level. Try again a level up, or turn on more quest types: /quest options"
 QCG.NO_ZONE = NO_ZONE
 local function bestZone()
     local now = QCG.db.guideZone
