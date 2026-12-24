@@ -1,6 +1,6 @@
 -- A copy of Quartermaster's Widgets/EmptyState.lua, made by tools/sync_widgets.py: change it there.
 --[[
-EmptyState: what a list, table or window shows when it has nothing (Figma "Empty State"): a Body Medium title and a
+EmptyState: what a list, table or window shows when it has nothing: a Body Medium title and a
 Caption hint under it, centred, 40 down from the top of the area it stands in.
 
 	local empty = Widget.EmptyState:New(parent)    -- placed over the area: TOP of the parent's area, 40 down

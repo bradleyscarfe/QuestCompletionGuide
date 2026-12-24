@@ -5,13 +5,14 @@ local _, QCG = ...
 local Widget = QCG.UI.Widget
 local SPACE = Widget.SPACE
 
-local GAP, ROW = Widget.CARD_GAP, SPACE.s28
-local COLUMN = (Widget.MAIN_WIDTH - 2 * Widget.PAD - GAP) / 2
+local GAP, ROW, PAD = Widget.SECTION_GAP, SPACE.s28, SPACE.s8
+local COLUMN_GAP = SPACE.s16
+local COLUMN = (Widget.MAIN_WIDTH - 2 * Widget.PAD - COLUMN_GAP) / 2
 local frame
 local boxes = {} -- { box, get }
 
--- The cards, by column. Each setting: label, tip, where it is kept ({ table, key }) and what else to do when it changes.
-local function cards()
+-- The sections, by column. Each setting: label, tip, where it is kept ({ table, key }) and what else to do when it changes.
+local function sections()
     local db = QCG.db
     local function at(where, key) return function() return where, key end end
     local guide, kinds, auto = { title = "Guide" }, { title = "Kinds of quests" }, { title = "Automation", note = "Hold Shift to do it yourself" }
@@ -43,36 +44,36 @@ local function refresh()
 end
 
 local function createFrame()
-    local columns, tallest = cards(), 0
-    local function heightOf(card) return Widget.CARD_HEADING_HEIGHT + #card * ROW + 2 * SPACE.s8 end
+    local columns, tallest = sections(), 0
+    local function heightOf(section) return Widget.HEADING_HEIGHT + #section * ROW + 2 * PAD end
     for _, column in ipairs(columns) do
         local height = -GAP
-        for _, card in ipairs(column) do height = height + heightOf(card) + GAP end
+        for _, section in ipairs(column) do height = height + heightOf(section) + GAP end
         tallest = math.max(tallest, height)
     end
     local links = QCG:WindowLinks("options")
     frame = Widget.Window:New(UIParent, { name = "TheQuestOneOptions", title = "Options", width = Widget.MAIN_WIDTH,
-        height = Widget.TITLE_HEIGHT + 2 * Widget.CONTENT_PAD + tallest, buttons = links, footer = false, stayInCombat = true, art = "Quests" })
+        height = -Widget.CONTENT_TOP + tallest - PAD + Widget.CONTENT_BOTTOM, buttons = links, footer = false, stayInCombat = true })
     frame:SetPoint("CENTER")
     frame.dragged = true -- not in the row of Quartermaster's windows
     frame:HookScript("OnHide", function(self) self.dragged = true end)
     for c, column in ipairs(columns) do
         local top = 0
-        for i, info in ipairs(column) do
-            local card = Widget.Card:New(frame.content)
-            card:SetPoint("TOPLEFT", (c - 1) * (COLUMN + GAP), -top)
-            card:SetSize(COLUMN, i == #column and tallest - top or heightOf(info))
+        for _, info in ipairs(column) do
+            local section = CreateFrame("Frame", nil, frame.content)
+            section:SetPoint("TOPLEFT", (c - 1) * (COLUMN + COLUMN_GAP), -top)
+            section:SetSize(COLUMN, heightOf(info))
             top = top + heightOf(info) + GAP
-            Widget.AddCardHeading(card, info.title, info.note)
+            Widget.AddSectionHeading(section, info.title, info.note)
             for r, setting in ipairs(info) do
                 local label, tip, get, after = unpack(setting)
-                local box = Widget.CheckBox:New(card, label, function(on)
+                local box = Widget.CheckBox:New(section, label, function(on)
                     local where, key = get()
                     where[key] = on
                     QCG:Invalidate()
                     if after then after() end
                 end)
-                box:SetPoint("TOPLEFT", card.pad, -Widget.CARD_HEADING_HEIGHT - SPACE.s8 - (r - 1) * ROW)
+                box:SetPoint("TOPLEFT", Widget.CARD_PAD, -Widget.HEADING_HEIGHT - PAD - (r - 1) * ROW)
                 box:SetScript("OnEnter", function(self)
                     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                     GameTooltip:SetText(label, 1, 1, 1)

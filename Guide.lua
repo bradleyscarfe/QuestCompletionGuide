@@ -1568,7 +1568,7 @@ end
 ---------------------------------------------------------------------- window
 local frame, pane, view, thumb, tabRow, sub, track, bar, band, skipButton
 local headButtons -- beside how much is done, right to left: re-plan, skip and the options
-local BAR_WIDTH = WIDTH - 2 * Widget.PAD
+local BAR_WIDTH = WIDTH - 2 * EDGE
 local offset = 0 -- rows scrolled past
 
 
@@ -2313,7 +2313,8 @@ do
         local tab = CreateFrame("Button", nil, tabRow)
         tab:SetHeight(TABS)
         tab:RegisterForClicks("LeftButtonUp", "MiddleButtonUp")
-        Widget.SetFlat(tab, COLORS.clear)
+        tab.fill = Widget.AddRound(tab, "BACKGROUND", 0, Widget.RADIUS)
+        Widget.PaintSlices(tab.fill, COLORS.selected, COLORS.selectedDeep)
         tab.edge = Widget.Line(tab, "BORDER", 0, "RIGHT", 0, COLORS.rule)
         tab.line = Widget.CreateTexture(tab, "ARTWORK")
         tab.line:SetHeight(Widget.TAB_LINE)
@@ -2362,7 +2363,7 @@ do
     function drawTabs()
         local guides, now = {}, nil
         if QCG.OpenGuides then guides, now = QCG:OpenGuides() end
-        local room = tabRow:GetWidth() - 2 * TAB_BOX - Widget.PAD -- the + and the window's X
+        local room = tabRow:GetWidth() - 2 * TAB_BOX - EDGE -- the + and the window's X
         local widths, sum = {}, 0
         for i, guide in ipairs(guides) do
             local tab = tabs[i] or makeTab()
@@ -2398,9 +2399,10 @@ do
                 tab:SetWidth(i == now and own or math.min(widths[i], most))
                 tab:ClearAllPoints()
                 tab:SetPoint("LEFT", x, 0)
+                Widget.SetRoundCorners(tab.fill, { [1] = x == 0 }) -- the first one stands in the window's corner
+                Widget.ShowSlices(tab.fill, tab.selected)
                 x = x + tab:GetWidth()
                 tab.line:SetShown(tab.selected)
-                Widget.SetFlatColor(tab, tab.selected and COLORS.fill or COLORS.clear)
                 tab:Paint()
             end
         end
@@ -2418,7 +2420,7 @@ do
         tabRow = CreateFrame("Frame", nil, frame)
         tabRow:SetPoint("TOPLEFT", Widget.OUTLINE, -Widget.OUTLINE)
         tabRow:SetSize(WIDTH - 2 * Widget.OUTLINE, TABS)
-        Widget.SetFlat(tabRow, COLORS.chrome)
+        Widget.PaintSlices(Widget.AddRound(tabRow, "BACKGROUND", 0, Widget.RADIUS, { [1] = true, [3] = true }), COLORS.chrome)
         Widget.AddSeparator(tabRow, "BOTTOM")
         tabRow.add = Widget.IconButton:New(tabRow, Widget.CLOSE, function() if QCG.ToggleSetup then QCG:ToggleSetup() end end, "Start another guide")
             :SetIconSize(18):MakeAccent()
@@ -3242,15 +3244,14 @@ local function setIcon(tex, name)
 end
 QCG.SetGuideIcon, QCG.GUIDE_SHEET = setIcon, SHEET -- for the maps, the radar and the guide setup
 
-local ACTIVE_WORDS = Widget.MixColors(COLORS.textMuted, COLORS.text, 0.45) -- readable on the lit lines
-local HEAD_HEIGHT, LINE_MIN, SKIP_HEIGHT = Widget.BAND_HEIGHT, SPACE.s28, 24
-local CARD_GAP = Widget.CARD_GAP
+local HEAD_HEIGHT, LINE_MIN, SKIP_HEIGHT = SPACE.s32, SPACE.s28, 24
+local CARD_GAP = SPACE.s10
+local RIM, BAR = 2, 3 -- from a card's edge to its rows, clear of its round corners; the bar beside what is to be done now
 local INSET, ICON = Widget.CARD_PAD, 16 -- a row's room at each end, and the size of its icon
 local TEXT_X, RIGHT = INSET + ICON + SPACE.s8, 56 -- where a line's text starts, and the room kept for its count or tick
-local ROW = PANE - 2 * Widget.OUTLINE -- a row is as wide as its card, inside the outline
+local ROW = PANE - 2 * RIM
 local rows, cards, drawn = {}, {}, {} -- frames in use, and the flat list they show
 local BAND_PAD = SPACE.s8 -- over and under the item buttons, in the band along the bottom
-local ART_HEIGHT, artLeft = 384, 1 - (WIDTH - 2 * Widget.OUTLINE) / 512 -- the picture behind the window (Widgets/Window.lua)
 local strip = 0 -- the height of the buttons in it (Buttons.lua)
 local heights = {} -- by text: measuring is the slow part
 local measure
@@ -3273,7 +3274,8 @@ local function lineHeight(line)
 end
 
 local function rowHeight(r)
-    return r.line and lineHeight(r.line) or r.head and HEAD_HEIGHT or r.last and CARD_GAP or 0
+    if r.line then return lineHeight(r.line) end
+    return RIM + (r.last and CARD_GAP or r.head and HEAD_HEIGHT or 0)
 end
 
 local rowEnter, rowClick, showSkip
@@ -3287,6 +3289,8 @@ local function makeRow()
     Widget.SetFlat(row, COLORS.clear) -- what is to be done now is filled
     Widget.AddRowHighlight(row)
     row.rule = Widget.Line(row, "BORDER", 0, "TOP", 0, COLORS.rule) -- between the rows of a card
+    row.bar = Widget.Line(row, "BORDER", 1, "LEFT", 0, COLORS.accent)
+    row.bar:SetWidth(BAR)
     row.icon = Widget.CreateTexture(row, "ARTWORK")
     row.icon:SetSize(ICON, ICON)
     row.name = Widget.CreateText(row, "TheQuestOneFontH1") -- a card's heading: who it is with, or its title
@@ -3295,7 +3299,8 @@ local function makeRow()
     row.place:SetPoint("LEFT", row.name, "RIGHT", SPACE.s8, 0)
     row.place:SetPoint("RIGHT", -INSET, 0)
     row.text = Widget.CreateText(row, "TheQuestOneFontBody")
-    row.text:SetPoint("TOPLEFT", TEXT_X, -SPACE.s6 - 1)
+    row.text:SetPoint("TOPLEFT", TEXT_X, -SPACE.s8)
+    row.text:SetSpacing(4)
     row.note = Widget.CreateText(row, "TheQuestOneFontSmall")
     row.note:SetPoint("TOPLEFT", row.text, "BOTTOMLEFT", 0, -2)
     for _, fs in ipairs({ row.text, row.note }) do
@@ -3303,7 +3308,7 @@ local function makeRow()
         fs:SetWordWrap(true)
     end
     row.right = Widget.CreateText(row, "TheQuestOneFontBody", "RIGHT")
-    row.right:SetPoint("TOPRIGHT", -INSET, -SPACE.s6 - 1)
+    row.right:SetPoint("TOPRIGHT", -INSET, -SPACE.s8)
     row.tick = Widget.CreateTexture(row, "ARTWORK", 0, Widget.CHECK)
     row.tick:SetSize(12, 12)
     row.tick:SetPoint("TOPRIGHT", -INSET, -SPACE.s8)
@@ -3423,9 +3428,8 @@ local function fillLine(row, line, active)
     local text = line.text:gsub(" (%d+/%d+)$", " " .. PLAIN .. "%1|r")
     row.text:SetText(active and text or (text:gsub(BRASS, PLAIN)))
     row.note:SetText(line.note or "")
-    local words = active and ACTIVE_WORDS or COLORS.textMuted
-    Widget.SetTextColor(row.text, words)
-    Widget.SetTextColor(row.note, line.warn and WARNING or words)
+    Widget.SetTextColor(row.text, active and COLORS.text or COLORS.textMuted)
+    Widget.SetTextColor(row.note, line.warn and WARNING or COLORS.textMuted)
     row.right:SetText(not line.done and line.count or "")
 end
 
@@ -3446,16 +3450,13 @@ local function draw()
     if strip > 0 and InCombatLockdown() then room = pane:GetHeight() end
     pane:SetHeight(room)
     frame:SetHeight(TITLE + (#drawn > 0 and room + 2 * EDGE or 0) + below)
-    local shown = math.min(ART_HEIGHT, frame:GetHeight() - 2 * Widget.OUTLINE) -- the picture ends with the window
-    frame.art:SetHeight(shown)
-    frame.art:SetTexCoord(artLeft, 1, 0, shown / ART_HEIGHT)
     band:SetHeight(math.max(below, 1))
     band:SetShown(below > 0)
     -- The furthest it scrolls: the last rows that fill the window.
     local last, left = #drawn, room + CARD_GAP
     while last > 0 do
         left = left - rowHeight(drawn[last])
-        if left < 0 then break end
+        if left < (drawn[last].line and RIM or 0) then break end
         last = last - 1
     end
     offset = math.max(0, math.min(offset, last))
@@ -3468,12 +3469,13 @@ local function draw()
             usedCards = usedCards + 1
             card = cards[usedCards]
             if not card then
-                card = Widget.Card:New(pane, 0)
+                card = Widget.Card:New(pane)
                 card:SetFrameLevel(pane:GetFrameLevel()) -- under the rows
                 card:SetWidth(PANE)
                 cards[usedCards] = card
             end
             card.section, card.top, first = r.section, y, true
+            if r.line then y = y + RIM end -- scrolled to inside this card
             card:ClearAllPoints()
             card:SetPoint("TOPLEFT", 0, -y)
             card:Show()
@@ -3483,10 +3485,17 @@ local function draw()
             local row, line = rows[used] or makeRow(), r.line
             rows[used] = row
             row.entry = r
-            row:SetHeight(height)
+            row:SetHeight(line and height or HEAD_HEIGHT)
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", Widget.OUTLINE, -y)
-            Widget.SetFlatGradient(row, r.active and COLORS.accentWash or COLORS.clear, r.active and COLORS.hover or COLORS.clear)
+            row:SetPoint("TOPLEFT", RIM, -y - (line and 0 or RIM))
+            if r.active then
+                Widget.SetFlatGradient(row, COLORS.selected, COLORS.selectedDeep)
+            elseif not line or line.giver then
+                Widget.SetFlatGradient(row, COLORS.group, COLORS.groupDeep)
+            else
+                Widget.SetFlatColor(row, COLORS.clear)
+            end
+            row.bar:SetShown(r.active or false)
             row.rule:SetShown(not first)
             first = false
             for _, fs in ipairs({ row.text, row.name, row.note, row.place, row.right }) do fs:SetText("") end
@@ -3494,7 +3503,7 @@ local function draw()
             local plain = line and not line.heading and not line.skip
             row.icon:SetShown(plain and line.icon and true or false)
             row.icon:ClearAllPoints()
-            if plain and line.giver then row.icon:SetPoint("LEFT", INSET, 0) else row.icon:SetPoint("TOPLEFT", INSET, -SPACE.s6) end
+            if plain and line.giver then row.icon:SetPoint("LEFT", INSET, 0) else row.icon:SetPoint("TOPLEFT", INSET, -SPACE.s6 - 1) end
             row.tick:SetShown(plain and line.done and not line.giver or false)
             for _, part in ipairs({ row.icon, row.text, row.note }) do part:SetAlpha(line and line.done and not line.giver and 0.5 or 1) end
             if row.button then row.button:Hide() end
@@ -3655,7 +3664,7 @@ local function createFrame()
     local options = { icon = "general", tooltip = "Options", onClick = function() if QCG.ToggleOptions then QCG:ToggleOptions() end end }
     local skipInfo = { icon = SHEET, onClick = function() QCG:SkipStep() end }
     frame = Widget.Window:New(UIParent, { name = "TheQuestOneGuide", width = WIDTH, height = HEIGHT,
-        buttons = { options, skipInfo, replan }, footer = false, art = "Quests", stayInCombat = true })
+        buttons = { options, skipInfo, replan }, footer = false, plain = true, pad = EDGE, stayInCombat = true })
     -- It comes and goes at once, stays where you put it, and Esc leaves it open: only its close button
     -- (or /quest guide) closes it. It never comes to the front by itself, over the buttons on its lines.
     frame.Show, frame.Hide = frame.FrameShow, frame.FrameHide
@@ -3695,14 +3704,12 @@ local function createFrame()
     QCG.HoldGuide = drop
 
     -- The title bar: the tabs with the window's X, then how much of the guide is done and the buttons for it.
-    frame.badge:Hide()
     frame.title:Hide()
     createTabs()
     frame.close:SetParent(tabRow)
     frame.close:ClearAllPoints()
-    frame.close:SetPoint("RIGHT", -(Widget.PAD - Widget.OUTLINE), 0)
+    frame.close:SetPoint("RIGHT", -(EDGE - Widget.OUTLINE), 0)
     headButtons = { replan.button, skipInfo.button, options.button }
-    frame.art:SetAlpha(0.22) -- fainter than in other windows: here it is behind the lines you read in play
     sub = Widget.CreateText(frame.header, "TheQuestOneFontSmall")
     sub:SetPoint("LEFT", frame.header, "TOPLEFT", 0, -(TABS + SPACE.s16))
     -- How far it is, as Quartermaster shows a profession's skill: a rounded track, tan up to there.
@@ -3767,7 +3774,7 @@ local function createFrame()
     band = CreateFrame("Frame", nil, frame)
     band:SetPoint("BOTTOMLEFT", Widget.OUTLINE, Widget.OUTLINE)
     band:SetPoint("BOTTOMRIGHT", -Widget.OUTLINE, Widget.OUTLINE)
-    Widget.SetFlat(band, COLORS.chrome)
+    Widget.PaintSlices(Widget.AddRound(band, "BACKGROUND", 0, Widget.RADIUS, { [7] = true, [9] = true }), COLORS.chrome)
     Widget.AddSeparator(band, "TOP")
 
     frame:SetScript("OnShow", function()

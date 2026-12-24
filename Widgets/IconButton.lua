@@ -1,9 +1,9 @@
 -- A copy of Quartermaster's Widgets/IconButton.lua, made by tools/sync_widgets.py: change it there.
 --[[
-IconButton: a button that shows an icon instead of a label. Plain (UI-22a): the icon alone in a 24 box, Text at rest
+IconButton: a button that shows an icon instead of a label. Plain: the icon alone in a 24 box, Text at rest
 and Accent under the mouse (a row's X and pencil, Muted at rest); a header's (sort, bag bar, swap, close) and a dock
 tab's are Accent at rest and Text under the mouse (MakeAccent).
-Framed (UI-22): the Button build at 28 square (the stepper's up and down).
+Framed: the Button build at 28 square (the stepper's up and down).
 
 	local close = Widget.IconButton:New(header, Widget.CLOSE, onClick, "Close"):SetIconSize(12)
 	local remove = Widget.IconButton:New(row, Widget.CLOSE, onClick, "Remove"):SetRestColor(Widget.COLORS.textMuted)

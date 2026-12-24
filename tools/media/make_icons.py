@@ -75,7 +75,7 @@ card = Pen()
 for d in range(0, 360, 15):
     if d % 90:
         card.ray(d, 74 if d % 45 else 68, 82, 1.8 if d % 45 else 2.6, 130 if d % 45 else 210)
-font = ImageFont.truetype(os.path.join(ROOT, "Widgets/Media/Fonts/FiraSans-SemiBold.ttf"), round(25 * N / 200))
+font = ImageFont.truetype(os.path.join(ROOT, "Widgets/Media/Fonts/SourceSans3-SemiBold.ttf"), round(25 * N / 200))
 for d, letter in ((0, "N"), (90, "E"), (180, "S"), (270, "W")):
     one = Image.new("L", (N, N), 0)
     ImageDraw.Draw(one).text((N / 2, s(-68)), letter, font=font, fill=255 if letter == "N" else 165, anchor="mm")

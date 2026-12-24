@@ -1,18 +1,18 @@
 -- A copy of Quartermaster's Widgets/Widget.lua, made by tools/sync_widgets.py: change it there.
 --[[
-Widget: the base of every Quartermaster widget, and the one Quartermaster look. Every window, list, button and menu in every Quartermaster module
+Widget: the base of every widget, and the one look they share. Every window, list, button and menu in every module
 is made here; no addon makes widgets of its own.
 
 Each widget has its own file in this folder (Window.lua, ItemList.lua, ...) and registers itself here, so this one
 table reaches all of them:
 
 	local Widget = QM.Widget
-	local window = Widget.Window:New(UIParent, { name = "QuartermasterBagsWindow", title = "Bags", ... })
+	local window = Widget.Window:New(UIParent, { name = "TheItemOneBagsWindow", title = "Bags", ... })
 	local search = Widget.SearchBox:New(window, width, height, onChange)
 
-This file also holds the look itself: the sizes, the fonts, the colours (read from Config.style, Quartermaster/UI/Config.lua)
-and the small drawing helpers every widget uses (a flat fill, lines, text). The v2 pieces (bronze frames, wells,
-rounded fills, gradients, shadows, colour fades) are in Style.lua.
+This file also holds the look itself: the sizes, the fonts, the colours (read from Config.style, TheItemOne/UI/Config.lua)
+and the small drawing helpers every widget uses (a flat fill, lines, text). The other pieces (frames, wells,
+round corners, gradients, gold lines, shadows, colour fades) are in Style.lua.
 
 How a widget class works:
 	- Widget.Register("Name", "ParentName") makes the class, built on another class or on Base, as Widget.Name.
@@ -79,55 +79,64 @@ function Widget.HasIcon(name)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Sizes, in interface units, all from the Figma size variables (Config.space): a 28 button in Figma is 28 units in
--- game, and windows follow the game's UI scale (UI-57). Everything is a multiple of 2 (Brad, 2026-12-22: compact).
+-- Sizes, in interface units, all from Config.space. Windows follow the game's UI scale. Everything is a multiple of 2 (compact).
 ---------------------------------------------------------------------------------------------------------------------
 
 local SPACE = QM.Config.space
 Widget.SPACE = SPACE
 
-Widget.PAD = SPACE.s12 -- from a window's left and right edges to its content (UI-01)
-Widget.GAP = SPACE.s12 -- between items side by side (UI-10)
-Widget.STACK_GAP = SPACE.s6 -- between elements one under another (UI-10)
+Widget.PAD = SPACE.s20 -- from a window's left and right edges to its content
+Widget.GAP = SPACE.s12 -- between items side by side
+Widget.STACK_GAP = SPACE.s6 -- between elements one under another
 Widget.LINE = 1 -- rules: dividers, heading lines, row lines, drawn inside their box
 Widget.TAB_LINE = 2 -- the tan underline of a selected tab
-Widget.TITLE_HEIGHT = 48 -- the header: 8 over and under a 32 row, its line inside (UI-02)
+Widget.TITLE_HEIGHT = 56 -- the header: 12 over and under a 32 row, its line inside
 Widget.STATUS_HEIGHT = 34 -- the footer (a status bar): 8 over and 6 under a 20 line
 Widget.FOOTER_ROW_Y = -1 -- the line's middle sits 1 under the footer's middle (8 over it, 6 under)
-Widget.CONTENT_PAD = SPACE.s12 -- round a window's content (Figma "Content": 12; some windows 6)
-Widget.CONTENT_TOP = -(Widget.TITLE_HEIGHT + Widget.CONTENT_PAD) -- where a window's content starts (y, from its top)
+Widget.CONTENT_TOP_PAD = 18 -- from the header to a window's content
+Widget.CONTENT_PAD = SPACE.s20 -- under a window's content, over the footer
+Widget.CONTENT_TOP = -(Widget.TITLE_HEIGHT + Widget.CONTENT_TOP_PAD) -- where a window's content starts (y, from its top)
 Widget.CONTENT_BOTTOM = Widget.CONTENT_PAD -- room under the content, over the footer or the window's bottom
+-- the height of a window's content: between the pads, over the footer
+function Widget.ContentHeight(windowHeight)
+	return windowHeight + Widget.CONTENT_TOP - Widget.CONTENT_BOTTOM - Widget.STATUS_HEIGHT
+end
+Widget.RADIUS = 6 -- the round corners of windows, tables, headings, item cards, popups and dialogs
+Widget.SMALL_RADIUS = 4 -- of buttons, tabs, fields and menu lines
 Widget.BUTTON_HEIGHT = SPACE.s28
 Widget.FIELD_HEIGHT = SPACE.s28
 Widget.ROW_PAD = SPACE.s12 -- room at each end of a row
-Widget.LIST_INSET = 0 -- a card list's first row touches its heading, its last row the card's bottom line
-Widget.ITEM_ROW_HEIGHT = SPACE.s40 -- UI-31
-Widget.ITEM_ICON_SIZE = SPACE.s24 -- an item row's icon: the table size. Icons come in two sizes only: 24 (tables, rows) and 40 (lists, tiles, grid)
+Widget.ITEM_ROW_HEIGHT = SPACE.s40
+Widget.ITEM_ICON_SIZE = SPACE.s28 -- an item row's icon: the table size. Icons come in two sizes only: 28 (tables, rows) and 40 (lists, tiles, grid)
 Widget.ITEM_TEXT_X = Widget.ROW_PAD + Widget.ITEM_ICON_SIZE + SPACE.s10
-Widget.TILE_HEIGHT = SPACE.s48 -- a List Item tile: 4 above and below its 40 icon, 12 at the sides; tiles touch
+Widget.TILE_HEIGHT = 60 -- an item's card: 10 above and below its 40 icon, 12 at the sides
+Widget.TILE_GAP = SPACE.s8 -- between item cards, and from a heading to the items or table under it
 Widget.TILE_ICON_SIZE = SPACE.s40 -- Large
-Widget.TABLE_ROW_HEIGHT = SPACE.s32 -- B2: 32 rows with a 1 px Rule
-Widget.TABLE_ICON_SIZE = SPACE.s24 -- Small
-Widget.TABLE_HEADER_HEIGHT = SPACE.s28
-Widget.FOLD_HEADER_HEIGHT = SPACE.s28 -- every section heading, folding or not
+Widget.TABLE_ROW_HEIGHT = SPACE.s40 -- 40 rows with a 1 px Rule
+Widget.TABLE_ICON_SIZE = SPACE.s28 -- Small
+Widget.TABLE_HEADER_HEIGHT = 34
+Widget.HEADING_HEIGHT = 36 -- every heading bar and a table's group rows
 Widget.HEADING_GAP = SPACE.s6
+Widget.SECTION_GAP = SPACE.s10 -- between sections: from one's last row to the next one's heading
+Widget.TOOLBAR_GAP = SPACE.s14 -- from a toolbar row to the list under it, and from a list to the buttons under it
 Widget.SCROLL_THUMB_ROOM = 0 -- lists and their cards take their full width: the scroll bar stands in the padding beside them
-Widget.SCROLL_THUMB_X = 8 -- the scroll bar's right edge, out from its list's: 4 free, the 4 wide bar, 4 to the window's edge
+Widget.SCROLL_THUMB_X = 10 -- the scroll bar's right edge, out from its list's: 6 free, then the 4 wide bar
 Widget.BAR_THICKNESS = SPACE.s8
 Widget.TAB_HEIGHT = Widget.BUTTON_HEIGHT
-Widget.FORM_LABEL_WIDTH = 240 -- UI-27
+Widget.FORM_LABEL_WIDTH = 240
 Widget.FORM_ROW_HEIGHT = SPACE.s32
-Widget.DIALOG_PAD = SPACE.s12 -- UI-36
+Widget.DIALOG_PAD = 17 -- 16 inside its 1 px border
 Widget.DIALOG_WIDTH = 360
 Widget.DIALOG_FIELD_HEIGHT = SPACE.s28
 Widget.DIALOG_TITLE_HEIGHT = SPACE.s20
-Widget.DIALOG_TEXT_TOP = -(Widget.DIALOG_PAD + Widget.DIALOG_TITLE_HEIGHT + SPACE.s6) -- under the title and a 6 gap
+Widget.DIALOG_TEXT_TOP = -(Widget.DIALOG_PAD + Widget.DIALOG_TITLE_HEIGHT + SPACE.s8) -- under the title and an 8 gap
 Widget.MAIN_WIDTH = 624
-Widget.MAIN_HEIGHT = 672
+Widget.MAIN_HEIGHT = 638
 Widget.LARGE_WIDTH = 1080 -- Crafting: room for long recipe names
 Widget.SIDE_WIDTH = 424 -- docked cards, Disenchant, the Crafting queue
 Widget.SIDE_HEIGHT = Widget.MAIN_HEIGHT
 Widget.OPTIONS_WIDTH = 944
+Widget.OPTIONS_HEIGHT = 672
 Widget.AUCTION_HOUSE_WIDTH = 1280
 Widget.AUCTION_HOUSE_HEIGHT = 800
 
@@ -147,30 +156,22 @@ for name, entry in pairs(QM.Config.style) do
 	COLORS[name] = Hex(entry)
 end
 
--- The uses of the palette that need an opacity of their own (UI-40a: opacity is set where a colour is used). Every
+-- The uses of the palette that need an opacity of their own (opacity is set where a colour is used). Every
 -- other colour is read by its palette name (COLORS.textMuted, COLORS.fill ...).
 local OPACITY = QM.Config.opacity
 local function WithAlpha(color, alpha)
 	return { color[1], color[2], color[3], alpha }
 end
 COLORS.clear = { 0, 0, 0, 0 }
-COLORS.window = WithAlpha(COLORS.fill, OPACITY.window) -- the top of a window
-COLORS.windowDeep = WithAlpha(COLORS.fillDeep, OPACITY.window) -- its bottom
-COLORS.sideMenu = WithAlpha(COLORS.chrome, OPACITY.sideMenu) -- behind a side menu: the navy Chrome
-COLORS.headerGlowEnd = WithAlpha(COLORS.headerGlow, 0) -- a title bar's light, faded out
-COLORS.headerGlow = WithAlpha(COLORS.headerGlow, OPACITY.headerGlow) -- the light at the top of a title bar
-COLORS.card = WithAlpha(COLORS.cardGlow, OPACITY.card) -- Card: the top of every card
-COLORS.cardDeep = WithAlpha(COLORS.cardGlow, OPACITY.cardDeep) -- Card Deep: its bottom
-COLORS.hover = WithAlpha(COLORS.accent, OPACITY.hover) -- Hover: under the mouse, and the right end of a selected row
-COLORS.selected = WithAlpha(COLORS.accent, OPACITY.selected) -- Selected: the bottom of the active filter tab
-COLORS.accentWash = WithAlpha(COLORS.accent, OPACITY.accentWash) -- Accent Wash: the left end of a selected row
-COLORS.accentWashEnd = WithAlpha(COLORS.accent, 0) -- the right end of the chosen side menu row
+COLORS.hover = WithAlpha(COLORS.highlight, OPACITY.hover) -- Hover: under the mouse
+COLORS.selectedEnd = WithAlpha(COLORS.selected, 0) -- the right end of the chosen side menu line
+COLORS.fineLine = WithAlpha(COLORS.accent, OPACITY.fineLine)
 COLORS.scrollThumb = WithAlpha(COLORS.accent, OPACITY.scrollThumb)
 COLORS.scrollThumbDeep = WithAlpha(COLORS.accentDeep, OPACITY.scrollThumb)
 COLORS.scrim = { 0, 0, 0, 0.4 } -- darkens a window behind its dialog
 Widget.COLORS = COLORS
 
--- The tan gradient on every accent fill (Figma: Accent to Accent Deep). Text, strokes and icons stay solid Accent.
+-- The tan gradient on every accent fill (Accent to Accent Deep). Text, strokes and icons stay solid Accent.
 -- direction: "HORIZONTAL" (tab underlines, progress), "VERTICAL" (chart bars, buttons: the game has no diagonal).
 function Widget.SetAccentGradient(texture, direction, alpha)
 	local a, b = COLORS.accent, COLORS.accentDeep
@@ -204,7 +205,7 @@ function Widget.ColorText(color, text)
 	return Widget.ColorCode(color)..text.."|r"
 end
 
--- Footer and header texts are joined by a grey dot (UI-45): Widget.JoinDots({ "22 of 44 free", "123g" }).
+-- Footer and header texts are joined by a grey dot: Widget.JoinDots({ "22 of 44 free", "123g" }).
 local DOT = "  "..Widget.ColorCode(COLORS.textMuted).."·|r  "
 -- A missing part (nil or false, also between others) is left out.
 function Widget.JoinDots(parts)
@@ -219,37 +220,43 @@ function Widget.JoinDots(parts)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Fonts: Fira Sans (Regular, Medium, SemiBold), the one family Quartermaster ships (UI-70). One font object per role (UI-71), so no window picks a
--- size of its own. Hierarchy comes from size and colour only.
---   TheQuestOneFontTitle     20  window titles
---   TheQuestOneFontSubtitle  16  dialog titles, section headings and item titles
---   TheQuestOneFontH1        14  Medium, Text: the top heading of a card (list headings, table bands, card titles)
---   TheQuestOneFontH2        14  Medium, Accent: a heading under an H1 (Planner place rows, Restock · Mail lines),
---                                  and menu titles
---   TheQuestOneFontH3        14  Regular, Muted: a heading under an H2 (the Planner's "To <alt>" lines)
---   TheQuestOneFontBody      14  rows, sentences, buttons, tabs, labels, values
---   TheQuestOneFontSmall     12  sub lines, hints, detail lines, captions, column headings (Muted)
--- Heading levels follow nesting (Brad, 2026-12-20).
+-- Fonts: Alegreya (window names, headings, item names) and Source Sans (everything else), both shipped. One font
+-- object per role, so no window picks a size of its own.
+--   TheQuestOneFontTitle     20    window titles
+--   TheQuestOneFontSubtitle  16    dialog titles and the name over a recipe or a sale
+--   TheQuestOneFontH1        15    Bold, Text: a heading bar, a table's group rows
+--   TheQuestOneFontH2        14    Bold, Accent: a heading under an H1 (Planner place rows, Restock · Mail lines),
+--                                    and menu titles
+--   TheQuestOneFontH3        13.5  Muted: a heading under an H2 (the Planner's "To <alt>" lines)
+--   TheQuestOneFontItemName  14    Medium: an item's (or a recipe's) name, wherever its icon is beside it
+--   TheQuestOneFontBody      13.5  rows, sentences, buttons, tabs, labels, values
+--   TheQuestOneFontSmall     12    sub lines, hints, detail lines, captions (Muted)
+--   TheQuestOneFontColumn    10.5  SemiBold, Heading: a table's column titles, in capitals
+-- Heading levels follow nesting.
 ---------------------------------------------------------------------------------------------------------------------
 
-local FONT = MEDIA.."Fonts\\FiraSans-Regular.ttf"
-local FONT_MEDIUM = MEDIA.."Fonts\\FiraSans-Medium.ttf"
-local FONT_SEMIBOLD = MEDIA.."Fonts\\FiraSans-SemiBold.ttf"
+local SERIF = MEDIA.."Fonts\\Alegreya-Medium.ttf"
+local SERIF_BOLD = MEDIA.."Fonts\\Alegreya-Bold.ttf"
+local SANS = MEDIA.."Fonts\\SourceSans3-Regular.ttf"
+local SANS_MEDIUM = MEDIA.."Fonts\\SourceSans3-Medium.ttf"
+local SANS_SEMIBOLD = MEDIA.."Fonts\\SourceSans3-SemiBold.ttf"
 
--- The Figma text styles, plus Count for the counts on icons. size, colour, file (Regular when nil).
+-- The text styles, plus Count for the counts on icons. size, colour, file.
 local FONTS = {
-	TheQuestOneFontTitle = { 20, COLORS.text, FONT_SEMIBOLD }, -- Title: window titles
-	TheQuestOneFontSubtitle = { 16, COLORS.text, FONT_MEDIUM }, -- Subtitle: dialog titles, section and item titles
-	TheQuestOneFontH1 = { 14, COLORS.text, FONT_MEDIUM }, -- H1: card headings
-	TheQuestOneFontH2 = { 14, COLORS.accent, FONT_MEDIUM }, -- H2: headings under an H1, menu titles
-	TheQuestOneFontH3 = { 14, COLORS.textMuted }, -- H3: headings under an H2
-	TheQuestOneFontBody = { 14, COLORS.text }, -- Body: rows, values, buttons, tabs, labels
-	TheQuestOneFontBodyMedium = { 14, COLORS.text, FONT_MEDIUM }, -- Body Medium: list headings, group bands, card titles
-	TheQuestOneFontSmall = { 12, COLORS.textMuted }, -- Caption: details, notes, column headings, subtotals
-	TheQuestOneFontCount = { 12, { 1, 1, 1 }, FONT_MEDIUM, "OUTLINE" }, -- stack counts on icons: white, outlined (Brad, 2026-12-12)
+	TheQuestOneFontTitle = { 20, COLORS.text, SERIF_BOLD },
+	TheQuestOneFontSubtitle = { 16, COLORS.text, SERIF_BOLD },
+	TheQuestOneFontH1 = { 15, COLORS.text, SERIF_BOLD },
+	TheQuestOneFontH2 = { 14, COLORS.accent, SERIF_BOLD },
+	TheQuestOneFontH3 = { 13.5, COLORS.textMuted, SANS },
+	TheQuestOneFontItemName = { 14, COLORS.text, SERIF },
+	TheQuestOneFontBody = { 13.5, COLORS.text, SANS },
+	TheQuestOneFontBodyMedium = { 13.5, COLORS.text, SANS_MEDIUM }, -- the selected tab, a gold button's label, empty lists
+	TheQuestOneFontSmall = { 12, COLORS.textMuted, SANS },
+	TheQuestOneFontColumn = { 10.5, COLORS.heading, SANS_SEMIBOLD },
+	TheQuestOneFontCount = { 12, { 1, 1, 1 }, SANS_MEDIUM, "OUTLINE" }, -- stack counts on icons: white, outlined
 }
 
--- Every text carries the same faint shadow, 1 down and right, black at 30% (UI-72): windows are nearly opaque, so
+-- Every text carries the same faint shadow, 1 down and right, black at 30%: windows are nearly opaque, so
 -- text needs little help. Used for the game's own tooltip fonts too.
 function Widget.AddTextShadow(font)
 	font:SetShadowColor(0, 0, 0, 0.3)
@@ -258,7 +265,7 @@ end
 
 for name, font in pairs(FONTS) do
 	local object = CreateFont(name)
-	object:SetFont(font[3] or FONT, font[1], font[4] or "")
+	object:SetFont(font[3], font[1], font[4] or "")
 	object:SetTextColor(font[2][1], font[2][2], font[2][3])
 	Widget.AddTextShadow(object)
 	if font[4] then -- outlined text sits over icons: a full-strength shadow as well
@@ -281,7 +288,7 @@ function Widget.SetTextColor(fontString, color)
 end
 
 -- Every control repaints itself (control:Paint) when the mouse comes on or goes off it and when it is enabled or
--- disabled, so each state change is a colour fade (UI-55a). control.hovered says whether the mouse is on it.
+-- disabled, so each state change is a colour fade. control.hovered says whether the mouse is on it.
 local function PaintHovered(control)
 	control.hovered = true
 	control:Paint()
@@ -300,7 +307,7 @@ function Widget.PaintOnStateChange(control)
 end
 
 -- A plain texture (white unless a file is given). The game snaps it to whole screen pixels, so thin lines stay sharp
--- at any UI scale (UI-59a).
+-- at any UI scale.
 function Widget.CreateTexture(owner, layer, sublevel, file)
 	local texture = owner:CreateTexture(nil, layer or "ARTWORK", nil, sublevel or 0)
 	texture:SetTexture(file or Widget.WHITE)
@@ -356,7 +363,7 @@ function Widget.CreateChevron(parent)
 	return chevron
 end
 
--- An item's name in its quality colour (UI-41). quality may be nil (an item the game has not loaded yet).
+-- An item's name in its quality colour. quality may be nil (an item the game has not loaded yet).
 function Widget.QualityText(quality, text)
 	local color = quality and Widget.QUALITY_COLORS[quality]
 	return color and Widget.ColorText(color, text) or text
@@ -400,7 +407,7 @@ function Widget.Line(frame, layer, sublevel, side, inset, color)
 	return line
 end
 
--- A divider (UI-04) along `side` ("TOP" or "BOTTOM"), inset from both ends.
+-- A divider along `side` ("TOP" or "BOTTOM"), inset from both ends.
 function Widget.AddSeparator(frame, side, inset)
 	return Widget.Line(frame, "BORDER", 0, side or "TOP", inset, COLORS.rule)
 end

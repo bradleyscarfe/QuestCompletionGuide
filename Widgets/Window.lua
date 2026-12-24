@@ -1,31 +1,32 @@
 -- A copy of Quartermaster's Widgets/Window.lua, made by tools/sync_widgets.py: change it there.
 --[[
-Window: every Quartermaster window (Part U). A 1 px Accent Deep outline, no drop shadow (Brad), Fill to Fill Deep
-inside (UI-62), fully opaque, a faint picture of its own at the top right (opts.art), the header (Title Bar) lit from its top with the logo badge before the title,
-a footer on the same Chrome (a status bar: context left, a passing message right; no buttons) and the content area between them. Windows follow the game's UI scale (UI-57). It fades in and out, sits in the row of open windows at the left of the screen, can be dragged, closes
+Window: every window. Blue, darker from its top left to its bottom right, fully opaque, inside a round 1 px Border with a
+thin gold line on each corner, no drop shadow; the header (Title Bar) has the title at its left and a small gold diamond
+in the middle of the line under it,
+a footer (a status bar: context left, a passing message right; no buttons) and the content area between them. Windows follow the game's UI scale. It fades in and out, sits in the row of open windows at the left of the screen, can be dragged, closes
 on Escape, and hides when combat starts unless told to stay.
 
 	local window = Widget.Window:New(UIParent, {
-		name = "QuartermasterBagsWindow",            -- the global frame name the game needs (Escape closes it)
-		title = "Bags", width = 624, height = 672,
+		name = "TheItemOneBagsWindow",            -- the global frame name the game needs (Escape closes it)
+		title = "Bags", width = 624, height = 638,
 		tabs = { { key = "buy", label = "Buy" }, ... }, onTab = function(key) ... end,   -- header tabs, at the right
 		buttons = { { icon = "sort", tooltip = "Sort", onClick = fn }, ... },          -- icon buttons before swap
-		swap = function() ... end,         -- the swap button: switch to the game's own window (A5.3)
+		swap = function() ... end,         -- the swap button: switch to the game's own window
 		footerLeft = 144,                  -- every window has a status footer (34, text only; footer = false: none); beside a side
 		                                   -- menu it starts footerLeft in from the window's edge
-		contentPad = 6,                    -- room over and under the content (CONTENT_PAD, 12, when nil)
-		art = "Bags",                      -- its picture: Media/Art<name>.tga
-		pad = 24,                          -- from the window's sides to its header, content and footer (PAD when nil)
-		left = 96,                         -- a column at the left (a menu): the header and content start after it
-		position = "stack",                -- "stack" (default, UI-51), "center", "right", or a dock: { dock = "Bank" }
+		contentPad = 6,                    -- room over and under the content (18 and 20 when nil)
+		pad = 12,                          -- from the window's sides to its header, content and footer (PAD, 20, when nil)
+		left = 144,                        -- a column at the left (a menu): the header and content start after it
+		plain = true,                      -- a small window: no diamond under its title, the corners without their inner line
+		position = "stack",                -- "stack" (default), "center", "right", or a dock: { dock = "Bank" }
 		stayInCombat = true,               -- stays open in combat (the bags); others hide when combat starts
 	})
 	window:SetTitle("Mailbox")
 	window:SetTabs(tabs, "buy")   window:SelectTab("buy")   -- shows window[key] (a TabPage), hiding the others
-	window.content   -- the content area: 12 in from the sides, 12 under the header and 12 over the footer or bottom
+	window.content   -- the content area: 20 in from the sides, 18 under the header and 20 over the footer or bottom
 	window.footer    -- a Footer (Footer.lua): footer:Add(widget, "LEFT" or "RIGHT")
 
-Positioning (UI-51 to UI-54): stacked windows sit vertically centred at the left of the screen, the newest at the far
+Positioning: stacked windows sit vertically centred at the left of the screen, the newest at the far
 left, pushing the others right; closing one closes the gap. Every move slides. A dragged window leaves the row until
 it is closed and opened again. Side windows (Dock.lua) are locked right after the window of their host: they
 can't be dragged on their own, and their left arrow (in place of the X) slides them under it.
@@ -41,9 +42,10 @@ local Window = Widget.Register("Window")
 local SCREEN_MARGIN = Widget.SPACE.s32 -- from the screen's left edge to the first window
 local WINDOW_GAP = Widget.SPACE.s16 -- between windows in the row, and from a window to its side window (Dock.lua)
 Widget.WINDOW_GAP = WINDOW_GAP
-local ART_WIDTH, ART_HEIGHT = 512, 384 -- Figma "Window Art"
-local HEADER_ROW = -24 -- the middle of the header's 32 row (8 padding + 16), from the window's top
-local BADGE_SIZE = Widget.SPACE.s24 -- the logo badge before a window's title
+local CLOSE_ICON = 18 -- the X: its picture has a wide clear margin, so it draws about 11
+local TRIM_LEVEL = 40 -- the border and the gold stand this many frame levels over the window: above all it holds
+
+local ICON_GAP = Widget.SPACE.s4 -- between the title bar's icon buttons
 
 local windows = {} -- every window, to hide them when combat starts
 
@@ -105,27 +107,27 @@ end
 -- The header
 ---------------------------------------------------------------------------------------------------------------------
 
--- The right side, right to left: close, swap, the icon buttons, then the tabs.
+-- The right side, right to left: close, swap, the icon buttons (ICON_GAP apart), then the tabs (GAP apart).
 function Window:LayoutRight()
 	local previous
 	local function Place(region, gap)
 		region:ClearAllPoints()
 		if previous then
-			region:SetPoint("RIGHT", previous, "LEFT", -(gap or Widget.GAP), 0)
+			region:SetPoint("RIGHT", previous, "LEFT", -gap, 0)
 		else
-			region:SetPoint("RIGHT", self.header, "TOPRIGHT", 0, HEADER_ROW)
+			region:SetPoint("RIGHT", self.header, "TOPRIGHT", 0, -Widget.TITLE_HEIGHT / 2)
 		end
 		previous = region
 	end
 	for i = #self.rightButtons, 1, -1 do
 		if self.rightButtons[i]:IsShown() then
-			Place(self.rightButtons[i], Widget.SPACE.s4)
+			Place(self.rightButtons[i], ICON_GAP)
 		end
 	end
 	for i = #self.tabButtons, 1, -1 do
 		local tab = self.tabButtons[i]
 		if tab:IsShown() then
-			Place(tab)
+			Place(tab, Widget.GAP)
 		end
 	end
 end
@@ -143,16 +145,8 @@ local function CreateHeader(window, opts)
 	header:SetPoint("TOPRIGHT", -pad, 0)
 	header:SetHeight(Widget.TITLE_HEIGHT)
 	window.header = header
-	-- the logo badge before the title (not in a window with a side menu: that menu shows the logo)
-	window.titleX = 0
-	if not opts.left then
-		window.badge = Widget.CreateTexture(header, "ARTWORK", 0, Widget.MEDIA.."Badge")
-		window.badge:SetSize(BADGE_SIZE, BADGE_SIZE)
-		window.badge:SetPoint("LEFT", header, "TOPLEFT", 0, HEADER_ROW)
-		window.titleX = BADGE_SIZE + Widget.SPACE.s6
-	end
 	window.title = Widget.CreateText(header, "TheQuestOneFontTitle")
-	window.title:SetPoint("LEFT", header, "TOPLEFT", window.titleX, HEADER_ROW)
+	window.title:SetPoint("LEFT", header, "TOPLEFT", 0, -Widget.TITLE_HEIGHT / 2)
 	window.title:SetText(opts.title or "")
 	window.rightButtons, window.tabButtons = {}, {}
 	-- buttons in the order they show, left to right: the module's, swap, close
@@ -163,13 +157,13 @@ local function CreateHeader(window, opts)
 		window.swap = AddHeaderButton(window, "swap", "Use the game's window", opts.swap)
 	end
 	if type(opts.position) == "table" then
-		-- a side window: the left arrow slides it under its host's window (Dock.lua; Figma "Docked windows")
+		-- a side window: the left arrow slides it under its host's window (Dock.lua)
 		window.close = Widget.IconButton:New(header, Widget.CHEVRON, function() QM.Dock.Hide(window) end, "Hide")
 			:SetIconSize(12):MakeAccent()
 		Widget.PointChevron(window.close.icon, "left")
 	else
 		window.close = Widget.IconButton:New(header, Widget.CLOSE, function() window:Hide() end)
-			:SetIconSize(18):MakeAccent()
+			:SetIconSize(CLOSE_ICON):MakeAccent()
 	end
 	window.rightButtons[#window.rightButtons + 1] = window.close
 end
@@ -179,7 +173,7 @@ function Window:SetTitle(text)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Tabs (UI-02, UI-56)
+-- Tabs
 ---------------------------------------------------------------------------------------------------------------------
 
 -- tabs: { { key, label, spell = "Tailoring" (optional: the tab casts it when clicked, see SecureCover) }, ... }
@@ -232,7 +226,7 @@ function Window:SelectTab(key)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Showing, hiding and moving (UI-50 to UI-54)
+-- Showing, hiding and moving
 ---------------------------------------------------------------------------------------------------------------------
 
 local function Place(window)
@@ -344,7 +338,7 @@ local function OnHide(self)
 end
 
 -- A dragged window leaves the row until it is closed and opened again. A side window drags its host's window instead
--- (only Quartermaster's: the game places its own); its side windows follow, anchored to it.
+-- (only The Item One's: the game places its own); its side windows follow, anchored to it.
 local function OnDragStart(self)
 	if type(self.position) == "table" then
 		local host = self.dockHost
@@ -381,16 +375,32 @@ function Window:MakeFrame(parent, opts)
 	return CreateFrame("Frame", opts.name, parent)
 end
 
--- The picture behind a window (Figma "Window Art"), top right, behind the title bar and the cards; it fades out to the
--- left and the bottom by itself. A window narrower than the picture shows its right part.
-local function AddArt(window, name, room)
-	local width = math.min(ART_WIDTH, room)
-	local art = Widget.CreateTexture(window, "BACKGROUND", -6, Widget.MEDIA.."Art"..name)
-	art:SetPoint("TOPRIGHT", -Widget.OUTLINE, -Widget.OUTLINE)
-	art:SetSize(width, ART_HEIGHT)
-	art:SetTexCoord(1 - width / ART_WIDTH, 1, 0, 1)
-	art:SetAlpha(QM.Config.opacity.windowArt)
-	window.art = art
+-- The window's own look: its background, the title bar over it, and above everything in it the border and the gold.
+local function AddLook(window, opts)
+	local radius, inset = Widget.RADIUS, Widget.OUTLINE
+	Widget.AddBackdrop(window, -8, radius)
+	local titleBar = CreateFrame("Frame", nil, window)
+	titleBar:SetPoint("TOPLEFT", inset, -inset)
+	titleBar:SetPoint("TOPRIGHT", -inset, -inset)
+	titleBar:SetHeight(Widget.TITLE_HEIGHT - inset)
+	Widget.PaintSlices(Widget.AddRound(window, "BACKGROUND", -6, radius, { [1] = true, [3] = true }, titleBar),
+		COLORS.header, COLORS.headerDeep)
+	local line = Widget.CreateTexture(window, "BACKGROUND", -5)
+	line:SetPoint("BOTTOMLEFT", titleBar)
+	line:SetPoint("BOTTOMRIGHT", titleBar)
+	line:SetHeight(Widget.LINE)
+	Widget.SetColor(line, COLORS.headerLine)
+	window.titleBar = titleBar
+	local trim = CreateFrame("Frame", nil, window)
+	trim:SetAllPoints()
+	trim:SetFrameLevel(window:GetFrameLevel() + TRIM_LEVEL)
+	Widget.PaintSlices(Widget.CreateOutline(trim, "BORDER", 0, trim, radius + inset, inset), COLORS.edge)
+	Widget.AddFrame(trim, "BORDER", 1, radius)
+	Widget.AddGoldCorners(trim, "ARTWORK", 0, opts.plain)
+	if not opts.plain then
+		Widget.AddGoldMark(trim, "ARTWORK", 0, "mark", (opts.left or 0) / 2, Widget.LINE / 2 - Widget.TITLE_HEIGHT)
+	end
+	window.trim = trim
 end
 
 function Window:Init(opts)
@@ -411,26 +421,7 @@ function Window:Init(opts)
 	self:SetScript("OnDragStop", OnDragStop)
 	self:HookScript("OnHide", OnHide)
 	self.stayInCombat = opts.stayInCombat
-	Widget.PaintSlices(Widget.AddFrame(self, "BACKGROUND", -5), COLORS.accentDeep)
-	Widget.SetFlat(self, COLORS.window, -7)
-	self.flatFill:ClearAllPoints()
-	self.flatFill:SetPoint("TOPLEFT", Widget.OUTLINE, -Widget.OUTLINE)
-	self.flatFill:SetPoint("BOTTOMRIGHT", -Widget.OUTLINE, Widget.OUTLINE)
-	Widget.SetGradient(self.flatFill, COLORS.window, COLORS.windowDeep)
-	if opts.art then
-		AddArt(self, opts.art, opts.width - 2 * Widget.OUTLINE)
-	end
-	-- the title bar: a light that fades down across the whole top, with a Border line under it
-	self.titleBar = Widget.CreateTexture(self, "BACKGROUND", -5)
-	self.titleBar:SetPoint("TOPLEFT", Widget.OUTLINE, -Widget.OUTLINE)
-	self.titleBar:SetPoint("TOPRIGHT", -Widget.OUTLINE, -Widget.OUTLINE)
-	self.titleBar:SetHeight(Widget.TITLE_HEIGHT - Widget.OUTLINE)
-	Widget.SetGradient(self.titleBar, COLORS.headerGlow, COLORS.headerGlowEnd)
-	local titleRule = Widget.CreateTexture(self, "BACKGROUND", -4)
-	titleRule:SetPoint("BOTTOMLEFT", self.titleBar, "BOTTOMLEFT")
-	titleRule:SetPoint("BOTTOMRIGHT", self.titleBar, "BOTTOMRIGHT")
-	titleRule:SetHeight(Widget.LINE)
-	Widget.SetColor(titleRule, COLORS.border)
+	AddLook(self, opts)
 	CreateHeader(self, opts)
 	-- every window has a footer: a status bar of text only (context on the left, a passing message on the right);
 	-- action buttons go in an ActionRow under the cards. opts.footer = false leaves it out.
@@ -439,10 +430,10 @@ function Window:Init(opts)
 		self.footer = Widget.Footer:New(self, opts.footerLeft, opts.pad, footerHeight)
 	end
 	local pad = opts.pad or Widget.PAD
-	local contentPad = opts.contentPad or Widget.CONTENT_PAD
+	local over, under = opts.contentPad or Widget.CONTENT_TOP_PAD, opts.contentPad or Widget.CONTENT_PAD
 	self.content = Widget.Container:New(self)
-	self.content:SetPoint("TOPLEFT", pad + (opts.left or 0), -(Widget.TITLE_HEIGHT + contentPad))
-	self.content:SetPoint("BOTTOMRIGHT", -pad, footerHeight + contentPad)
+	self.content:SetPoint("TOPLEFT", pad + (opts.left or 0), -(Widget.TITLE_HEIGHT + over))
+	self.content:SetPoint("BOTTOMRIGHT", -pad, footerHeight + under)
 	self.onTab = opts.onTab
 	if opts.tabs then
 		self:SetTabs(opts.tabs)

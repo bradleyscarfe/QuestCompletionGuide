@@ -6,9 +6,9 @@ local _, QCG = ...
 local Widget = QCG.UI.Widget
 local COLORS, SPACE = Widget.COLORS, Widget.SPACE
 
-local WIDTH, STRIP, BODY = Widget.MAIN_WIDTH, SPACE.s28, 340
+local WIDTH, STRIP, BODY = 640, SPACE.s28, 340
 local INNER = WIDTH - 2 * Widget.PAD
-local GAP = Widget.CARD_GAP
+local GAP, PAD = Widget.SECTION_GAP, Widget.CARD_PAD
 local BEST = 4 -- so many zones or dungeons are recommended
 
 ---------------------------------------------------------------------- shared with the other windows
@@ -56,9 +56,6 @@ local function createModes(page)
         Widget.AddCard(card)
         card:SetSize(INNER, height)
         card:SetPoint("TOPLEFT", 0, -(i - 1) * (height + GAP))
-        card.wash = Widget.CreateTexture(card, "BACKGROUND", -5)
-        card.wash:SetPoint("TOPLEFT", Widget.OUTLINE, -Widget.OUTLINE)
-        card.wash:SetPoint("BOTTOMRIGHT", -Widget.OUTLINE, Widget.OUTLINE)
         local icon = Widget.CreateTexture(card, "ARTWORK")
         icon:SetSize(SPACE.s32, SPACE.s32)
         icon:SetPoint("LEFT", SPACE.s24, 0)
@@ -71,12 +68,19 @@ local function createModes(page)
         tip:SetPoint("TOPLEFT", card, "LEFT", x, SPACE.s4)
         tip:SetWidth(INNER - x - SPACE.s24)
         tip:SetWordWrap(true)
+        tip:SetSpacing(4)
         tip:SetText(mode.tip)
         Widget.SetTextColor(tip, COLORS.textMuted)
         card.Paint = function(self)
             local chosen = draft.mode == mode.value
-            Widget.PaintSlices(self.cardRing, chosen and COLORS.accent or self.hovered and COLORS.border or COLORS.rule)
-            Widget.SetColor(self.wash, chosen and COLORS.accentWash or self.hovered and COLORS.hover or COLORS.clear)
+            local left, right = COLORS.card, COLORS.cardDeep
+            if chosen then
+                left, right = COLORS.selected, COLORS.selectedDeep
+            elseif self.hovered then
+                left, right = Widget.Lit(left), Widget.Lit(right)
+            end
+            Widget.PaintSlices(self.cardFill, left, right, true)
+            Widget.PaintSlices(self.cardRing, chosen and COLORS.accent or COLORS.cardBorder)
             Widget.SetColor(icon, chosen and COLORS.accent or COLORS.text)
         end
         card:SetScript("OnEnter", function(self) self.hovered = true; self:Paint() end)
@@ -92,20 +96,18 @@ end
 
 ---------------------------------------------------------------------- 2: what it does and takes in
 local function createOptions(page)
-    local card = Widget.Card:New(page)
-    card:SetAllPoints()
     page.boxes = {}
-    local row = (BODY - 2 * card.pad) / #QCG.OPTIONS
+    local row, x = (BODY - 2 * PAD) / #QCG.OPTIONS, Widget.CheckBox.BOX + SPACE.s8 -- the tips stand under the labels
     for i, option in ipairs(QCG.OPTIONS) do
-        local top = -card.pad - (i - 1) * row
-        local box = Widget.CheckBox:New(card, option.label, function(on)
+        local top = -PAD - (i - 1) * row
+        local box = Widget.CheckBox:New(page, option.label, function(on)
             QCG.db.options[draft.mode][option.key] = on
             QCG:Invalidate()
         end)
-        box:SetPoint("TOPLEFT", card.pad, top - SPACE.s4)
-        local tip = Widget.CreateText(card, "TheQuestOneFontSmall")
-        tip:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 26, 0)
-        tip:SetWidth(INNER - 2 * card.pad - 26)
+        box:SetPoint("TOPLEFT", 0, top - SPACE.s4)
+        local tip = Widget.CreateText(page, "TheQuestOneFontSmall")
+        tip:SetPoint("TOPLEFT", box, "BOTTOMLEFT", x, 0)
+        tip:SetWidth(INNER - x)
         tip:SetText(option.tip)
         page.boxes[option.key] = box
     end
@@ -117,7 +119,7 @@ end
 ---------------------------------------------------------------------- 3: the dungeons of a dungeon guide
 -- One line each with a check box: the name, the level the guide goes there, and how many of its quests are done.
 local function createDungeons(page)
-    local dungeons = Widget.List:New(page, { width = INNER, height = BODY, rowHeight = Widget.TABLE_ROW_HEIGHT, cards = true, headings = true,
+    local dungeons = Widget.List:New(page, { width = INNER, height = BODY, rowHeight = SPACE.s32, boxes = true, headings = true,
         createRow = function(row)
             Widget.MakeSelectable(row, function(self)
                 QCG:ChooseDungeon(self.entry.area, not self.entry.chosen)
@@ -181,17 +183,15 @@ local function pick(key)
 end
 
 local function createZones(page)
-    local card = Widget.Card:New(page, 0)
-    card:SetPoint("TOPLEFT")
-    card:SetPoint("TOPRIGHT")
-    local head = Widget.AddCardHeading(card, "")
-    local list = Widget.List:New(card, { width = INNER, height = BEST * Widget.TILE_HEIGHT, rowHeight = Widget.TILE_HEIGHT,
+    local head = Widget.AddSectionHeading(page, "")
+    local top = Widget.HEADING_HEIGHT + Widget.HEADING_SPACE
+    local list = Widget.List:New(page, { width = INNER, numRows = BEST, rowHeight = SPACE.s48, card = true,
         createRow = function(row)
             Widget.MakeSelectable(row, function(self) pick(self.entry.key) end)
-            row.name = Widget.CreateText(row, "TheQuestOneFontBody")
-            row.name:SetPoint("TOPLEFT", Widget.ROW_PAD, -SPACE.s6)
+            row.name = Widget.CreateText(row, "TheQuestOneFontItemName")
+            row.name:SetPoint("LEFT", Widget.ROW_PAD, 9)
             row.detail = Widget.CreateText(row, "TheQuestOneFontSmall")
-            row.detail:SetPoint("BOTTOMLEFT", Widget.ROW_PAD, SPACE.s6)
+            row.detail:SetPoint("LEFT", Widget.ROW_PAD, -10)
             row.tag = Widget.CreateText(row, "TheQuestOneFontSmall", "RIGHT")
             row.tag:SetPoint("RIGHT", -Widget.ROW_PAD, 0)
         end,
@@ -204,21 +204,18 @@ local function createZones(page)
             row.tag:SetText(z == draft.best[1] and (open and "Best for you, already open" or "Best for you") or open and "Already open" or "")
             Widget.SetTextColor(row.tag, z == draft.best[1] and COLORS.accent or COLORS.textMuted)
             row.selected = z.key == draft.key
-            row:UpdateColor()
         end })
-    list:SetPoint("TOPLEFT", 0, -Widget.CARD_HEADING_HEIGHT)
-    card:SetHeight(Widget.CARD_HEADING_HEIGHT + BEST * Widget.TILE_HEIGHT + Widget.OUTLINE)
+    list:SetPoint("TOPLEFT", 0, -top)
 
     -- Every zone, dungeon, class and profession, for the completionist guide.
-    local other = Widget.Card:New(page)
-    other:SetPoint("TOPLEFT", card, "BOTTOMLEFT", 0, -GAP)
-    other:SetPoint("TOPRIGHT", card, "BOTTOMRIGHT", 0, -GAP)
-    other:SetHeight(Widget.FIELD_HEIGHT + 2 * other.pad)
+    local other = CreateFrame("Frame", nil, page)
+    other:SetSize(INNER, Widget.FIELD_HEIGHT)
+    other:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 0, -SPACE.s16)
     local label = Widget.CreateText(other)
-    label:SetPoint("LEFT", other.pad, 0)
+    label:SetPoint("LEFT")
     label:SetText("Or choose any zone")
     local field = Widget.Dropdown:New(other, { width = 280, maxRows = 1 })
-    field:SetPoint("RIGHT", -other.pad, 0)
+    field:SetPoint("RIGHT")
     QCG:CreateZonePicker(field, function() return draft.key end, pick)
 
     local EMPTY = {
@@ -301,8 +298,8 @@ end
 local function createFrame()
     local links = QCG:WindowLinks("setup")
     frame = Widget.Window:New(UIParent, { name = "TheQuestOneSetup", title = "Guide setup", width = WIDTH,
-        height = Widget.TITLE_HEIGHT + 2 * Widget.CONTENT_PAD + STRIP + GAP + BODY + Widget.ACTIONS_SPACE,
-        buttons = links, footer = false, stayInCombat = true, art = "Quests" })
+        height = -Widget.CONTENT_TOP + STRIP + GAP + BODY + GAP + Widget.BUTTON_HEIGHT + Widget.CONTENT_BOTTOM,
+        buttons = links, footer = false, stayInCombat = true })
     frame:SetPoint("CENTER")
     frame.dragged = true -- not in the row of Quartermaster's windows
     frame:HookScript("OnHide", function(self)

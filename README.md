@@ -164,9 +164,8 @@ addon's own copy, and it never reads Quartermaster in game. To bring over a newe
 
     python3 tools/sync_widgets.py <Quartermaster's folder> [widget ...]
 
-Don't edit `Widgets/*.lua` by hand. `UI.lua` holds the little the widgets need from their addon. The badge and the
-picture behind the windows are this addon's own: `tools/media/make_icon_sheets.py`, `tools/media/make_window_art.py`; so is the
-rares' dragon: `tools/media/make_dragon.py`.
+Don't edit `Widgets/*.lua` by hand. `UI.lua` holds the little the widgets need from their addon. The badge is
+this addon's own: `tools/media/make_icon_sheets.py`; so is the rares' dragon: `tools/media/make_dragon.py`.
 
 ## Testing offline
 
@@ -182,3 +181,5 @@ givers and flight masters; how to run each is at its top.
 
 GPLv3. The quest data is derived in part from QuestieDB by the Questie team
 (GPLv3) and AllTheThings (MIT); see `docs/data-sources.md`.
+Text is set in [Alegreya](Widgets/Media/Fonts/Alegreya-OFL.txt) and [Source Sans](Widgets/Media/Fonts/SourceSans3-OFL.txt),
+used under the SIL Open Font License.

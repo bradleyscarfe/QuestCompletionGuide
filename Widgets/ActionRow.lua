@@ -8,7 +8,7 @@ left items run left to right, right items right to left, GAP apart. The main but
 	row:Add(Widget.Button:New(row, "Send", nil, nil, onClick):MakeMain(), "RIGHT")
 	row:Layout()                                       -- after showing or hiding an item
 
-Widget.ACTIONS_SPACE is the room a row takes at the bottom of a window's content: the row and CARD_GAP over it.
+Widget.ACTIONS_SPACE is the room a row takes at the bottom of a window's content: the row and the 14 over it.
 ]]
 
 local QM = select(2, ...).UI
@@ -16,7 +16,7 @@ local ipairs = ipairs
 local Widget = QM.Widget
 local ActionRow = Widget.Register("ActionRow")
 
-Widget.ACTIONS_SPACE = Widget.BUTTON_HEIGHT + Widget.SPACE.s10
+Widget.ACTIONS_SPACE = Widget.BUTTON_HEIGHT + Widget.TOOLBAR_GAP
 
 function ActionRow:Init()
 	self:SetHeight(Widget.BUTTON_HEIGHT)

@@ -17,9 +17,9 @@ LUA = """UI/Config Anim/Anim Widgets/Widget Widgets/Style Widgets/Container Widg
 Widgets/Button Widgets/CheckBox Widgets/TextButton Widgets/Tab Widgets/IconButton Widgets/SecureCover Widgets/EditBox
 Widgets/SearchBox Widgets/Heading Widgets/ScrollBar Widgets/Row Widgets/List Widgets/Menu Widgets/Dropdown
 Widgets/Toolbar Widgets/Footer Widgets/ActionRow Widgets/Window""".split()  # in the order they load
-MEDIA = """Check.tga Chevron.tga Close.tga Disc.tga FrameR3.tga FrameWindow.tga Glow.tga Icons.tga Pencil.tga
-White.tga Fonts/FiraSans-Regular.ttf Fonts/FiraSans-Medium.ttf Fonts/FiraSans-SemiBold.ttf
-Fonts/FiraSans-OFL.txt""".split()  # not the logo: Widgets/Media/Badge.tga is ours (tools/media/make_icon_sheets.py)
+MEDIA = """Check.tga Chevron.tga Close.tga Corners.tga Disc.tga Glow.tga Gold.tga Icons.tga Pencil.tga White.tga
+Fonts/Alegreya-Medium.ttf Fonts/Alegreya-Bold.ttf Fonts/Alegreya-OFL.txt Fonts/SourceSans3-Regular.ttf
+Fonts/SourceSans3-Medium.ttf Fonts/SourceSans3-SemiBold.ttf Fonts/SourceSans3-OFL.txt""".split()  # not the logo: Widgets/Media/Badge.tga is ours (tools/media/make_icon_sheets.py)
 NAMESPACE = "local _, QM = ..."
 
 # What we have otherwise than Quartermaster, by widget: what is in its file once it has this too, then (its text, ours).
