@@ -3,14 +3,13 @@
 Style: the drawing pieces of the look, used by every widget. Nothing here is a widget of its own.
 
 The Item One draws everything from a few white images in TheItemOne/Media, tinted in game:
-	Corners      quarter circles and quarter rings, one per radius: the round corners of every fill and outline
 	Gold         the thin gold pieces: window corners, the diamonds, a gold button's ends, a tick (tools/make_look.py)
 	Glow         a soft blur: drop shadows
 	Disc         a filled circle
 	White        a plain white square: any flat colour, line or gradient
 
-A round fill or outline is its corners, at a fixed size, and plain pieces between them, so it stays sharp however big
-the frame:
+In this addon everything is square: whatever radius or round corners a widget asks for, a fill is one plain piece and an
+outline four lines (OURS in tools/sync_widgets.py). What it asks for is left in, so the widgets are the same in both:
 
 	local fill = Widget.CreateRound(frame, "BACKGROUND", 0, 6)        -- a radius of 2, 3, 4 or 6
 	Widget.PlaceSlices(fill, frame)                                   -- over the frame (inset optional)
@@ -31,16 +30,10 @@ local MEDIA = Widget.MEDIA
 Widget.OUTLINE = 1 -- the outline itself: content starts this far in
 
 ---------------------------------------------------------------------------------------------------------------------
--- Round fills and outlines. Pieces: 1 2 3 / 4 5 6 / 7 8 9, left to right, top to bottom.
+-- Fills and outlines. Pieces: 1 2 3 / 4 5 6 / 7 8 9, left to right, top to bottom: a fill is 5, an outline 2, 4, 6 and 8.
 ---------------------------------------------------------------------------------------------------------------------
 
--- Media/Corners.tga: a cell of 32 for each kind and radius, holding its top left corner at 3 pixels to a unit, 2 in.
-local CORNERS, CELL, CLEAR, SCALE = MEDIA.."Corners", 32, 2, 3
-local CORNERS_WIDTH = 8 * CELL
-local CORNER_CELLS = {
-	disc = { [2] = 0, [3] = 1, [4] = 2, [6] = 3 },
-	ring = { [3] = 4, [4] = 5, [6] = 6, [7] = 7 },
-}
+local SCALE = 3 -- pixels to a unit in the pictures
 local POINTS = { [1] = "TOPLEFT", [3] = "TOPRIGHT", [7] = "BOTTOMLEFT", [9] = "BOTTOMRIGHT" }
 
 local function NewPiece(owner, layer, sublevel)
@@ -49,73 +42,23 @@ local function NewPiece(owner, layer, sublevel)
 	return piece
 end
 
--- One corner (index 1, 3, 7 or 9): its cell, turned to face its way.
-local function SetCorner(piece, kind, radius, index)
-	local cell = CORNER_CELLS[kind][radius]
-	local left, right = (cell * CELL + CLEAR) / CORNERS_WIDTH, (cell * CELL + CLEAR + radius * SCALE) / CORNERS_WIDTH
-	local top, bottom = CLEAR / CELL, (CLEAR + radius * SCALE) / CELL
-	if index == 3 or index == 9 then
-		left, right = right, left
-	end
-	if index >= 7 then
-		top, bottom = bottom, top
-	end
-	piece:SetTexture(CORNERS)
-	piece:SetTexCoord(left, right, top, bottom)
+-- Which corners of a fill are round: none here.
+function Widget.SetRoundCorners() end
+
+-- A filled shape. Not asked for here: a radius, and which corners have it.
+function Widget.CreateRound(owner, layer, sublevel)
+	return { whole = true, pieces = { [5] = NewPiece(owner, layer, sublevel) } }
 end
 
-local function PlaceCorners(p, region, size, inset)
-	for index, point in pairs(POINTS) do
-		local piece = p[index]
-		if piece then
-			piece:ClearAllPoints()
-			piece:SetSize(size, size)
-			piece:SetPoint(point, region, point, (index == 1 or index == 7) and inset or -inset, index <= 3 and -inset or inset)
-		end
-	end
-end
-
--- Which corners of a round fill are round: corners as CreateRound takes them (all when nil).
-function Widget.SetRoundCorners(slices, corners)
-	for index in pairs(POINTS) do
-		local piece = slices.pieces[index]
-		if not corners or corners[index] then
-			SetCorner(piece, "disc", slices.radius, index)
-		else
-			piece:SetTexture(Widget.WHITE)
-			piece:SetTexCoord(0, 1, 0, 1)
-		end
-	end
-end
-
--- A filled shape with round corners of `radius` (2, 3, 4 or 6). corners (optional) says which are round: { [1] = true,
--- [3] = true } for the top two only (1 top left, 3 top right, 7 bottom left, 9 bottom right).
-function Widget.CreateRound(owner, layer, sublevel, radius, corners)
-	local slices = { radius = radius, whole = true, pieces = {} }
-	for _, index in ipairs({ 1, 3, 4, 5, 6, 7, 9 }) do
-		slices.pieces[index] = NewPiece(owner, layer, sublevel)
-	end
-	Widget.SetRoundCorners(slices, corners)
-	return slices
-end
-
--- Puts a round fill over `region` (a frame or texture), `inset` in on every side (negative: outside it), and
--- remembers the region for gradients.
+-- Puts a fill over `region` (a frame or texture), `inset` in on every side (negative: outside it), and remembers the
+-- region for gradients.
 function Widget.PlaceSlices(slices, region, inset)
 	inset = inset or 0
-	local size, p = slices.radius, slices.pieces
-	slices.region, slices.size = region, size
-	PlaceCorners(p, region, size, inset)
-	for _, index in ipairs({ 4, 5, 6 }) do
-		p[index]:ClearAllPoints()
-	end
-	-- the sides between their corners, and the middle from top to bottom
-	p[4]:SetPoint("TOPLEFT", p[1], "BOTTOMLEFT")
-	p[4]:SetPoint("BOTTOMRIGHT", p[7], "TOPRIGHT")
-	p[6]:SetPoint("TOPLEFT", p[3], "BOTTOMLEFT")
-	p[6]:SetPoint("BOTTOMRIGHT", p[9], "TOPRIGHT")
-	p[5]:SetPoint("TOPLEFT", p[1], "TOPRIGHT")
-	p[5]:SetPoint("BOTTOMRIGHT", p[9], "BOTTOMLEFT")
+	local piece = slices.pieces[5]
+	slices.region = region
+	piece:ClearAllPoints()
+	piece:SetPoint("TOPLEFT", region, "TOPLEFT", inset, -inset)
+	piece:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", -inset, inset)
 	return slices
 end
 
@@ -129,36 +72,28 @@ function Widget.AddRound(owner, layer, sublevel, radius, corners, region)
 end
 
 -- A crisp 1 px outline round `region`: four plain lines the game snaps to whole pixels (a stretched ring image
--- shimmers into dots at small UI scales), and with a radius (3, 4, 6 or 7) four small corner pictures between them.
+-- shimmers into dots at small UI scales). A radius is not looked at here.
 -- outset (optional) puts it that far outside the region.
-function Widget.CreateOutline(owner, layer, sublevel, region, radius, outset)
-	local w, size, out = Widget.OUTLINE, radius or 0, outset or 0
+function Widget.CreateOutline(owner, layer, sublevel, region, _, outset)
+	local w, out = Widget.OUTLINE, outset or 0
 	local p = {}
-	if radius then
-		for index in pairs(POINTS) do
-			p[index] = NewPiece(owner, layer, sublevel)
-			SetCorner(p[index], "ring", radius, index)
-		end
-		PlaceCorners(p, region, size, -out)
-	end
 	for _, index in ipairs({ 2, 4, 6, 8 }) do
 		p[index] = NewPiece(owner, layer, sublevel)
 	end
-	local along = size - out -- how far in from the region's corner a line starts
-	p[2]:SetPoint("TOPLEFT", region, "TOPLEFT", along, out)
-	p[2]:SetPoint("TOPRIGHT", region, "TOPRIGHT", -along, out)
+	p[2]:SetPoint("TOPLEFT", region, "TOPLEFT", -out, out)
+	p[2]:SetPoint("TOPRIGHT", region, "TOPRIGHT", out, out)
 	p[2]:SetHeight(w)
-	p[8]:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT", along, -out)
-	p[8]:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", -along, -out)
+	p[8]:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT", -out, -out)
+	p[8]:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", out, -out)
 	p[8]:SetHeight(w)
-	local down = radius and along or w - out -- square: the sides run between the top and bottom lines
+	local down = w - out -- the sides run between the top and bottom lines
 	p[4]:SetPoint("TOPLEFT", region, "TOPLEFT", -out, -down)
 	p[4]:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT", -out, down)
 	p[4]:SetWidth(w)
 	p[6]:SetPoint("TOPRIGHT", region, "TOPRIGHT", out, -down)
 	p[6]:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", out, down)
 	p[6]:SetWidth(w)
-	return { region = region, size = size, pieces = p }
+	return { region = region, pieces = p }
 end
 
 local function Mix(a, b, t)

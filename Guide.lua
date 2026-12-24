@@ -2313,7 +2313,7 @@ do
         local tab = CreateFrame("Button", nil, tabRow)
         tab:SetHeight(TABS)
         tab:RegisterForClicks("LeftButtonUp", "MiddleButtonUp")
-        tab.fill = Widget.AddRound(tab, "BACKGROUND", 0, Widget.RADIUS)
+        tab.fill = Widget.AddRound(tab, "BACKGROUND", 0)
         Widget.PaintSlices(tab.fill, COLORS.selected, COLORS.selectedDeep)
         tab.edge = Widget.Line(tab, "BORDER", 0, "RIGHT", 0, COLORS.rule)
         tab.line = Widget.CreateTexture(tab, "ARTWORK")
@@ -2399,7 +2399,6 @@ do
                 tab:SetWidth(i == now and own or math.min(widths[i], most))
                 tab:ClearAllPoints()
                 tab:SetPoint("LEFT", x, 0)
-                Widget.SetRoundCorners(tab.fill, { [1] = x == 0 }) -- the first one stands in the window's corner
                 Widget.ShowSlices(tab.fill, tab.selected)
                 x = x + tab:GetWidth()
                 tab.line:SetShown(tab.selected)
@@ -2420,7 +2419,7 @@ do
         tabRow = CreateFrame("Frame", nil, frame)
         tabRow:SetPoint("TOPLEFT", Widget.OUTLINE, -Widget.OUTLINE)
         tabRow:SetSize(WIDTH - 2 * Widget.OUTLINE, TABS)
-        Widget.PaintSlices(Widget.AddRound(tabRow, "BACKGROUND", 0, Widget.RADIUS, { [1] = true, [3] = true }), COLORS.chrome)
+        Widget.PaintSlices(Widget.AddRound(tabRow, "BACKGROUND", 0), COLORS.chrome)
         Widget.AddSeparator(tabRow, "BOTTOM")
         tabRow.add = Widget.IconButton:New(tabRow, Widget.CLOSE, function() if QCG.ToggleSetup then QCG:ToggleSetup() end end, "Start another guide")
             :SetIconSize(18):MakeAccent()
@@ -2470,7 +2469,7 @@ local function drawHeader()
         .. (skipped > 0 and ", " .. skipped .. " skipped" or ""))
     bar:SetShown(part > 0)
     bar:SetWidth(math.max(BAR_WIDTH * part, Widget.BAR_THICKNESS))
-    Widget.PaintSlices(bar.round, COLORS.accent, Widget.MixColors(COLORS.accent, COLORS.accentDeep, part), true)
+    Widget.PaintSlices(bar.fill, COLORS.accent, Widget.MixColors(COLORS.accent, COLORS.accentDeep, part), true)
 end
 
 -- The stop the guide is on: kept until its own steps are done, so it doesn't jump while you work.
@@ -3246,7 +3245,7 @@ QCG.SetGuideIcon, QCG.GUIDE_SHEET = setIcon, SHEET -- for the maps, the radar an
 
 local HEAD_HEIGHT, LINE_MIN, SKIP_HEIGHT = SPACE.s32, SPACE.s28, 24
 local CARD_GAP = SPACE.s10
-local RIM, BAR = 2, 3 -- from a card's edge to its rows, clear of its round corners; the bar beside what is to be done now
+local RIM, BAR = 2, 3 -- from a card's edge to its rows; the bar beside what is to be done now
 local INSET, ICON = Widget.CARD_PAD, 16 -- a row's room at each end, and the size of its icon
 local TEXT_X, RIGHT = INSET + ICON + SPACE.s8, 56 -- where a line's text starts, and the room kept for its count or tick
 local ROW = PANE - 2 * RIM
@@ -3712,20 +3711,20 @@ local function createFrame()
     headButtons = { replan.button, skipInfo.button, options.button }
     sub = Widget.CreateText(frame.header, "TheQuestOneFontSmall")
     sub:SetPoint("LEFT", frame.header, "TOPLEFT", 0, -(TABS + SPACE.s16))
-    -- How far it is, as Quartermaster shows a profession's skill: a rounded track, tan up to there.
+    -- How far it is, as Quartermaster shows a profession's skill: a track, tan up to there.
     frame.titleBar:SetHeight(TITLE - Widget.OUTLINE)
     local thick = Widget.BAR_THICKNESS
     track = CreateFrame("Frame", nil, frame.header)
     track:SetSize(BAR_WIDTH, thick)
     track:SetPoint("TOPLEFT", frame.header, "TOPLEFT", 0, -(TITLE - SPACE.s8 - thick))
-    local round = Widget.CreateRound(track, "ARTWORK", 0, thick / 2)
-    Widget.PlaceSlices(round, track)
-    Widget.PaintSlices(round, COLORS.field)
+    local field = Widget.CreateRound(track, "ARTWORK", 0)
+    Widget.PlaceSlices(field, track)
+    Widget.PaintSlices(field, COLORS.field)
     bar = CreateFrame("Frame", nil, track)
     bar:SetHeight(thick)
     bar:SetPoint("LEFT")
-    bar.round = Widget.CreateRound(bar, "ARTWORK", 1, thick / 2)
-    Widget.PlaceSlices(bar.round, bar)
+    bar.fill = Widget.CreateRound(bar, "ARTWORK", 1)
+    Widget.PlaceSlices(bar.fill, bar)
     frame.close:SetScript("OnClick", function()
         QCG.db.guideOpen = false
         frame:Hide()
@@ -3774,7 +3773,7 @@ local function createFrame()
     band = CreateFrame("Frame", nil, frame)
     band:SetPoint("BOTTOMLEFT", Widget.OUTLINE, Widget.OUTLINE)
     band:SetPoint("BOTTOMRIGHT", -Widget.OUTLINE, Widget.OUTLINE)
-    Widget.PaintSlices(Widget.AddRound(band, "BACKGROUND", 0, Widget.RADIUS, { [7] = true, [9] = true }), COLORS.chrome)
+    Widget.PaintSlices(Widget.AddRound(band, "BACKGROUND", 0), COLORS.chrome)
     Widget.AddSeparator(band, "TOP")
 
     frame:SetScript("OnShow", function()

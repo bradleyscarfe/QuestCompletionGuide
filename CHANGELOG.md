@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Playtest changes (Dec 24, second patch)
+
+- All windows: the guide, the settings with the quest list, and the guide setup have square corners again. The thin gold lines on the window corners are square too.
+- Inside the windows: cards, headings, list rows, menus, buttons, search and dropdown fields, check boxes and the settings menu are square. The gold lines at the ends of a gold button fit its square corners.
+- Guide: the tabs, the title and bottom bands and the progress bar are square.
+- Scroll bars: the handle is square.
+- Still round: the compass, the radar, the circles on the maps, the portraits under the compass and the logo.
+
 ### Playtest changes (Dec 24)
 
 - Settings: all settings are in one window, with the logo and a menu at the left: Quests, Guide, Quest types, Automation, Compass and Maps. `/quest options` opens it. Every switch is still there and stays the way you set it. "Kinds of quests" is now called "Quest types".

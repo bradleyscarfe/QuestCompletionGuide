@@ -165,7 +165,9 @@ addon's own copy, and it never reads Quartermaster in game. To bring over a newe
 
     python3 tools/sync_widgets.py <Quartermaster's folder> [widget ...]
 
-Don't edit `Widgets/*.lua` by hand. `UI.lua` holds the little the widgets need from their addon. The logo is
+Don't edit `Widgets/*.lua` by hand. `UI.lua` holds the little the widgets need from their addon. What we have
+otherwise is in `OURS` in that script, first of all that everything here has square corners: there the windows and
+controls are round, and the gold lines in `Gold.tga` with them (`tools/media/square_gold.py` makes them square). The logo is
 this addon's own: `tools/media/make_logo.py`; so is the rares' dragon: `tools/media/make_dragon.py`.
 
 ## Testing offline
