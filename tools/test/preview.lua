@@ -95,6 +95,7 @@ end
 local function rgba(c) return ("rgba(%d,%d,%d,%.3f)"):format((c[1] or c.r) * 255, (c[2] or c.g) * 255, (c[3] or c.b) * 255, c[4] or c.a or 1) end
 local Z = { BACKGROUND = 0, BORDER = 20, ARTWORK = 40, OVERLAY = 60 }
 local STRATA = { DIALOG = 100000 }
+local COLOURED = { Logo = true, Wordmark = true, RareDragon = true } -- pictures in colours of their own
 local html = {}
 local function esc(t) return (t:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub("|c%x%x(%x%x%x%x%x%x)", '<span style="color:#%1">'):gsub("|r", "</span>")) end
 local items = TheQuestOneButtons
@@ -134,7 +135,7 @@ for _, o in ipairs(made) do
                 local sx, sy = w / (c[2] - c[1]), h / (c[4] - c[3])
                 local pic = ("url(%s.png) %.2fpx %.2fpx / %.2fpx %.2fpx no-repeat"):format(name, -c[1] * sx, -c[3] * sy, sx, sy)
                 html[#html + 1] = ('<div style="%stransform:rotate(%.3frad)%s;%s"></div>'):format(style, turn, flip,
-                    name == "Badge" and "background:" .. pic or (name:find("^Compass") or name:find("^Radar"))
+                    COLOURED[name] and "background:" .. pic or (name:find("^Compass") or name:find("^Radar"))
                     and ("background:%s,linear-gradient(%s);background-blend-mode:multiply;-webkit-mask:%s"):format(pic, o.fade and paint:match("%((.*)%)$") or paint .. "," .. paint, pic) or "background:" .. paint .. ";-webkit-mask:" .. pic)
             end
         elseif o.kind == "FontString" and o:GetText() ~= "" then

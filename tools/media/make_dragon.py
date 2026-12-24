@@ -1,21 +1,25 @@
-"""Draws the silver dragon around a rare's portrait as a 32-bit TGA file, in its own colors.
+"""Draws the silver dragon around the outside of a rare's tan border as a 32-bit TGA file, in its own colors.
 Usage: python3 tools/media/make_dragon.py <repo-dir>   (needs Pillow)"""
 import math
 import os
 import struct
 import sys
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw
 
 OUT = os.path.join(sys.argv[1] if len(sys.argv) > 1 else ".", "Media")
-SIZE, SS = 128, 8
-N = SIZE * SS  # drawn this large, on a grid from -100 to 100 with the middle at 0, 0 and y down
-HOLE = 58  # the portrait
-SILVER_TOP, SILVER_LOW, SHADE, LINE = (240, 244, 250), (150, 161, 180), (104, 116, 139), (8, 15, 33)
+# Everything below is in the game's pixels, with the middle of the portrait at 0, 0 and y down. The picture is ACROSS
+# wide (DRAGON in Compass.lua) and the tan border's outside edge is at RING, half of PORTRAIT there.
+ACROSS, RING = 56, 16
+SIZE, SS = 256, 8
+N = SIZE * SS  # drawn this large
+LINE_WIDTH = 0.8  # the dark line around the dragon, also between it and the border
+HOLE = RING + LINE_WIDTH
+SILVER_TOP, SILVER_LOW, LINE = (240, 244, 250), (184, 193, 210), (8, 15, 33)
 
 
 def grid(points):
-    return [((x + 100) * N / 200, (y + 100) * N / 200) for x, y in points]
+    return [((x / ACROSS + 0.5) * N, (y / ACROSS + 0.5) * N) for x, y in points]
 
 
 def polar(degrees, r):
@@ -24,60 +28,67 @@ def polar(degrees, r):
     return r * math.sin(a), -r * math.cos(a)
 
 
-def shape(*polygons):
+def shape(*polygons, grow=0):
     img = Image.new("L", (N, N), 0)
     d = ImageDraw.Draw(img)
-    for p in polygons:
-        d.polygon(grid(p), fill=255)
+    w = grow * N / ACROSS
+    for p in map(grid, polygons):
+        d.polygon(p, fill=255)
+        if grow:
+            d.line(p + p[:1], fill=255, width=round(2 * w))
+            for x, y in p:
+                d.ellipse((x - w, y - w, x + w, y + w), fill=255)
     return img
 
 
-def head(points, at=(-49, -60), turn=-14, size=0.93):
+def disc(r):
+    img = Image.new("L", (N, N), 0)
+    ImageDraw.Draw(img).ellipse([v for p in grid([(-r, -r), (r, r)]) for v in p], fill=255)
+    return img
+
+
+def head(points, at=(-14.3, -15.7), turn=-24, size=0.235):
     """Points of the head, which looks left with its neck at 0, 0, where it is on the ring."""
     c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
     return [(at[0] + size * (x * c - y * s), at[1] + size * (x * s + y * c)) for x, y in points]
 
 
-# The body goes from the neck, top left, clockwise round the portrait to the tip of the tail.
-START, END = -42, 262
+# The body goes from the neck, top left, clockwise round the border to the tip of the tail.
+START, END = -40, 268
+THICK, THIN = 3.8, 0.5
 
 
 def outer(a):
     t = (a - START) / (END - START)
-    return HOLE + 1 + 17 * (1 - t) ** 0.55 + 1.5
+    return HOLE + THIN + (THICK - THIN) * (1 - t) ** 0.6
 
 
 steps = [START + (END - START) * i / 200 for i in range(201)]
-body = [polar(a, outer(a)) for a in steps] + [polar(a, HOLE - 2) for a in reversed(steps)]
-belly = [polar(a, HOLE + (outer(a) - HOLE) * 0.36) for a in steps] + [polar(a, HOLE - 2) for a in reversed(steps)]
+body = [polar(a, outer(a)) for a in steps] + [polar(a, HOLE - 1) for a in reversed(steps)]
 spikes = []
 for i in range(11):
-    a = -8 + i * 21
-    r, tall = outer(a), 13 * (1 - i / 14)
-    spikes.append([polar(a - 6, r - 2), polar(a + 9, r + tall), polar(a + 7, r - 2)])
-tail = [polar(END - 7, HOLE + 1), polar(END - 5, HOLE + 13), polar(END + 17, HOLE + 9), polar(END - 5, HOLE - 7)]
+    a = -4 + i * 21
+    r, tall = outer(a), 2.6 * (1 - i / 14)
+    spikes.append([polar(a - 6, r - 0.5), polar(a + 8, r + tall), polar(a + 7, r - 0.5)])
+tail = [polar(END - 7, HOLE), polar(END - 5, HOLE + 3), polar(END + 15, HOLE + 2), polar(END - 5, HOLE - 1)]
 
 skull = head([(16, -14), (2, -17), (-12, -13), (-22, -7), (-37, -5), (-43, 1), (-41, 7), (-26, 8), (-38, 13), (-35, 18), (-18, 18), (-4, 20), (10, 22), (20, 12)])
 horns = [head([(4, -15), (13, -26), (31, -30), (22, -20), (15, -11)]), head([(10, -8), (24, -14), (38, -14), (27, -5), (14, 2)])]
 eye = head([(-17, -4), (-6, -7), (-8, -1)])
 mouth = head([(-41, 7), (-26, 8), (-14, 6), (-26, 11), (-38, 13)])
 
-solid = shape(body, *spikes, tail, skull, *horns)
-hole = Image.new("L", (N, N), 255)
-ImageDraw.Draw(hole).ellipse([v for p in grid([(-HOLE, -HOLE), (HOLE, HOLE)]) for v in p], fill=0)
-solid = ImageChops.multiply(solid, ImageChops.lighter(hole, shape(skull)))
-grow = round(4.2 * N / 200)
-around = solid.filter(ImageFilter.GaussianBlur(grow / 2)).point(lambda v: min(255, max(0, (v - 12) * 12)))
+everything = [body, *spikes, tail, skull, *horns]
+solid = ImageChops.subtract(shape(*everything), disc(HOLE))
+around = ImageChops.subtract(shape(*everything, grow=LINE_WIDTH), disc(RING))
 
+box = solid.getbbox()  # the silver goes from its top to its bottom
 silver = Image.new("RGB", (1, N))
 for y in range(N):
-    t = y / N
+    t = min(1, max(0, (y - box[1]) / (box[3] - box[1])))
     silver.putpixel((0, y), tuple(round(a + (b - a) * t) for a, b in zip(SILVER_TOP, SILVER_LOW)))
 img = Image.new("RGB", (N, N), LINE)
 img.paste(silver.resize((N, N)), (0, 0), solid)
-dark = ImageChops.multiply(shape(belly), ImageChops.invert(shape(skull)))
-img.paste(SHADE, (0, 0), ImageChops.multiply(dark, solid))
-img.paste(LINE, (0, 0), shape(eye, mouth))
+img.paste(LINE, (0, 0), ImageChops.multiply(shape(eye, mouth), solid))
 rgb = img.resize((SIZE, SIZE), Image.BOX)
 alpha = ImageChops.lighter(solid, around).resize((SIZE, SIZE), Image.BOX)
 

@@ -31,13 +31,14 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   and one dungeon guide. The + after the tabs starts another in the setup; choosing a zone that is open already goes to its tab.
   Click a tab to go on with that guide: the route, the maps, the compass and the automation all go by the tab you are on.
   The X on a tab closes it, and so does a middle-click. When they don't all fit, the arrow after the tabs lists every one.
-- `/quest quests` opens the quest list, which is only for looking: every quest your character can ever do, completed ones too. It
+- `/quest quests` opens the quest list, the first page of the settings window. It is only for looking: every quest your character can ever do, completed ones too. It
   follows the zone you are in; the zone field picks another zone or "All zones". Hover a quest for where it starts, what it
   needs, its chain, quest items and rewards. Click it for a waypoint to the giver. Its search and filters change nothing in the guide.
-- `/quest options` opens the options: those of your guide, the kinds of quests for the guide and the maps (dungeon, raid,
-  class, profession, seasonal, PvP, repeatable), the automation, and the settings of the maps, the compass and the radar.
-  Buttons at the top of each window open the others, and the first icon under the tabs of the guide opens the options.
-- Automation, each its own switch in the options; hold Shift while you talk to someone to do it yourself:
+- `/quest options` opens the settings, in the same window: the menu at its left has the quest list, the options of your
+  guide, the quest types for the guide and the maps (dungeon, raid, class, profession, seasonal, PvP, repeatable), the
+  automation, the compass with the radar, and the maps. The button beside its X opens the guide setup, which has
+  one for the quest list and one for the settings, and so has the guide: the first icon under its tabs.
+- Automation, each its own switch in the settings; hold Shift while you talk to someone to do it yourself:
   - Accept quests: those that are steps of the guide you have open, now or later on. Not one of several to choose from
     until you pick it, one that flags you for PvP, or one somebody shares with you.
   - Turn in quests: those that are steps of the guide you have open. Not repeatable ones, ones that cost money, or one that must stay in your log for another quest.
@@ -57,14 +58,14 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   one person, mob or object is. The circle is where the game itself has the quest. What is on the way has a navy circle
   and a lighter area; the compass and the radar go by the step itself. A rare or a place to discover shows only when the
   step has it, a rare with the way it patrols. Point at one for what to do there; click for a waypoint.
-  "Current step" in the options (or `/quest area`) turns it off.
+  "Current step" in the settings (or `/quest area`) turns it off.
 - Uncovering the zone's map and checking for its rares are steps too, "Discover Skull Rock" and "Look for
   Morgaine the Sly", part of the route like the quests. A place is done when the game has it
   uncovered. A rare is done for good when you kill it, or for now once you have looked in up to three of the places
   it can be; Re-plan looks again for those you didn't find. Hover a rare for what it drops. Any rare that
   comes near, killed before or not, is listed first under the compass or the radar, with a silver dragon around its
-  portrait, whatever the step is ("Rares on the radar" in the options). What is more than
-  three levels above you waits. "Rares in the guide" and "Explore the zone" in the options turn those steps off.
+  portrait, whatever the step is ("Rares on the radar" in the settings). What is more than
+  three levels above you waits. "Rares in the guide" and "Explore the zone" in the settings turn those steps off.
 - Walk among the mobs of a later step and it joins the step you're on, until you leave them.
 - The steps you're shown stay as they are unless something you did opens, closes or
   drops a quest, or a new route is clearly better (shorter, or more in level order).
@@ -79,7 +80,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   out of the guide; put them back at the bottom of the guide, or just take them in the game. Skipping a
   trip only drops the trip. When an elite or group quest shares a step with others it has a skip button of
   its own. An elite the data doesn't know is remembered once you target it. Without "Elite and group
-  quests" in the options they are all left out.
+  quests" in the settings they are all left out.
 - Where quests close each other (the same quest from several people, or two ways to go on),
   the step says "Choose one" with who gives each. Click one to have the route use it, or
   just take one in the game. When one of them leads to more quests, the step says how many,
@@ -88,7 +89,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   accept, turn in, travel, buy, destroy. Objectives start with a summary of who to
   kill and what to loot, then a line each with the game's own count, like the
   quest tracker. A finished line goes; one of several kills or items to collect keeps a tick until the rest are done. Hover a line for the quest.
-- Every guide, zone or dungeon, is made by the same rules, for what is switched on in the options:
+- Every guide, zone or dungeon, is made by the same rules, for what is switched on in the settings:
   1. The auction house first, when something the quests need can be bought there and the option is on. The step's tooltip has the list.
      Skip it, or close the auction house, and it is gone.
   2. Then what other zones have for this one: quests given out there that lead here or take place here, and
@@ -111,7 +112,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   maps show it becomes a radar. What the step is after that comes near you is listed under it with its
   portrait: anything with a nameplate, what you target or point at, things you can interact with, and
   rares the game marks on the minimap. It finds mobs by their nameplates, so it keeps enemy
-  nameplates on, as far as the game lets them reach, from when you log in (in the options; turning it off puts them
+  nameplates on, as far as the game lets them reach, from when you log in (in the settings; turning it off puts them
   back as you had them). The five nearest are listed, nearest first, until they are dead or out of
   range, and a click on one targets it. Out of a fight a click on the radar looks for the step's mobs by
   name, without a nameplate or the mouse on them: it targets one of each kind that is near and lists it. Clicking a quest, a map pin or a line of the guide that names
@@ -164,14 +165,14 @@ addon's own copy, and it never reads Quartermaster in game. To bring over a newe
 
     python3 tools/sync_widgets.py <Quartermaster's folder> [widget ...]
 
-Don't edit `Widgets/*.lua` by hand. `UI.lua` holds the little the widgets need from their addon. The badge is
-this addon's own: `tools/media/make_icon_sheets.py`; so is the rares' dragon: `tools/media/make_dragon.py`.
+Don't edit `Widgets/*.lua` by hand. `UI.lua` holds the little the widgets need from their addon. The logo is
+this addon's own: `tools/media/make_logo.py`; so is the rares' dragon: `tools/media/make_dragon.py`.
 
 ## Testing offline
 
 `lua5.1 tools/test/run.lua` loads the addon with a stub WoW API and drives the
 list, tooltips and map pins. `python3 tools/test/preview.py m1452 out.png` draws the guide (add a scenario
-and `TheQuestOneList` for the quest list) to look at without the game.
+and `TheQuestOneSettings` for the settings and the quest list) to look at without the game.
 `tools/test/formula.lua` checks the route of every guide against the rules above, `tools/test/zones.lua` plays every
 guide to the end, `tools/test/modes.lua` plays the dungeon and levelling guides from level 1 to 60,
 `tools/test/whole.lua` one character through the whole game, `tools/test/tabs.lua` opens, changes between and closes several guides, `tools/test/flights.lua` tries which flight paths you know, and `tools/test/talk.lua` tries the automation with quest

@@ -58,17 +58,16 @@ class Pen:
 
 os.makedirs(OUT, exist_ok=True)
 
-# The rim round both, with the mark for straight ahead at its top. It never turns.
+# The rim round both: one plain ring. It never turns.
 rim = Pen()
 rim.dot(0, 0, 97)
 rim.dot(0, 0, 90, 0)
-rim.ring(87, 1.2, 120)
-rim.l.ellipse([s(-97), s(-97), s(97), s(97)], fill=175)
-rim.l.ellipse([s(-95), s(-95), s(95), s(95)], fill=255)
-rim.l.ellipse([s(-91.6), s(-91.6), s(91.6), s(91.6)], fill=150)
-rim.l.ellipse([s(-89), s(-89), s(89), s(89)], fill=255)
-rim.poly([(-7, -91), (7, -91), (0, -79)], light=255)
 rim.save("CompassRim")
+
+# The mark for straight ahead, at the top of the compass's rim. The radar has none.
+ahead = Pen()
+ahead.poly([(-7, -91), (7, -91), (0, -79)])
+ahead.save("CompassAhead")
 
 # The compass card, which turns so that its N is north.
 card = Pen()
@@ -83,24 +82,23 @@ for d, letter in ((0, "N"), (90, "E"), (180, "S"), (270, "W")):
     card.a = ImageDraw.Draw(card.alpha)
 card.save("CompassCard")
 
-# The needle: a light half that points the way and a dark one behind it.
+# The needle: one hand, that points the way.
 needle = Pen()
-for sign, light in ((1, 95), (-1, 255)):
-    side = [(9.5 * math.sin(math.pi * t / 40) ** 0.8, sign * 55 * t / 40) for t in range(0, 41)]
-    needle.poly(side + [(-x, y) for x, y in reversed(side)], light=light)
 half = [(9.5 * math.sin(math.pi * t / 40) ** 0.8, -55 * t / 40) for t in range(0, 41)]
+needle.poly(half + [(-x, y) for x, y in reversed(half)], light=255)
 needle.poly(half + [(0, -55), (0, 0)], light=205)  # the side away from the light
 needle.dot(0, 0, 11, 255, 215)
 needle.dot(0, 0, 7.5, 255, 60)
 needle.dot(0, 0, 4, 255, 255)
 needle.save("CompassNeedle")
 
-# The radar: circles round you, and the light that goes round.
+# The radar: circles round you, and the light that goes round. Both reach just under the rim.
+EDGE = 91
 rings = Pen()
 for r in (21, 43, 65):
     rings.ring(r, 1.7, 130)
 for d in (0, 90, 180, 270):
-    rings.ray(d, 0, 87, 1.2, 80)
+    rings.ray(d, 0, EDGE, 1.2, 80)
 for d in range(0, 360, 15):
     if d % 90:
         rings.ray(d, 78 if d % 45 else 74, 84, 1.8 if d % 45 else 2.6, 130 if d % 45 else 210)
@@ -111,8 +109,8 @@ sweep = Pen()
 WIDE = 100  # degrees, behind its leading edge at the top
 for i in range(WIDE * 2):
     a1 = -90 - (i + 1) / 2
-    sweep.a.pieslice([s(-87), s(-87), s(87), s(87)], a1, a1 + 0.8, fill=round(150 * (1 - i / WIDE / 2) ** 1.7))
-sweep.ray(0, 0, 87, 2.4)
+    sweep.a.pieslice([s(-EDGE), s(-EDGE), s(EDGE), s(EDGE)], a1, a1 + 0.8, fill=round(150 * (1 - i / WIDE / 2) ** 1.7))
+sweep.ray(0, 0, EDGE, 2.4)
 sweep.save("RadarSweep")
 
 print("wrote", OUT)

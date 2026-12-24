@@ -1,6 +1,7 @@
---[[ The quest list window: one zone (or every zone) at a time, with each quest's status for this
-character. It is only for looking at quests: its search and filters change nothing in the guide, and a guide is
-started in the guide setup (Setup.lua). Hover a row for the full details; click it to put a waypoint on its quest giver. ]]--
+--[[ The quest list, the first page of the settings window (Options.lua): one zone (or every zone) at a time, with each
+quest's status for this character. It is only for looking at quests: its search and filters change nothing in the guide,
+and a guide is started in the guide setup (Setup.lua). Hover a row for the full details; click it to put a waypoint on
+its quest giver. ]]--
 local _, QCG = ...
 if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
 local Widget = QCG.UI.Widget
@@ -14,7 +15,7 @@ local CLASS_SORTS = { [-61] = 1, [-81] = 1, [-82] = 1, [-141] = 1, [-161] = 1, [
 local PROF_SORTS = { [-24] = 1, [-101] = 1, [-121] = 1, [-181] = 1, [-182] = 1, [-201] = 1, [-264] = 1, [-304] = 1, [-324] = 1 }
 local KALIMDOR, EASTERN_KINGDOMS = 1414, 1415
 
-local frame, list, searchBox, zoneField, progressText, statusText
+local window, page, list, searchBox, zoneField, progressText, statusText
 local groups             -- zone key -> { name, section, quests = {ids} }
 
 ---------------------------------------------------------------------- zone groups
@@ -144,8 +145,7 @@ local function addGroup(entries, g, search, oneCard)
 end
 
 function QCG:RefreshList()
-    if not (frame and frame:IsShown()) then return end
-    if not groups then buildGroups() end
+    if not (page and page:IsShown() and window:IsShown()) then return end
     local db, entries = QCG.db, {}
     local text = searchBox:GetText()
     local search = text ~= "" and text:lower() or nil
@@ -301,8 +301,8 @@ local function filterItems()
     return items
 end
 
----------------------------------------------------------------------- the window
-local LEVEL_WIDTH, TAG_WIDTH = 24, 200
+---------------------------------------------------------------------- the page
+local LEVEL_WIDTH, TAG_WIDTH = 24, 320
 
 local function createRow(row)
     Widget.MakeSelectable(row, function(self)
@@ -322,7 +322,7 @@ local function createRow(row)
     end)
     row.OnHover = function(self)
         GameTooltip:SetOwner(self, "ANCHOR_NONE")
-        GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
+        GameTooltip:SetPoint("TOPLEFT", window, "TOPRIGHT", 4, 0)
         QCG:QuestTooltip(GameTooltip, self.qid)
         GameTooltip:Show()
     end
@@ -349,24 +349,13 @@ local function updateRow(row, entry)
         or QCG:HasFlag(qid, QCG.FLAG.BREADCRUMB) and "Breadcrumb" or "")
 end
 
-local function createFrame()
+-- Fills the page of the settings window. `count` and `message`: the texts at the left and right of the window's footer.
+function QCG:CreateQuestsPage(own, inWindow, width, height, count, message)
     if not groups then buildGroups() end
-    local links = QCG.WindowLinks and QCG:WindowLinks("quests") -- a new file: missing until the game is restarted
-    frame = Widget.Window:New(UIParent, { name = "TheQuestOneList", title = "Quests",
-        buttons = links,
-        width = Widget.MAIN_WIDTH, height = Widget.MAIN_HEIGHT, stayInCombat = true })
-    -- It opens in the middle and stays where you drag it: not in the row of Quartermaster's windows.
-    frame:SetPoint("CENTER")
-    frame.dragged = true
-    frame:HookScript("OnHide", function(self) self.dragged = true end)
-    if links then QCG:DrawLinks(links) end
-    progressText = frame.footer:AddText("LEFT")
-    statusText = frame.footer:AddText("RIGHT")
-    Widget.SetTextColor(statusText, COLORS.textMuted)
+    page, window, progressText, statusText = own, inWindow, count, message
 
     -- The zone, the search and the filters.
-    local content, width = frame.content, Widget.MAIN_WIDTH - 2 * Widget.PAD
-    local bar = Widget.Toolbar:New(content, width)
+    local bar = Widget.Toolbar:New(page, width)
     bar:SetPoint("TOPLEFT")
     zoneField = Widget.Dropdown:New(bar, { width = 240, maxRows = 1 })
     zoneField:SetPoint("LEFT")
@@ -374,7 +363,7 @@ local function createFrame()
         { { text = "Where I am", key = "auto" }, { text = "All zones", key = "all" } })
     local filters
     local button = bar:AddButton("columns", "Filters", function(self) filters:Toggle(self, "BOTTOMRIGHT", filterItems()) end)
-    filters = Widget.Menu:New(frame, 260, { button })
+    filters = Widget.Menu:New(page, 260, { button })
     searchBox = Widget.SearchBox:New(bar, width - 240 - bar.right - SPACE.s8, nil, function()
         if not list then return end
         list.offset = 0
@@ -383,22 +372,10 @@ local function createFrame()
     searchBox.holder:SetPoint("LEFT", zoneField, "RIGHT", SPACE.s8, 0)
 
     local top = Widget.TOOLBAR_HEIGHT + Widget.TOOLBAR_GAP
-    list = Widget.List:New(content, { width = width, height = Widget.ContentHeight(Widget.MAIN_HEIGHT) - top,
+    list = Widget.List:New(page, { width = width, height = height - top,
         rowHeight = SPACE.s32, boxes = true, headings = true, createRow = createRow, updateRow = updateRow })
     list:SetPoint("TOPLEFT", 0, -top)
-
-    frame:HookScript("OnShow", function()
-        statusText:SetText("")
-        QCG:RefreshList()
-    end)
 end
-
-function QCG:ToggleList()
-    if not frame then createFrame() end
-    frame:Toggle()
-end
-
-QCG:OnRefresh(function() QCG:RefreshList() end)
 
 -- Follow the player from zone to zone when the list is on "where I am".
 local zoneEvents = CreateFrame("Frame")
