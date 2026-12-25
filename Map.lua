@@ -1,7 +1,7 @@
 --[[ What we draw on the maps: where the guide's step is done, on the world map and the minimap (the area to
 search with an icon in it, or an icon where one person, mob or object is), and quest giver pins on the world
 map. There is one pin per giver spawn; its tooltip lists every quest that giver has for this character. The
-guide's icons are flat circles in our own colors (QCG.DrawBadge); quest givers aren't part of the guide and have
+guide's icons are flat circles in our own colours (QCG.DrawBadge); quest givers aren't part of the guide and have
 the game's own icon. ]]--
 local _, QCG = ...
 local F = QCG.QuestFields
@@ -100,28 +100,25 @@ function PinMixin:OnAcquired(giver, quests, best)
 end
 
 function PinMixin:OnMouseEnter()
-    local tt = GameTooltip
-    tt:SetOwner(self, "ANCHOR_RIGHT")
-    local g = self.giver
-    tt:AddLine(g.kind == "npc" and QCG:NpcName(g.id) or QCG:ObjectName(g.id), 1, 1, 1)
-    for i, qid in ipairs(self.quests) do
-        if i > 12 then tt:AddLine("... and " .. (#self.quests - 12) .. " more", 0.6, 0.6, 0.6); break end
-        local status, reason = QCG:Status(qid)
-        tt:AddDoubleLine(QCG:Color(status) .. QCG:Name(qid) .. "|r",
-            "|cffaaaaaa" .. (reason or ("[" .. (QCG:Get(qid, "level") or "?") .. "]")) .. "|r")
-    end
+    local tip, g = Widget.Tip, self.giver
+    tip:Start(self, "beside")
     if #self.quests == 1 then
-        tt:AddLine(" ")
-        QCG:QuestTooltip(tt, self.quests[1])
+        QCG:QuestTooltip(tip, self.quests[1])
     else
-        tt:AddLine(" ")
-        tt:AddLine("Click: waypoint here", 0.5, 0.5, 0.5)
+        tip:Title(g.kind == "npc" and QCG:NpcName(g.id) or QCG:ObjectName(g.id))
+        for i, qid in ipairs(self.quests) do
+            if i > 12 then tip:Text("And " .. (#self.quests - 12) .. " more"); break end
+            local _, reason = QCG:Status(qid)
+            local level = QCG:Get(qid, "level")
+            tip:Text(Widget.ColorText(Widget.COLORS.onSurface, QCG:Name(qid)) .. (reason and ", " .. reason or level and ", level " .. level or ""))
+        end
+        tip:Hint("Click: waypoint here")
     end
-    tt:Show()
+    tip:Show()
 end
 
 function PinMixin:OnMouseLeave()
-    GameTooltip:Hide()
+    Widget.HideTip()
 end
 
 function PinMixin:OnMouseClickAction(button)
@@ -202,8 +199,8 @@ end
 -- have `lines`, the outline of their area. `area` is it as the maps show it: nothing when that is turned off.
 -- The radar goes by `step` either way.
 local area, step
--- Blue, as the world map is tan itself; darker where areas lie over each other, and lighter for what is on the way.
-local AREA, ON_THE_WAY = { 0.1, 0.4, 0.92, 0.4 }, { 0.1, 0.4, 0.92, 0.28 }
+-- How much of the map an area covers: gold with a dark line round it, and fainter without one for what is on the way.
+local AREA, ON_THE_WAY = 0.45, 0.25
 
 -- The outline of a section's area. Kept by its mobs: it takes a moment to work out.
 local outlines = {}
@@ -393,32 +390,26 @@ function QCG:InShape(was)
     return inside or near, { cont = cont, north = bestN, west = bestW }
 end
 
--- The guide's icon in a color.
-local function drawIcon(frame, icon, size, color)
-    if not frame.icon then
-        frame.icon = frame:CreateTexture(nil, "OVERLAY")
-        frame.icon:SetPoint("CENTER")
-    end
-    frame.icon:SetSize(size, size)
-    QCG.SetGuideIcon(frame.icon, icon)
-    Widget.SetColor(frame.icon, color)
-end
-
--- A flat disc with the guide's icon in it: tan with a navy rim for the step you're on, navy for the others.
-local function drawBadge(frame, icon, size, now)
+-- A flat disc with the guide's icon in it and a thin line round it: gold for the step you're on.
+local BADGE = 28
+local function drawBadge(frame, icon, now)
     local COLORS = Widget.COLORS
     if not frame.disc then
         frame.rim = frame:CreateTexture(nil, "BORDER")
         frame.rim:SetAllPoints()
         frame.disc = frame:CreateTexture(nil, "ARTWORK")
-        frame.disc:SetPoint("TOPLEFT", 1.5, -1.5)
-        frame.disc:SetPoint("BOTTOMRIGHT", -1.5, 1.5)
-        for _, tex in ipairs({ frame.rim, frame.disc }) do tex:SetTexture(Widget.MEDIA .. "Disc") end
+        frame.disc:SetPoint("TOPLEFT", Widget.LINE, -Widget.LINE)
+        frame.disc:SetPoint("BOTTOMRIGHT", -Widget.LINE, Widget.LINE)
+        for _, tex in ipairs({ frame.rim, frame.disc }) do tex:SetTexture(Widget.DISC) end
+        frame.icon = frame:CreateTexture(nil, "OVERLAY")
+        frame.icon:SetPoint("CENTER")
+        frame.icon:SetSize(Widget.ICON_SIZE, Widget.ICON_SIZE)
     end
-    frame:SetSize(size, size)
-    Widget.SetColor(frame.rim, COLORS.fill)
-    Widget.SetColor(frame.disc, now and COLORS.accent or COLORS.fill)
-    drawIcon(frame, icon, size * 0.62, now and COLORS.fill or COLORS.accent)
+    frame:SetSize(BADGE, BADGE)
+    QCG.SetGuideIcon(frame.icon, icon)
+    Widget.SetColor(frame.rim, now and COLORS.onPrimary or COLORS.outlineVariant)
+    Widget.SetColor(frame.disc, now and COLORS.primary or COLORS.surface)
+    Widget.SetColor(frame.icon, now and COLORS.onPrimary or COLORS.onSurface)
 end
 QCG.DrawBadge = drawBadge
 
@@ -466,13 +457,19 @@ local function addLine(layer, color, point, x1, y1, x2, y2, thick)
 end
 
 -- Draws the area of a section. `place` turns a world position into x, y from `point` of the frame (y up). `span` gives
--- the first and last x that show at a height, or nil.
-local function drawShape(layer, section, point, rowHeight, place, span)
+-- the first and last x that show at a height, or nil. The area you're on has a line round it, `thick`: `cut` gives the
+-- part of a line that shows, or nil.
+local function drawShape(layer, section, point, rowHeight, place, span, thick, cut)
     local rows, low, high = {}, nil, nil
+    local fill = Widget.WithAlpha(Widget.COLORS.primary, section.extra and ON_THE_WAY or AREA)
     for _, l in ipairs(section.lines) do
         local x1, y1 = place(l[1], l[2])
         local x2, y2 = place(l[3], l[4])
         local bottom, top = math.min(y1, y2), math.max(y1, y2)
+        if not section.extra then
+            local ax, ay, bx, by = cut(x1, y1, x2, y2)
+            if ax then addLine(layer, Widget.COLORS.onPrimary, point, ax, ay, bx, by, thick) end
+        end
         -- Each row's middle is inside between every other crossing.
         for r = math.ceil(bottom / rowHeight - 0.5), math.ceil(top / rowHeight - 0.5) - 1 do
             local t = ((r + 0.5) * rowHeight - y1) / (y2 - y1)
@@ -490,10 +487,34 @@ local function drawShape(layer, section, point, rowHeight, place, span)
             table.sort(row)
             for i = 1, #row - 1, 2 do
                 local x1, x2 = math.max(row[i], from), math.min(row[i + 1], to)
-                if x2 > x1 then addRow(layer, section.extra and ON_THE_WAY or AREA, point, x1, (r + 1) * rowHeight, x2 - x1, rowHeight) end
+                if x2 > x1 then addRow(layer, fill, point, x1, (r + 1) * rowHeight, x2 - x1, rowHeight) end
             end
         end
     end
+end
+
+-- The part of a line that is in a box, or nil.
+local function cutToBox(left, right, bottom, top, x1, y1, x2, y2)
+    local from, to = 0, 1
+    local dx, dy = x2 - x1, y2 - y1
+    for _, edge in ipairs({ { -dx, x1 - left }, { dx, right - x1 }, { -dy, y1 - bottom }, { dy, top - y1 } }) do
+        local p, q = edge[1], edge[2]
+        if p == 0 then
+            if q < 0 then return end
+        elseif p < 0 then from = math.max(from, q / p) else to = math.min(to, q / p) end
+    end
+    if from < to then return x1 + dx * from, y1 + dy * from, x1 + dx * to, y1 + dy * to end
+end
+
+-- The part of a line that is in a circle round 0, 0, or nil.
+local function cutToCircle(radius, x1, y1, x2, y2)
+    local dx, dy = x2 - x1, y2 - y1
+    local a, b, c = dx * dx + dy * dy, x1 * dx + y1 * dy, x1 * x1 + y1 * y1 - radius * radius
+    local root = b * b - a * c
+    if a == 0 or root <= 0 then return end
+    root = math.sqrt(root)
+    local from, to = math.max(0, (-b - root) / a), math.min(1, (-b + root) / a)
+    if from < to then return x1 + dx * from, y1 + dy * from, x1 + dx * to, y1 + dy * to end
 end
 
 -- On the world map the areas are one pin as large as the map, under the other pins, with the way a rare patrols.
@@ -518,13 +539,14 @@ function AreaPin:OnAcquired(shown) -- `shown`: the step, as `step` has it
         return (shown.left - west) / shown.width * width, (north - shown.top) / shown.height * height
     end
     local function span(y) if y < 0 and y > -height then return 0, width end end
-    local r, g, b = unpack(Widget.COLORS.fill)
+    local function cut(...) return cutToBox(0, width, -height, 0, ...) end
+    local thick = height / 300
     for _, s in ipairs(shown.sections) do
-        if s.lines then drawShape(self.layer, s, "TOPLEFT", height / 330, place, span) end
+        if s.lines then drawShape(self.layer, s, "TOPLEFT", height / 330, place, span, thick, cut) end
         for _, path in ipairs(s.paths or {}) do
             for i = 1, #path - 3, 2 do
-                addLine(self.layer, { r, g, b, 1 }, "TOPLEFT", path[i] / 100 * width, -path[i + 1] / 100 * height,
-                    path[i + 2] / 100 * width, -path[i + 3] / 100 * height, height / 300)
+                addLine(self.layer, Widget.COLORS.onPrimary, "TOPLEFT", path[i] / 100 * width, -path[i + 1] / 100 * height,
+                    path[i + 2] / 100 * width, -path[i + 3] / 100 * height, thick)
             end
         end
     end
@@ -535,7 +557,6 @@ end
 TheQuestOneStepPinMixin = CreateFromMixins(MapCanvasPinMixin)
 local StepPin = TheQuestOneStepPinMixin
 local STEP_TEMPLATE = "TheQuestOneStepPinTemplate"
-local BADGE = 24
 
 function StepPin:CheckMouseButtonPassthrough(...)
     if InCombatLockdown() then return end
@@ -550,18 +571,19 @@ function StepPin:OnAcquired(section, map)
     end
     self:SetScalingLimits(1, 1.0, 1.2)
     self:SetPosition(section.shown.x / 100, section.shown.y / 100)
-    drawBadge(self, section.icon, BADGE, not section.extra)
+    drawBadge(self, section.icon, not section.extra)
 end
 
 function StepPin:OnMouseEnter()
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    self.title = QCG:SectionTooltip(GameTooltip, self.section)
-    if self.section.paths then GameTooltip:AddLine("Patrols along the line", 0.7, 0.7, 0.7) end
-    GameTooltip:AddLine("Click: waypoint here", 0.5, 0.5, 0.5)
-    GameTooltip:Show()
+    local tip = Widget.Tip
+    tip:Start(self, "beside")
+    self.title = QCG:SectionTooltip(tip, self.section)
+    if self.section.paths then tip:Text("Patrols along the line") end
+    tip:Hint("Click: waypoint here")
+    tip:Show()
 end
 
-function StepPin:OnMouseLeave() GameTooltip:Hide() end
+function StepPin:OnMouseLeave() Widget.HideTip() end
 
 function StepPin:OnMouseClickAction(button)
     if button ~= "LeftButton" then return end
@@ -591,14 +613,14 @@ if WorldMapFrame and WorldMapFrame.AddDataProvider then WorldMapFrame:AddDataPro
 QCG.AreaProviderForTest = AreaProvider -- for tools/test
 
 -- On the minimap it moves with you, cut to the minimap's own shape.
-local ROW = 2
+local ROW, OUTLINE = 2, 2
 local YARDS = { -- across the minimap at each zoom, for a client that doesn't say
     outdoor = { [0] = 466.7, 400, 333.3, 266.7, 200, 133.3 },
     indoor = { [0] = 300, 240, 180, 120, 80, 50 },
 }
 local mini -- its layer
 local was = {} -- what the picture was made for
-local minis, MINI = {}, 18 -- the icons' frames, and their size
+local minis = {} -- the icons' frames
 local onMini -- the area on the minimap now; a new one comes when the old one has faded out
 local fading = false
 
@@ -653,9 +675,13 @@ local function drawMinimap()
         end
         if y < top and y > bottom then return -half, half end
     end
+    local function cut(...)
+        if round then return cutToCircle(half, ...) end
+        return cutToBox(-half, half, bottom, top, ...)
+    end
     startLayer(mini)
     for _, s in ipairs(area.sections) do
-        if s.lines then drawShape(mini, s, "CENTER", ROW, place, span) end
+        if s.lines then drawShape(mini, s, "CENTER", ROW, place, span, OUTLINE, cut) end
     end
     endLayer(mini)
     for i = 1, math.max(#area.sections, #minis) do
@@ -676,7 +702,7 @@ local function drawMinimap()
         if on then
             f:ClearAllPoints()
             f:SetPoint("CENTER", mini.frame, "CENTER", x, y)
-            drawBadge(f, s.icon, MINI, not s.extra)
+            drawBadge(f, s.icon, not s.extra)
         end
     end
 end

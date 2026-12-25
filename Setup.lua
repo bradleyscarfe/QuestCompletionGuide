@@ -6,34 +6,26 @@ local _, QCG = ...
 local Widget = QCG.UI.Widget
 local COLORS, SPACE = Widget.COLORS, Widget.SPACE
 
-local WIDTH, STRIP, BODY = 640, SPACE.s28, 340
-local INNER = WIDTH - 2 * Widget.PAD
-local GAP, PAD = Widget.SECTION_GAP, Widget.CARD_PAD
+local WIDTH, HEIGHT = Widget.MEDIUM_WIDTH, Widget.WINDOW_HEIGHT
+local INNER, STEPS = WIDTH - 2 * (Widget.PAD + Widget.LINE), 20 -- STEPS: how tall their names are, over the page
+local TOP = STEPS + SPACE.s16
+local BODY = HEIGHT - 2 * Widget.LINE - Widget.HEADER_HEIGHT - Widget.PAD - Widget.ACTIONS_HEIGHT - TOP
 local BEST = 4 -- so many zones or dungeons are recommended
 
 ---------------------------------------------------------------------- shared with the other windows
--- The buttons in a window's title bar that open the others. `own`: the window they are for, "setup" or "settings".
+-- The buttons in a window's header that open the others. `own`: the window they are for, "setup" or "settings".
 function QCG:WindowLinks(own)
     if own == "settings" then
-        return { { key = "setup", icon = QCG.GUIDE_SHEET, tooltip = "Guide setup", onClick = function() QCG:ToggleSetup() end } }
+        return { { icon = "route", tooltip = "Guide setup", onClick = function() QCG:ToggleSetup() end } }
     end
     return {
-        { key = "quests", icon = "list", tooltip = "All quests", onClick = function() QCG:ToggleList() end },
-        { key = "options", icon = "general", tooltip = "Settings", onClick = function() QCG:ToggleOptions() end },
+        { icon = "list", tooltip = "All quests", onClick = function() QCG:ToggleList() end },
+        { icon = "general", tooltip = "Settings", onClick = function() QCG:ToggleOptions() end },
     }
-end
-function QCG:DrawLinks(links)
-    for _, w in ipairs(links or {}) do
-        if w.key == "setup" then QCG.SetGuideIcon(w.button.icon, "route") end
-    end
-end
-
-local function modeInfo(mode)
-    for _, m in ipairs(QCG.MODES) do if m.value == mode then return m end end
 end
 
 ---------------------------------------------------------------------- what is chosen so far
-local frame, strip, actions, nextButton, backButton
+local frame, strip, nextButton, startButton, backButton
 local pages = {}
 local draft = { step = 1 } -- mode, step (a number), key (where to begin), best (the recommended ones)
 local search -- for the levelling guide's zones
@@ -46,67 +38,36 @@ end
 local show -- further down: draws the step you are at
 
 ---------------------------------------------------------------------- 1: the kind of guide
+local ICONS = { complete = "map", dungeon = "dungeon", level = "level" }
 local function createModes(page)
-    page.cards = {}
-    local height = (BODY - 2 * GAP) / 3
-    for i, mode in ipairs(QCG.MODES) do
-        local card = CreateFrame("Button", nil, page)
-        Widget.AddCard(card)
-        card:SetSize(INNER, height)
-        card:SetPoint("TOPLEFT", 0, -(i - 1) * (height + GAP))
-        local icon = Widget.CreateTexture(card, "ARTWORK")
-        icon:SetSize(SPACE.s32, SPACE.s32)
-        icon:SetPoint("LEFT", SPACE.s24, 0)
-        QCG.SetGuideIcon(icon, mode.value)
-        local x = SPACE.s24 + SPACE.s32 + SPACE.s24
-        local title = Widget.CreateText(card, "TheQuestOneFontSubtitle")
-        title:SetPoint("BOTTOMLEFT", card, "LEFT", x, SPACE.s10)
-        title:SetText(mode.text)
-        local tip = Widget.CreateText(card, "TheQuestOneFontBody")
-        tip:SetPoint("TOPLEFT", card, "LEFT", x, SPACE.s4)
-        tip:SetWidth(INNER - x - SPACE.s24)
-        tip:SetWordWrap(true)
-        tip:SetSpacing(4)
-        tip:SetText(mode.tip)
-        Widget.SetTextColor(tip, COLORS.textMuted)
-        card.Paint = function(self)
-            local chosen = draft.mode == mode.value
-            local left, right = COLORS.card, COLORS.cardDeep
-            if chosen then
-                left, right = COLORS.selected, COLORS.selectedDeep
-            elseif self.hovered then
-                left, right = Widget.Lit(left), Widget.Lit(right)
-            end
-            Widget.PaintSlices(self.cardFill, left, right, true)
-            Widget.PaintSlices(self.cardRing, chosen and COLORS.accent or COLORS.cardBorder)
-            Widget.SetColor(icon, chosen and COLORS.accent or COLORS.text)
-        end
-        card:SetScript("OnEnter", function(self) self.hovered = true; self:Paint() end)
-        card:SetScript("OnLeave", function(self) self.hovered = false; self:Paint() end)
-        card:SetScript("OnClick", function()
+    local list = Widget.Items:New(page, INNER)
+    list:SetPoint("TOPLEFT")
+    for _, mode in ipairs(QCG.MODES) do
+        list:Add({ title = mode.text, note = mode.tip, icon = ICONS[mode.value], large = true, onClick = function()
             draft.mode, draft.key = mode.value, nil
             show()
-        end)
-        page.cards[i] = card
+        end }).mode = mode.value
     end
-    page.Refresh = function(self) for _, card in ipairs(self.cards) do card:Paint() end end
+    list:Layout()
+    page.Refresh = function()
+        for _, item in ipairs(list.items) do
+            item.selected = item.mode == draft.mode
+            item:Paint()
+        end
+    end
 end
 
 ---------------------------------------------------------------------- 2: what it does and takes in
 local function createOptions(page)
     page.boxes = {}
-    local row, x = (BODY - 2 * PAD) / #QCG.OPTIONS, Widget.CheckBox.BOX + SPACE.s8 -- the tips stand under the labels
-    for i, option in ipairs(QCG.OPTIONS) do
-        local top = -PAD - (i - 1) * row
-        local box = Widget.CheckBox:New(page, option.label, function(on)
+    local y = 0
+    for _, option in ipairs(QCG.OPTIONS) do
+        local box = Widget.CheckBox:New(page, { label = option.label, note = option.setup or option.tip, width = INNER, onToggle = function(on)
             QCG.db.options[draft.mode][option.key] = on
             QCG:Invalidate()
-        end)
-        box:SetPoint("TOPLEFT", 0, top - SPACE.s4)
-        local tip = Widget.CreateText(page, "TheQuestOneFontSmall")
-        tip:SetPoint("TOPLEFT", box, "BOTTOMLEFT", x, 0)
-        tip:SetWidth(INNER - x)
-        tip:SetText(option.tip)
+        end })
+        box:SetPoint("TOPLEFT", 0, -y)
+        y = y + box:GetHeight() + SPACE.s16
         page.boxes[option.key] = box
     end
     page.Refresh = function(self)
@@ -115,47 +76,74 @@ local function createOptions(page)
 end
 
 ---------------------------------------------------------------------- 3: the dungeons of a dungeon guide
--- One line each with a check box: the name, the level the guide goes there, and how many of its quests are done.
+-- A line each with a check box: the name, the level the guide goes there, and how many of its quests are done.
+local COLUMNS = {
+    { key = "name", title = "Name", sort = true },
+    { key = "level", title = "Level", width = 88, right = true, sort = true },
+    { key = "done", title = "Quests done", width = 128, right = true, sort = true },
+}
 local function createDungeons(page)
-    local dungeons = Widget.List:New(page, { width = INNER, height = BODY, rowHeight = SPACE.s32, boxes = true, headings = true,
+    local by, down = "level", false
+    local title = Widget.CreateText(page, "TheQuestOneFontTitle")
+    title:SetPoint("LEFT", page, "TOPLEFT", 0, -Widget.CONTROL_HEIGHT / 2)
+    title:SetText("Dungeons and raids")
+    local last
+    for i, text in ipairs({ "Clear all", "Choose all" }) do
+        local button = Widget.Button:New(page, { label = text, onClick = function()
+            for _, d in ipairs(QCG:DungeonList()) do QCG:ChooseDungeon(d.area, i == 2) end
+            page:Refresh()
+        end })
+        button:SetPoint("TOPRIGHT", last or page, last and "TOPLEFT" or "TOPRIGHT", last and -SPACE.s12 or 0, 0)
+        last = button
+    end
+    local top = Widget.CONTROL_HEIGHT + SPACE.s8
+    local dungeons = Widget.Table:New(page, { width = INNER, height = BODY - top, columns = COLUMNS, headings = true, under = SPACE.s16,
+        onSort = function(key, back)
+            by, down = key, back
+            page:Refresh()
+        end,
+        onClick = function(row)
+            QCG:ChooseDungeon(row.entry.area, not row.entry.chosen)
+            page:Refresh()
+        end,
         createRow = function(row)
-            Widget.MakeSelectable(row, function(self)
-                QCG:ChooseDungeon(self.entry.area, not self.entry.chosen)
-                page:Refresh()
-            end)
-            row.box = Widget.CheckBox:New(row, "")
-            row.box:SetPoint("LEFT", SPACE.s12, 0)
-            row.box:EnableMouse(false) -- the whole row is the button
-            row.count = Widget.CreateText(row, "TheQuestOneFontSmall", "RIGHT")
-            row.count:SetPoint("RIGHT", -Widget.ROW_PAD, 0)
-            row.count:SetWidth(130)
-            row.level = Widget.CreateText(row, "TheQuestOneFontSmall", "RIGHT")
-            row.level:SetPoint("RIGHT", row.count, "LEFT", -SPACE.s8, 0)
-            row.level:SetWidth(80)
+            row.check = Widget.CreateCheck(row.cells.name)
+            row.check:SetPoint("LEFT")
+            row.name = Widget.CreateText(row.cells.name)
+            row.name:SetPoint("LEFT", row.check, "RIGHT", SPACE.s8, 0)
+            for _, key in ipairs({ "level", "done" }) do
+                row[key] = Widget.CreateText(row.cells[key], nil, "RIGHT")
+                row[key]:SetPoint("RIGHT")
+            end
         end,
         updateRow = function(row, d)
-            if not d then return end
-            row.box:SetLabel(d.name)
-            row.box:SetChecked(d.chosen)
-            row.level:SetText("Level " .. d.level)
-            row.count:SetText(d.done .. " of " .. d.quests .. " quests done")
+            row.check:SetOn(d.chosen)
+            row.name:SetText(d.name)
+            row.level:SetText(d.level)
+            row.done:SetText(d.done .. " of " .. d.quests)
         end })
-    dungeons:SetPoint("TOPLEFT")
-    page.buttons = {} -- beside Back
-    for i, text in ipairs({ "All dungeons", "Clear all" }) do
-        page.buttons[i] = actions:Add(Widget.Button:New(actions, text, nil, nil, function()
-            for _, d in ipairs(QCG:DungeonList()) do
-                if i == 2 or not d.raid then QCG:ChooseDungeon(d.area, i == 1) end
-            end
-            page:Refresh()
-        end), "LEFT")
-    end
+    dungeons:SetPoint("TOPLEFT", 0, -top)
     page.Refresh = function()
-        local entries, raids = { { header = true, title = "Dungeons" } }, false
-        for _, d in ipairs(QCG:DungeonList()) do
-            if d.raid and not raids then raids, entries[#entries + 1] = true, { header = true, title = "Raids" } end
-            entries[#entries + 1] = d
+        local groups = { {}, {} }
+        for i, d in ipairs(QCG:DungeonList()) do
+            d.at = i -- easiest first, which also settles what is the same
+            table.insert(groups[d.raid and 2 or 1], d)
         end
+        local entries = {}
+        for i, group in ipairs(groups) do
+            if by ~= "level" or down then
+                table.sort(group, function(a, b)
+                    if a[by] ~= b[by] then
+                        if down then a, b = b, a end
+                        return a[by] < b[by]
+                    end
+                    return a.at < b.at
+                end)
+            end
+            if group[1] then entries[#entries + 1] = { header = true, title = i == 2 and "Raids" or "Dungeons", note = tostring(#group) } end
+            for _, d in ipairs(group) do entries[#entries + 1] = d end
+        end
+        dungeons:ShowSort(by, down)
         dungeons:SetEntries(entries)
     end
 end
@@ -181,40 +169,22 @@ local function pick(key)
 end
 
 local function createZones(page)
-    local head = Widget.AddSectionHeading(page, "")
-    local top = Widget.HEADING_HEIGHT + Widget.HEADING_SPACE
-    local list = Widget.List:New(page, { width = INNER, numRows = BEST, rowHeight = SPACE.s48, card = true,
-        createRow = function(row)
-            Widget.MakeSelectable(row, function(self) pick(self.entry.key) end)
-            row.name = Widget.CreateText(row, "TheQuestOneFontItemName")
-            row.name:SetPoint("LEFT", Widget.ROW_PAD, 9)
-            row.detail = Widget.CreateText(row, "TheQuestOneFontSmall")
-            row.detail:SetPoint("LEFT", Widget.ROW_PAD, -10)
-            row.tag = Widget.CreateText(row, "TheQuestOneFontSmall", "RIGHT")
-            row.tag:SetPoint("RIGHT", -Widget.ROW_PAD, 0)
-        end,
-        updateRow = function(row, z)
-            if not z then return end
-            row.name:SetText(z.name)
-            row.detail:SetText(DETAILS[draft.mode](z))
-            local open
-            for _, tab in ipairs(QCG:OpenGuides()) do open = open or tab.key == z.key end
-            row.tag:SetText(z == draft.best[1] and (open and "Best for you, already open" or "Best for you") or open and "Already open" or "")
-            Widget.SetTextColor(row.tag, z == draft.best[1] and COLORS.accent or COLORS.textMuted)
-            row.selected = z.key == draft.key
-        end })
+    local head = Widget.CreateTitle(page)
+    head:SetPoint("TOPLEFT")
+    head:SetPoint("TOPRIGHT")
+    local top = Widget.TITLE_HEIGHT + Widget.TITLE_GAP
+    local list = Widget.Items:New(page, INNER)
     list:SetPoint("TOPLEFT", 0, -top)
+    for i = 1, BEST do list:Add({ title = "", onClick = function(item) pick(item.entry.key) end }) end
+    local empty = Widget.CreateEmpty(page, INNER)
+    empty:SetPoint("TOPLEFT", 0, -top)
 
     -- Every zone, dungeon, class and profession, for the completionist guide.
-    local other = CreateFrame("Frame", nil, page)
-    other:SetSize(INNER, Widget.FIELD_HEIGHT)
-    other:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 0, -SPACE.s16)
-    local label = Widget.CreateText(other)
-    label:SetPoint("LEFT")
-    label:SetText("Or choose any zone")
-    local field = Widget.Dropdown:New(other, { width = 280, maxRows = 1 })
-    field:SetPoint("RIGHT")
-    QCG:CreateZonePicker(field, function() return draft.key end, pick)
+    local other = Widget.Items:New(page, INNER)
+    local field = Widget.Dropdown:New(other, { width = Widget.RAIL_WIDTH, maxRows = QCG.ZONE_ROWS, side = "BOTTOMRIGHT",
+        getItems = function() return QCG:ZoneItems(draft.key, pick) end })
+    other:Add({ title = "Any other zone", control = field })
+    other:Layout()
 
     local EMPTY = {
         complete = { "Nothing left around your level", "Choose any zone below, or turn on more quest types in the settings." },
@@ -222,13 +192,33 @@ local function createZones(page)
         level = { "No zone for you now", QCG.NO_ZONE },
     }
     page.Refresh = function()
-        head:SetText("Best for level " .. (UnitLevel("player") or 1), draft.looking and draft.best[1] and "Still looking for better ones" or "")
-        local empty = EMPTY[draft.mode]
-        if draft.looking and not draft.best[1] then empty = { "Looking for the quickest zones", "This takes a few seconds." } end
-        list:SetEntries(draft.best, empty[1], draft.why or empty[2])
+        head:SetText(draft.mode == "dungeon" and "Best for the dungeons you chose" or "Best for level " .. (UnitLevel("player") or 1),
+            draft.looking and draft.best[1] and "Still looking for better ones" or "")
+        local none = EMPTY[draft.mode]
+        if draft.looking then none = { "Looking for the quickest zones", "This takes a few seconds." } end
+        local any = draft.best[1] ~= nil
+        empty:SetText(none[1], draft.why or none[2])
+        empty:SetShown(not any)
+        list:SetShown(any)
+        for i, item in ipairs(list.items) do
+            local z = draft.best[i]
+            item.entry = z
+            item:SetShown(z ~= nil)
+            if z then
+                local open = false
+                for _, tab in ipairs(QCG:OpenGuides()) do open = open or tab.key == z.key end
+                item.selected = z.key == draft.key
+                item:SetWords(z.name, DETAILS[draft.mode](z))
+                item:SetEnd(i == 1 and "Best for you" or open and "Already open" or "", i == 1)
+                item:Paint()
+            end
+        end
+        list:Layout()
         other:SetShown(draft.mode == "complete")
+        other:ClearAllPoints()
+        other:SetPoint("TOPLEFT", any and list or empty, "BOTTOMLEFT", 0, -Widget.BLOCK_GAP)
         local group = draft.mode == "complete" and draft.key and QCG:GetGroups()[draft.key]
-        field.label:SetText(group and group.name or "Choose a zone")
+        field:SetText(group and group.name or "Choose a zone")
     end
     -- What to recommend: worked out when you come to this step.
     page.Enter = function()
@@ -270,67 +260,58 @@ function show()
     for i, text in ipairs(strip.texts) do
         local key = list[i]
         text:SetShown(key ~= nil)
-        text.chevron:SetShown(key ~= nil and i > 1)
+        text.icon:SetShown(key ~= nil and i > 1)
         if key then
             if i > 1 then
-                text.chevron:ClearAllPoints()
-                text.chevron:SetPoint("LEFT", strip, "LEFT", x + SPACE.s8, 0)
-                x = x + SPACE.s8 + 12 + SPACE.s8
+                text.icon:SetPoint("LEFT", x + SPACE.s4, 0)
+                x = x + Widget.ICON_SIZE + 2 * SPACE.s4
             end
             text:SetText(NAMES[key])
-            Widget.SetTextColor(text, i == draft.step and COLORS.accent or i < draft.step and COLORS.text or COLORS.textMuted)
-            text:ClearAllPoints()
-            text:SetPoint("LEFT", strip, "LEFT", x, 0)
+            Widget.SetTextColor(text, i == draft.step and COLORS.primary or COLORS.onSurfaceVariant)
+            text:SetPoint("LEFT", x, 0)
             x = x + math.ceil(text:GetStringWidth())
         end
     end
     local last = draft.step == #list
     backButton:SetShown(draft.step > 1)
-    for _, button in ipairs(pages.dungeons.buttons) do button:SetShown(name == "dungeons") end
-    actions:Layout()
-    nextButton:SetLabel(last and "Start guide" or "Next")
+    nextButton:SetShown(not last)
+    startButton:SetShown(last)
     -- The other two find their way without a pick.
-    nextButton:SetEnabled(not last or draft.key ~= nil or draft.mode ~= "complete")
+    startButton:SetEnabled(draft.key ~= nil or draft.mode ~= "complete")
 end
 
 local function createFrame()
-    local links = QCG:WindowLinks("setup")
-    frame = Widget.Window:New(UIParent, { name = "TheQuestOneSetup", title = "Guide setup", width = WIDTH,
-        height = -Widget.CONTENT_TOP + STRIP + GAP + BODY + GAP + Widget.BUTTON_HEIGHT + Widget.CONTENT_BOTTOM,
-        buttons = links, footer = false, stayInCombat = true })
-    frame:SetPoint("CENTER")
-    frame.dragged = true -- not in the row of The Item One's windows
-    frame:HookScript("OnHide", function(self)
-        self.dragged = true
+    frame = Widget.Window:New(UIParent, { name = "TheQuestOneSetup", title = "Guide setup", width = WIDTH, height = HEIGHT,
+        buttons = QCG:WindowLinks("setup") })
+    frame:HookScript("OnHide", function()
         if search then search.stop = true; search = nil end
     end)
-    local content = frame.content
-    strip = CreateFrame("Frame", nil, content)
+    local actions = frame:AddActions()
+    strip = CreateFrame("Frame", nil, frame.content)
     strip:SetPoint("TOPLEFT")
-    strip:SetSize(INNER, STRIP)
+    strip:SetSize(INNER, STEPS)
     strip.texts = {}
     for i = 1, 4 do
-        local text = Widget.CreateText(strip, "TheQuestOneFontBodyMedium")
-        text.chevron = Widget.CreateChevron(strip)
-        Widget.PointChevron(text.chevron, "right")
+        local text = Widget.CreateText(strip, "TheQuestOneFontLabel")
+        text.icon = Widget.CreateIcon(strip, "right")
         strip.texts[i] = text
     end
-    actions = Widget.PlaceActions(Widget.ActionRow:New(content), content)
-    backButton = actions:Add(Widget.Button:New(actions, "Back", nil, nil, function() go(draft.step - 1) end), "LEFT")
     for name, create in pairs(CREATE) do
-        local page = CreateFrame("Frame", nil, content)
-        page:SetPoint("TOPLEFT", 0, -(STRIP + GAP))
+        local page = CreateFrame("Frame", nil, frame.content)
+        page:SetPoint("TOPLEFT", 0, -TOP)
         page:SetSize(INNER, BODY)
         create(page)
         pages[name] = page
     end
-    nextButton = actions:Add(Widget.Button:New(actions, "Next", nil, nil, function()
-        if draft.step < #steps() then go(draft.step + 1); return end
+    backButton = actions:Add(Widget.Button:New(actions, { label = "Back", icon = "left", onClick = function() go(draft.step - 1) end }), "LEFT")
+    nextButton = actions:Add(Widget.Button:New(actions, { label = "Next", icon = "right", kind = "filled",
+        onClick = function() go(draft.step + 1) end }))
+    startButton = Widget.Button:New(actions, { label = "Start guide", icon = "explore", kind = "filled", onClick = function()
         local mode, key = draft.mode, draft.key
         frame:Hide()
         QCG:StartGuide(mode, key)
-    end):MakeMain(), "RIGHT")
-    QCG:DrawLinks(links)
+    end })
+    startButton:SetPoint("RIGHT") -- in the place of Next
     frame:HookScript("OnShow", function()
         draft.mode = QCG:GuideMode()
         go(1)

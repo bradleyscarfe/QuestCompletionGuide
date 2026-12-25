@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <g id="show" fill="#fff">
-    <g id="show-eye"><path fill-rule="evenodd" d="M2.2 11.4C4.8 7.4 8 5 12 5C16 5 19.2 7.4 21.8 11.4A1.1 1.1 0 0 1 21.8 12.6C19.2 16.6 16 19 12 19C8 19 4.8 16.6 2.2 12.6A1.1 1.1 0 0 1 2.2 11.4ZM12 16A4 4 0 0 0 16 12A4 4 0 0 0 12 8A4 4 0 0 0 8 12A4 4 0 0 0 12 16Z"/></g>
-    <g id="show-pupil"><circle cx="12" cy="12" r="2.25"/></g>
-  </g>
-</svg>

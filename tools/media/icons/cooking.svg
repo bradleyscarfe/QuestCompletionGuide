@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <g id="cooking" fill="#fff">
-    <g id="cooking-flame"><path fill-rule="evenodd" d="M12.6 2.5C13 5.2 18 7.4 18 11.8A6 6 0 0 1 14.52 17.24L12.79 16.86A2.4 2.4 0 0 0 14.4 14.6C14.4 13.2 13.6 12.2 12 11C10.4 12.2 9.6 13.2 9.6 14.6A2.4 2.4 0 0 0 10.33 16.33L7.43 15.69A6 6 0 0 1 6 11.8C6 9.5 7 7.9 8.3 6.9A0.4 0.4 0 0 1 8.69 6.84A0.4 0.4 0 0 1 8.94 7.15C9.1 8.05 9.5 8.65 10.2 8.9C10.4 6.4 10.6 4 11.9 2A0.4 0.4 0 0 1 12.31 1.87A0.4 0.4 0 0 1 12.6 2.2L12.6 2.5Z"/></g>
-    <g id="cooking-log-front"><path d="M4 17.5L20 21" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
-    <g id="cooking-log-back"><path fill-rule="evenodd" d="M20.19 18.48L20.21 18.48A1 1 0 0 0 20.98 17.29A1 1 0 0 0 19.79 16.52L15.51 17.46L20.19 18.48ZM3.81 20.02L8.49 21.04L4.21 21.98A1 1 0 0 1 3.46 21.84A1 1 0 0 1 3.02 21.21A1 1 0 0 1 3.79 20.02L3.81 20.02Z"/></g>
-  </g>
-</svg>

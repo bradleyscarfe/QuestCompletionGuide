@@ -1,185 +1,306 @@
--- A copy of Quartermaster's Widgets/Menu.lua, made by tools/sync_widgets.py: change it there.
 --[[
-Menu: the one popup menu look, used by every menu and dropdown list: Fill
-inside a round 1 px Card Border, the popup shadow, 4 padding, closed by a click anywhere outside it. Each line is a Menu Item: 24
-tall, 10 in from each side, round, Hover under the mouse, and an Accent tick at the right on the chosen line.
+Menu: what opens under a button or a field: lines of 32 in a thin outline, closed by a click anywhere outside it.
 
-	local menu = Widget.Menu:New(parent, width, keep)
+	local menu = Widget.Menu:New(parent, Widget.MENU_WIDTH, { keep = { button }, maxRows = 13 })
 	menu:SetItems({
-		{ title = "Linen Cloth" },                                   -- an H2 title line (Accent, can't be clicked)
-		{ text = "Favourite", checked = true, onClick = function(info, item) ... end },
-		{ separator = true },                                        -- a 1 px Rule across the menu
-		{ text = "Delete", danger = true, onClick = ... },           -- Danger text
-		{ text = "Later", disabled = true },
+		{ title = "Also show" },                                     -- a quiet line over the ones under it
+		{ text = "Completed", check = true, onClick = function(item) ... end },   -- a check box: the menu stays open
+		{ separator = true },
+		{ text = "All zones", selected = true, onClick = ... },      -- the chosen one, with a check at its end
+		{ text = "Kalimdor", items = function() return { ... } end },   -- opens these in a second column beside it
 	})
-	menu:Open(anchor, "BOTTOMRIGHT")   -- under the anchor, its right edges lined up ("BOTTOMLEFT": left edges)
+	menu:Open(anchor, "BOTTOMRIGHT")   -- under the anchor, its right edges lined up ("BOTTOMLEFT": the left ones)
 	menu:Toggle(anchor, side, items)   -- the same, or closes it when it is open from that anchor
-	menu:OpenAtCursor(items)           -- a right-click menu at the mouse
 
-A click on an item closes the menu (keepOpen = true on the item keeps it open, for ticks you set several of).
-keep (optional) lists frames a click on which leaves the menu alone: the button that opened it, so that button can
-close it again as a toggle. Widget.CreateMenuItem(menu) makes one line for menus that lay out their own (Dropdown).
+keep: what a click on leaves the menu open: the button that opens it, which closes it itself. maxRows: a column with more
+lines than this scrolls. An item with a check box changes its own `check` and is drawn again after its onClick.
 ]]
 
 local QM = select(2, ...).UI
-local ipairs, max = ipairs, math.max
+local ipairs, max, min, type = ipairs, math.max, math.min, type
 local Widget = QM.Widget
 local COLORS = Widget.COLORS
 local Menu = Widget.Register("Menu")
 
-Widget.MENU_ROW = Widget.SPACE.s24 -- a Menu Item
-Widget.MENU_PAD = Widget.SPACE.s4 -- the items sit this far inside the menu's outline
-local ITEM_PAD = Widget.SPACE.s10
-local TICK_SIZE = 12
-local SEPARATOR = 5 -- a separator line's height: the rule in the middle
+Widget.MENU_WIDTH, Widget.MENU_WIDE = 216, 280
+local ROW, PAD, ITEM_PAD, WORD_GAP = 32, Widget.SPACE.s4 + Widget.LINE, Widget.SPACE.s12, Widget.SPACE.s8
+local DIVIDER, DIVIDER_INSET = 9, Widget.SPACE.s8 -- 4 over and under the line
+local COLUMN_GAP, OFF = Widget.SPACE.s24, Widget.SPACE.s4
+local CHECK = 18
+
+---------------------------------------------------------------------------------------------------------------------
+-- One line
+---------------------------------------------------------------------------------------------------------------------
+
+local function ApplyItem(item, colors)
+	Widget.PaintSlices(item.fill, colors.fill)
+	Widget.SetTextColor(item.text, colors.content)
+	Widget.SetColor(item.mark, colors.mark)
+end
 
 local function PaintItem(item)
-	local lit = item.hovered and item:IsEnabled() and not item.isTitle
-	Widget.ShowSlices(item.face, lit and true or false)
+	local info = item.info
+	if not info then
+		return
+	end
+	local content = info.selected and COLORS.onSecondaryContainer or info.title and COLORS.onSurfaceVariant or COLORS.onSurface
+	local fill = info.selected and COLORS.secondaryContainer or Widget.WithAlpha(content, 0)
+	local amount = Widget.StateAmount(item)
+	if item.open and amount == 0 then
+		amount = Widget.OPACITY.hover -- its column is the one beside it
+	end
+	Widget.FadeColors(item, { content = content, fill = Widget.Lit(fill, content, amount),
+		mark = info.selected and content or COLORS.onSurfaceVariant }, ApplyItem)
 end
 
 local function OnItemEnter(item)
 	item.hovered = true
 	item:Paint()
-	if item.OnHover then
-		item:OnHover()
+	if item.column == 1 then
+		item.menu:OpenColumn(item.info)
 	end
-end
-
-local function OnItemLeave(item)
-	item.hovered = false
-	item:Paint()
-	GameTooltip:Hide()
-end
-
--- One Menu Item on `menu`: item.text (the label), item.tick (the Accent tick, hidden), item.note (Muted, right).
-function Widget.CreateMenuItem(menu)
-	local item = CreateFrame("Button", nil, menu)
-	item:SetHeight(Widget.MENU_ROW)
-	item.face = Widget.AddRound(item, "BACKGROUND", 0, Widget.SMALL_RADIUS)
-	Widget.PaintSlices(item.face, COLORS.hover)
-	Widget.ShowSlices(item.face, false)
-	item.text = Widget.CreateText(item, "TheQuestOneFontBody")
-	item.text:SetPoint("LEFT", ITEM_PAD, 0)
-	item.text:SetPoint("RIGHT", -(ITEM_PAD + TICK_SIZE + Widget.SPACE.s6), 0)
-	item.tick = Widget.CreateTexture(item, "OVERLAY", 0, Widget.CHECK)
-	item.tick:SetSize(TICK_SIZE, TICK_SIZE)
-	item.tick:SetPoint("RIGHT", -ITEM_PAD, 0)
-	Widget.SetColor(item.tick, COLORS.accent)
-	item.tick:Hide()
-	item.note = Widget.CreateText(item, "TheQuestOneFontSmall", "RIGHT")
-	item.note:SetPoint("RIGHT", -ITEM_PAD, 0)
-	item:SetScript("OnEnter", OnItemEnter)
-	item:SetScript("OnLeave", OnItemLeave)
-	item.Paint = PaintItem
-	return item
-end
-
-function Menu:Init(width, keep)
-	self:SetWidth(width)
-	self:SetFrameStrata("DIALOG")
-	self:EnableMouse(true)
-	Widget.SetPopup(self) -- Fill in a round 1 px Card Border, with the popup shadow
-	self.items, self.separators = {}, {}
-	self:Hide()
-	Widget.HideOnClickOutside(self, keep)
 end
 
 local function OnItemClick(item)
-	local info = item.info
-	local menu = item:GetParent()
-	if not info.keepOpen then
+	local info, menu = item.info, item.menu
+	if info.items then
+		return
+	end
+	if info.check == nil then
 		menu:Hide()
-	end
-	if info.onClick then
-		info.onClick(info, item)
-	end
-	if info.keepOpen and menu:IsShown() and menu.itemList then
-		menu:SetItems(menu.itemList) -- show the new ticks
+		info.onClick(info)
+	else
+		info.check = not info.check
+		info.onClick(info)
+		menu:Refresh()
 	end
 end
 
--- Fills the menu with `items` (see the top of the file) and sizes it to them.
-function Menu:SetItems(items)
-	self.itemList = items
-	local y, used, separators = Widget.MENU_PAD, 0, 0
-	for _, info in ipairs(items) do
+local function CreateItem(menu, column)
+	local item = CreateFrame("Button", nil, column)
+	item:SetHeight(ROW)
+	item.menu, item.column = menu, column.number
+	item.fill = Widget.AddRound(item, "BACKGROUND", 0, Widget.RADIUS.menu)
+	item.text = Widget.CreateText(item)
+	item.mark = Widget.CreateIcon(item)
+	item.mark:SetPoint("RIGHT", -ITEM_PAD, 0)
+	item.Paint = PaintItem
+	Widget.PaintOnStateChange(item)
+	item:SetScript("OnEnter", OnItemEnter)
+	item:SetScript("OnClick", OnItemClick)
+	return item
+end
+
+local function FillItem(item, info)
+	if item.info ~= info then
+		Widget.ForgetColors(item)
+	end
+	item.info = info
+	local x, right = ITEM_PAD, ITEM_PAD
+	if info.check ~= nil and not item.check then
+		item.check = Widget.CreateCheck(item)
+		item.check:SetPoint("LEFT", ITEM_PAD, 0)
+	end
+	if item.check then
+		item.check:SetShown(info.check ~= nil)
+		item.check:SetOn(info.check == true)
+	end
+	if info.check ~= nil then
+		x = x + CHECK + WORD_GAP
+	end
+	item.mark:SetShown(info.selected or info.items ~= nil)
+	if info.selected or info.items then
+		Widget.SetIcon(item.mark, info.items and "right" or "check")
+		right = right + Widget.ICON_SIZE + WORD_GAP
+	end
+	item.text:SetFontObject(info.title and "TheQuestOneFontLabel" or "TheQuestOneFontBody")
+	item.text:SetPoint("LEFT", x, 0)
+	item.text:SetPoint("RIGHT", -right, 0)
+	item.text:SetText(info.title or info.text)
+	item.open = info.items ~= nil and item.menu.openItem == info
+	item:EnableMouse(not info.title)
+	item:Paint()
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- A column of them
+---------------------------------------------------------------------------------------------------------------------
+
+local function HeightOf(info)
+	return info.separator and DIVIDER or ROW
+end
+
+-- Fills a column from the entry after its offset, as far as its room goes. Returns how tall it is.
+local function FillColumn(column)
+	local y, items, dividers, list = 0, 0, 0, column.list
+	for i = column.offset + 1, #list do
+		local info = list[i]
+		if y + HeightOf(info) > column.room then
+			break
+		end
 		if info.separator then
-			separators = separators + 1
-			local line = self.separators[separators]
+			dividers = dividers + 1
+			local line = column.dividers[dividers]
 			if not line then
-				line = Widget.CreateTexture(self, "ARTWORK")
+				line = Widget.CreateTexture(column, "ARTWORK")
 				line:SetHeight(Widget.LINE)
-				Widget.SetColor(line, COLORS.rule)
-				self.separators[separators] = line
+				Widget.SetColor(line, COLORS.outlineVariant)
+				column.dividers[dividers] = line
 			end
-			line:ClearAllPoints()
-			line:SetPoint("TOPLEFT", Widget.MENU_PAD, -(y + 2))
-			line:SetPoint("TOPRIGHT", -Widget.MENU_PAD, -(y + 2))
+			line:SetPoint("TOPLEFT", DIVIDER_INSET, -(y + 4))
+			line:SetPoint("RIGHT", -DIVIDER_INSET, 0)
 			line:Show()
-			y = y + SEPARATOR
 		else
-			used = used + 1
-			local item = self.items[used]
+			items = items + 1
+			local item = column.items[items]
 			if not item then
-				item = Widget.CreateMenuItem(self)
-				item:SetScript("OnClick", OnItemClick)
-				self.items[used] = item
+				item = CreateItem(column.menu, column)
+				column.items[items] = item
 			end
-			item.info, item.isTitle = info, info.title ~= nil
-			item:ClearAllPoints()
-			item:SetPoint("TOPLEFT", Widget.MENU_PAD, -y)
-			item:SetPoint("RIGHT", self, "RIGHT", -Widget.MENU_PAD, 0)
-			item.text:SetFontObject(info.title and "TheQuestOneFontH2" or "TheQuestOneFontBody") -- titles are H2
-			item.text:SetText(info.title or info.text or "")
-			local color = info.title and COLORS.accent or info.disabled and COLORS.textDisabled
-				or info.danger and COLORS.danger or COLORS.text
-			Widget.SetTextColor(item.text, color)
-			item.tick:SetShown(info.checked == true)
-			item.note:SetText(info.note or "")
-			item:EnableMouse(not info.title)
-			item:SetEnabled(not info.disabled)
-			item.hovered = false
-			item:Paint()
+			item:SetPoint("TOPLEFT", 0, -y)
+			item:SetWidth(column:GetWidth())
+			FillItem(item, info)
 			item:Show()
-			y = y + Widget.MENU_ROW
+		end
+		y = y + HeightOf(info)
+	end
+	for i = items + 1, #column.items do
+		column.items[i]:Hide()
+	end
+	for i = dividers + 1, #column.dividers do
+		column.dividers[i]:Hide()
+	end
+	return y
+end
+
+local function MaxOffset(column)
+	local used = 0
+	for i = #column.list, 1, -1 do
+		used = used + HeightOf(column.list[i])
+		if used > column.room then
+			return i
 		end
 	end
-	for i = used + 1, #self.items do
-		self.items[i]:Hide()
-	end
-	for i = separators + 1, #self.separators do
-		self.separators[i]:Hide()
-	end
-	self:SetHeight(max(y + Widget.MENU_PAD, 2 * Widget.MENU_PAD + Widget.MENU_ROW))
+	return 0
 end
 
--- Shows the menu 4 under `anchor`. side "BOTTOMRIGHT" lines up the right edges, otherwise the left edges.
+local function DrawColumn(column)
+	local last = MaxOffset(column)
+	column.offset = min(column.offset, last)
+	local height = FillColumn(column)
+	column:SetHeight(max(height, ROW))
+	column.bar:Update(column.offset, last, #column.items > 0 and height / (height + last * ROW) or 1)
+	return height
+end
+
+-- Scrolled so that the chosen one shows.
+local function ToSelected(column)
+	column.offset = 0
+	for i, info in ipairs(column.list) do
+		if info.selected then
+			local used = 0
+			for at = i, 1, -1 do
+				used = used + HeightOf(column.list[at])
+				if used > column.room then
+					column.offset = at
+					return
+				end
+			end
+		end
+	end
+end
+
+local function CreateColumn(menu, number, width, room)
+	local column = CreateFrame("Frame", nil, menu)
+	column.menu, column.number, column.room = menu, number, room
+	column.list, column.offset, column.items, column.dividers = {}, 0, {}, {}
+	column:SetWidth(width)
+	column.bar = Widget.CreateScrollBar(column, PAD - Widget.LINE)
+	column:EnableMouseWheel(true)
+	column:SetScript("OnMouseWheel", function(self, delta)
+		self.offset = max(self.offset - delta, 0)
+		DrawColumn(self)
+	end)
+	return column
+end
+
+---------------------------------------------------------------------------------------------------------------------
+
+function Menu:Init(width, opts)
+	self.width, self.room = width - 2 * PAD, (opts.maxRows or 20) * ROW
+	self:SetFrameStrata("DIALOG")
+	self:SetClampedToScreen(true)
+	self:EnableMouse(true)
+	Widget.AddPanel(self, Widget.RADIUS.list, COLORS.surfaceContainer)
+	self.first = CreateColumn(self, 1, self.width, self.room)
+	self.first:SetPoint("TOPLEFT", PAD, -PAD)
+	self:SetWidth(width)
+	self:Hide()
+	Widget.HideOnClickOutside(self, opts.keep)
+end
+
+-- Sizes the menu to its columns. One with a second column is as tall as maxRows, whatever that column has.
+local function Fit(self)
+	local height = DrawColumn(self.first)
+	local two = self.second and self.second:IsShown()
+	if two then
+		DrawColumn(self.second)
+		height = self.room
+	end
+	self:SetSize(2 * PAD + (two and self.columnWidth * 2 + COLUMN_GAP or self.width), height + 2 * PAD)
+end
+
+function Menu:SetItems(items)
+	self.first.list, self.openItem = items, nil
+	ToSelected(self.first)
+	local open
+	for _, info in ipairs(items) do
+		if info.items and (info.open or not open) then
+			open = info
+		end
+	end
+	if open then
+		if not self.second then
+			self.columnWidth = Widget.MENU_WIDTH
+			self.first:SetWidth(self.columnWidth)
+			self.second = CreateColumn(self, 2, self.columnWidth, self.room)
+			self.second:SetPoint("TOPLEFT", self.first, "TOPRIGHT", COLUMN_GAP, 0)
+		end
+		self:OpenColumn(open)
+	end
+	if self.second then
+		self.second:SetShown(open ~= nil)
+	end
+	Fit(self)
+end
+
+-- Shows what an item of the first column has, in the second.
+function Menu:OpenColumn(info)
+	if not info.items or self.openItem == info then
+		return
+	end
+	self.openItem = info
+	self.second.list = type(info.items) == "function" and info.items() or info.items
+	ToSelected(self.second)
+	Fit(self)
+end
+
+function Menu:Refresh()
+	if self:IsShown() then
+		Fit(self)
+	end
+end
+
 function Menu:Open(anchor, side)
 	self:ClearAllPoints()
 	if side == "BOTTOMRIGHT" then
-		self:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -Widget.MENU_PAD)
+		self:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -OFF)
 	else
-		self:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -Widget.MENU_PAD)
+		self:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -OFF)
 	end
 	self:Show()
 end
 
--- Shows the menu with its top left corner at the mouse (a right-click menu), kept on the screen.
-function Menu:OpenAtCursor(items)
-	if items then
-		self:SetItems(items)
-	end
-	local x, y = GetCursorPosition()
-	local scale = self:GetEffectiveScale()
-	self.anchor = nil
-	self:SetClampedToScreen(true)
-	self:ClearAllPoints()
-	self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / scale, y / scale)
-	self:Show()
-end
-
--- Opens the menu, or closes it when it is already open from the same anchor (a toolbar button's toggle).
 function Menu:Toggle(anchor, side, items)
 	if self:IsShown() and self.anchor == anchor then
 		self:Hide()

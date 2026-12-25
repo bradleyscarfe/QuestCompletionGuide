@@ -4,6 +4,7 @@ the list or on a map pin sets it there instead. ]]--
 local _, QCG = ...
 if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
 
+local Widget = QCG.UI.Widget
 local ARRIVED_YARDS = 10
 local atan2, sqrt, pi = math.atan2, math.sqrt, math.pi
 
@@ -158,16 +159,15 @@ function QCG:Heading()
     local tc, tn, tw = self:WorldPos(target.map, target.x, target.y)
     if edge then tc, tn, tw = edge.cont, edge.north, edge.west end -- to the area, not to one place in it
     local yards = self:Yards(pc, pn, pw, tc, tn, tw)
-    local name = target.source ~= "guide" and target.title or nil
-    if not yards then return "compass", nil, nil, tc and "On another continent" or "Not known where", name end
+    if not yards then return "compass", nil, nil, tc and "On another continent" or "Not known where" end
     if yards <= ARRIVED_YARDS and not edge then
-        if name then -- your own waypoint has done its work
+        if target.source ~= "guide" then -- your own waypoint has done its work
             self:ClearTarget()
             self:UpdateGuideTarget()
         end
         return
     end
-    return "compass", yards, atan2(tw - pw, tn - pn), nil, name
+    return "compass", yards, atan2(tw - pw, tn - pn)
 end
 
 ---------------------------------------------------------------------- the target
@@ -214,22 +214,23 @@ function TargetPin:OnAcquired(t)
     self:UseFrameLevelType("PIN_FRAME_LEVEL_AREA_POI", 1)
     self:SetScalingLimits(1, 1.0, 1.2)
     self:SetPosition(t.x / 100, t.y / 100)
-    QCG.DrawBadge(self, "goto", 24, true)
+    QCG.DrawBadge(self, "goto", true)
 end
 
 function TargetPin:OnMouseEnter()
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(self.target.title, 1, 1, 1)
-    if self.target.sub ~= "" then GameTooltip:AddLine(self.target.sub, 1, 0.82, 0) end
-    if self.target.source ~= "guide" then GameTooltip:AddLine("Click to drop this waypoint", 0.6, 0.6, 0.6) end
-    GameTooltip:Show()
+    local tip = Widget.Tip
+    tip:Start(self, "beside")
+    tip:Title(self.target.title)
+    if self.target.sub ~= "" then tip:Text(self.target.sub) end
+    if self.target.source ~= "guide" then tip:Hint("Click: drop this waypoint") end
+    tip:Show()
 end
 
-function TargetPin:OnMouseLeave() GameTooltip:Hide() end
+function TargetPin:OnMouseLeave() Widget.HideTip() end
 
 function TargetPin:OnMouseClickAction(button)
     if button ~= "LeftButton" or self.target.source == "guide" then return end
-    GameTooltip:Hide()
+    Widget.HideTip()
     QCG:ClearTarget()
     QCG:UpdateGuideTarget()
 end

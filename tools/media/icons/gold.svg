@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <g id="gold" fill="#fff">
-    <g id="gold-stack-tall"><rect x="2" y="4.5" width="9.5" height="3.25" rx="1.25"/><rect x="2" y="9.25" width="9.5" height="3.25" rx="1.25"/><rect x="2" y="14" width="9.5" height="3.25" rx="1.25"/><rect x="2" y="18.75" width="9.5" height="3.25" rx="1.25"/></g>
-    <g id="gold-stack-low"><rect x="13" y="14" width="9" height="3.25" rx="1.25"/><rect x="13" y="18.75" width="9" height="3.25" rx="1.25"/></g>
-  </g>
-</svg>

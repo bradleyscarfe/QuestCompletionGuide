@@ -1,68 +1,59 @@
--- A copy of Quartermaster's Widgets/List.lua, made by tools/sync_widgets.py: change it there.
 --[[
-List: the one scrolling list in QM. Its rows are made once, with the list, and refilled as it scrolls. Table,
-ItemList and TileList are built on it.
+List: a long list that scrolls. Its lines are made once and filled again as it scrolls, so it can have thousands. Table.lua
+builds on it.
 
 	local list = Widget.List:New(parent, {
-		width = 400, height = 300,        -- or numRows instead of height: the list is as tall as that many rows
-		rowHeight = 40,
-		createRow = function(row, index) ... end,   -- once per row (a Button): add its parts
-		updateRow = function(row, entry) ... end,   -- each refresh: fill it (row.entry); entry nil = the row is not used
+		width = 400, height = 300, rowHeight = 36,
+		createRow = function(row) ... end,         -- once per line (a Button): add its parts
+		updateRow = function(row, entry) ... end,  -- each time it shows another entry (row.entry)
 		-- optional:
-		card = true,              -- a box round the whole list (Card.lua), always as tall as the list: rows inside its outline
-		cards = true,             -- no box: each row is a card of its own (the caller draws it), 8 apart (rowGap), and each
-		                          -- heading a bar over its section
-		boxes = true,             -- each heading a bar over its section, whose rows stand in a box of their own
-		rowGap = 8,               -- between rows (0, or TILE_GAP with cards); entry.gap: another gap over that entry
-		header = true,            -- room for a table header at the top (list.header)
-		headings = true,          -- some entries are headings (below): bars, or a table's group rows when it has a header;
-		                          -- onHeadingMenu(heading, entry) (right-click)
-		entryHeight = function(entry) ... end,   -- an entry's own height; minRowHeight: the lowest of them
-		step = 3,                 -- entries one turn of the mouse wheel scrolls
-		updateHeading = function(heading, entry) end, createHeading = function(heading) end,
+		rowGap = 2,         -- between lines
+		top = 32,           -- room kept over them
+		under = 16,         -- room under the last one, once scrolled to the end
+		headings = true,    -- some entries are headings (below)
+		step = 3,           -- entries one turn of the mouse wheel scrolls
 	})
 	list:SetEntries(entries, "Nothing here", "A hint")   list.offset = 0   list:Update()
 
-An empty list shows the Empty State (EmptyState.lua): the title and the optional hint given to SetEntries.
+With no entries it says so (the title and the hint given to SetEntries).
 
-Entries are plain tables, in order. A heading is { header = true, key = "bags", title = "Bags", note = "3/16", value = "64s" }:
-clicking it folds the entries under it (list.collapsed[key], or the title when it has no key). Folding and opening
-are animated (Anim.MOVE): the section's rows fade and the entries under it slide up or down. An entry with
-outside = true (a row of buttons under a section) belongs to no section, SECTION_GAP under it; folding the section leaves
-it showing.
-
-Rows go light and dark by turns (row.dark, Row.lua), starting light after each heading. A row with an UpdateColor
-function is painted by it on each refresh.
-
-A list takes the full width it is given; the scroll bar stands outside, in the padding at the right (SCROLL_THUMB_X:
-6 free, then 4 wide).
+Entries are plain tables, in order. A heading is { header = true, key = "log", title = "In your quest log", note = "3" }: a
+click folds the entries under it (list.collapsed[key], or the title when it has no key). They fade, and what is under them
+slides up. Each group is a card: round at its top and its bottom, 8 from the next.
 ]]
 
 local QM = select(2, ...).UI
-local ipairs, floor, min, max, wipe = ipairs, math.floor, math.min, math.max, wipe
+local ipairs, ceil, min, max, wipe = ipairs, math.ceil, math.min, math.max, wipe
 local Widget = QM.Widget
+local COLORS = Widget.COLORS
 local Anim = QM.Anim
 local List = Widget.Register("List")
 
-local LAST = 4 -- a row ending this close to its box's bottom gets the box's round corners
+local HEADING, HEADING_GAP, GROUP_GAP = 40, Widget.SPACE.s2, Widget.SPACE.s8
+local PAD, WORD_GAP = Widget.SPACE.s12, Widget.SPACE.s8
 
 local function FoldKey(entry)
 	return entry.key or entry.title
 end
 
-local function OnHeadingClick(heading, mouseButton)
-	local list = heading:GetParent()
-	local entry = heading.entry
-	if mouseButton == "RightButton" then
-		if list.opts.onHeadingMenu then
-			list.opts.onHeadingMenu(heading, entry)
-		end
-		return
-	end
+---------------------------------------------------------------------------------------------------------------------
+-- Headings
+---------------------------------------------------------------------------------------------------------------------
+
+local function ApplyHeading(heading, colors)
+	Widget.PaintSlices(heading.fill, colors.fill)
+end
+
+local function PaintHeading(heading)
+	Widget.FadeColors(heading, { fill = Widget.Lit(COLORS.surfaceContainerHighest, COLORS.onSurface, Widget.StateAmount(heading)) }, ApplyHeading)
+end
+
+local function OnHeadingClick(heading)
+	local list, entry = heading.list, heading.entry
 	local key = FoldKey(entry)
 	local closing = not list.collapsed[key]
 	list.collapsed[key] = closing or nil
-	-- the section folds (or opens) over Anim.MOVE: its rows fade and the entries under it slide up (or down)
+	-- it folds (or opens) over Anim.MOVE: its lines fade and what is under them slides up (or down)
 	Anim.Stop(list, "fold")
 	list.fold = { key = key, p = closing and 0 or 1 }
 	list:SetEntries(list.entries)
@@ -75,110 +66,103 @@ local function OnHeadingClick(heading, mouseButton)
 	end)
 end
 
+local function CreateHeading(list)
+	local heading = CreateFrame("Button", nil, list.body)
+	heading:SetHeight(HEADING)
+	heading.list = list
+	heading.fill = Widget.AddRound(heading, "BACKGROUND", 0, Widget.RADIUS.list)
+	heading.icon = Widget.CreateIcon(heading, "down")
+	heading.icon:SetPoint("LEFT", PAD, 0)
+	heading.title = Widget.CreateText(heading, "TheQuestOneFontTitle")
+	heading.title:SetPoint("LEFT", heading.icon, "RIGHT", WORD_GAP, 0)
+	heading.note = Widget.CreateText(heading, "TheQuestOneFontSmall")
+	heading.note:SetPoint("LEFT", heading.title, "RIGHT", WORD_GAP, 0)
+	heading.Paint = PaintHeading
+	Widget.PaintOnStateChange(heading)
+	heading:SetScript("OnClick", OnHeadingClick)
+	heading:Paint()
+	return heading
+end
+
+---------------------------------------------------------------------------------------------------------------------
+
 function List:Init(opts)
 	self.opts = opts
-	local inset = (opts.card or opts.boxes) and Widget.OUTLINE or 0
-	local top = (opts.header and Widget.TABLE_HEADER_HEIGHT or 0) + inset
-	local rowHeight, headingHeight = opts.rowHeight, Widget.HEADING_HEIGHT
-	local height = opts.height or top + opts.numRows * rowHeight + inset
-	self.inset, self.top, self.rowHeight = inset, top, rowHeight
-	self.rowGap = opts.rowGap or opts.cards and Widget.TILE_GAP or 0
-	self.room = height - top - inset -- where rows can go
-	self:SetSize(opts.width - Widget.SCROLL_THUMB_ROOM, height)
-	if opts.card then
-		local box = CreateFrame("Frame", nil, self)
-		box:SetAllPoints()
-		box:SetFrameLevel(self:GetFrameLevel())
-		Widget.AddCard(box)
-	end
-	self.boxes = {} -- opts.boxes: the sections' boxes in use
-	self.offset, self.entries, self.visible, self.dark, self.collapsed = 0, {}, {}, {}, {}
-	if opts.header then
-		self.header = Widget.CreateTableHeader(self, inset)
-	end
-	-- as many rows, and headings, as can show at once
-	self.rows = {}
-	for i = 1, floor((self.room + self.rowGap) / ((opts.minRowHeight or rowHeight) + self.rowGap)) do
-		local row = CreateFrame("Button", nil, self)
-		row:SetHeight(rowHeight)
-		row:SetPoint("RIGHT", self, "RIGHT", -inset, 0)
+	self.rowGap = opts.rowGap or HEADING_GAP
+	self.room = opts.height - (opts.top or 0)
+	self:SetSize(opts.width, opts.height)
+	self.offset, self.entries, self.visible, self.collapsed = 0, {}, {}, {}
+	-- the lines are cut off where the list ends
+	self.body = CreateFrame("Frame", nil, self)
+	self.body:SetPoint("TOPLEFT", 0, -(opts.top or 0))
+	self.body:SetSize(opts.width, self.room)
+	self.body:SetClipsChildren(true)
+	-- as many lines, and headings, as can show at once
+	self.rows, self.headings = {}, {}
+	for i = 1, ceil(self.room / (opts.rowHeight + self.rowGap)) + 1 do
+		local row = CreateFrame("Button", nil, self.body)
+		row:SetHeight(opts.rowHeight)
+		row:SetWidth(opts.width)
 		opts.createRow(row, i)
 		row:Hide()
 		self.rows[i] = row
 	end
-	self.headings = {}
-	if opts.headings then
-		for i = 1, floor(self.room / min(headingHeight, rowHeight)) + 1 do
-			local heading = Widget.Heading:New(self, OnHeadingClick, opts.header and "band" or "bar")
-			heading:SetPoint("RIGHT", self, "RIGHT", opts.boxes and 0 or -inset, 0)
-			heading:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-			heading:Hide()
-			if opts.createHeading then
-				opts.createHeading(heading, i)
-			end
-			self.headings[i] = heading
-		end
+	for i = 1, opts.headings and ceil(self.room / HEADING) + 1 or 0 do
+		self.headings[i] = CreateHeading(self)
+		self.headings[i]:SetWidth(opts.width)
+		self.headings[i]:Hide()
 	end
-	self.empty = Widget.EmptyState:New(self)
-	self.empty:ClearAllPoints()
-	self.empty:SetPoint("TOP", 0, -(top + Widget.EmptyState.TOP))
-	self.empty:SetWidth(max(min(opts.width - 48, 360), 120))
-	self.thumb = Widget.CreateThumb(self)
-	local step = opts.step or 3
+	self.empty = Widget.CreateEmpty(self, opts.width)
+	self.empty:SetPoint("TOP", self.body, "TOP")
+	self.bar = Widget.CreateScrollBar(self.body, nil, self)
 	self:EnableMouseWheel(true)
 	self:SetScript("OnMouseWheel", function(_, delta)
-		self.offset = min(max(self.offset - delta * step, 0), self:MaxOffset())
+		self.offset = min(max(self.offset - delta * (opts.step or 3), 0), self:MaxOffset())
 		self:Update()
 	end)
 end
 
 -- The space above an entry (prev: the entry above it, nil for the top one).
 local function Gap(list, entry, prev)
-	if not prev then
-		return 0
-	elseif list.opts.header then -- a table: its rows and group rows touch
-		return 0
-	elseif entry.header or entry.outside then
-		return Widget.SECTION_GAP + (list.opts.boxes and not prev.header and Widget.OUTLINE or 0)
-	elseif prev.header then
-		return Widget.HEADING_SPACE + (list.opts.boxes and Widget.OUTLINE or 0)
-	end
-	return entry.gap or list.rowGap
+	return not prev and 0 or entry.header and GROUP_GAP or prev.header and HEADING_GAP or list.rowGap
 end
 
 local function Height(list, entry)
-	if entry.header then
-		return Widget.HEADING_HEIGHT
-	end
-	return list.opts.entryHeight and list.opts.entryHeight(entry) or list.rowHeight
+	return entry.header and HEADING or list.opts.rowHeight
 end
 
--- The entries not hidden under a folded heading, in order, and which of them are dark rows.
+-- The entries not hidden under a folded heading, in order.
 local function Unfolded(list)
-	local shown, dark = wipe(list.visible), wipe(list.dark)
-	local folded, rows = false, 0
+	local shown, folded = wipe(list.visible), false
 	for _, entry in ipairs(list.entries) do
 		if entry.header then
 			local key = FoldKey(entry)
-			-- a section folding or opening keeps its rows until the animation ends
+			-- a group folding or opening keeps its lines until the animation ends
 			folded = list.collapsed[key] and not (list.fold and list.fold.key == key)
 			shown[#shown + 1] = entry
-			rows = 0
-		elseif not folded or entry.outside then
+		elseif not folded then
 			shown[#shown + 1] = entry
-			dark[#shown] = rows % 2 == 1
-			rows = rows + 1
 		end
 	end
 end
 
 -- The first entry that still lets the last one show.
 function List:MaxOffset()
-	local shown, used = self.visible, 0
+	local shown, used, room = self.visible, 0, self.room
 	for i = #shown, 1, -1 do
 		used = used + Height(self, shown[i])
-		if used > self.room then
+		if used > room then
 			return i
+		end
+		if i == #shown then -- there is something to scroll, or the room under the last one isn't needed
+			local all = 0
+			for at, entry in ipairs(shown) do
+				all = all + Gap(self, entry, shown[at - 1]) + Height(self, entry)
+			end
+			if all <= room then
+				return 0
+			end
+			used = used + (self.opts.under or 0)
 		end
 		used = used + Gap(self, shown[i], shown[i - 1])
 	end
@@ -196,50 +180,17 @@ function List:SetEntries(entries, emptyText, emptyNote)
 	self:Update()
 end
 
--- opts.boxes: the box round the rows from `first` to `last` (frames), between their top and bottom.
-local function PlaceBox(list, index, first, last, top, bottom)
-	local box = list.boxes[index]
-	if not box then
-		box = CreateFrame("Frame", nil, list)
-		box:SetFrameLevel(list:GetFrameLevel())
-		Widget.AddCard(box)
-		list.boxes[index] = box
-	end
-	box:ClearAllPoints()
-	box:SetPoint("TOPLEFT", 0, Widget.OUTLINE - top)
-	box:SetPoint("BOTTOMRIGHT", list, "TOPRIGHT", 0, -bottom - Widget.OUTLINE)
-	box:Show()
-	if first == last then
-		Widget.SetRowEnds(first, true, true)
-	else
-		Widget.SetRowEnds(first, true, false)
-		Widget.SetRowEnds(last, false, true)
-	end
-end
-
 function List:Update()
-	local opts, shown = self.opts, self.visible
-	local y, bottom = self.top, self.top + self.room
-	local rowCount, headingCount = 0, 0
-	if opts.boxes then -- the list's own edge is no outline: a heading starts right at it, a row the box's outline in
-		y = shown[self.offset + 1] and shown[self.offset + 1].header and 0 or y
-	end
-	local boxCount, boxFirst, boxLast, boxTop, boxBottom = 0, nil, nil, 0, 0
-	local function EndBox()
-		if boxFirst then
-			boxCount = boxCount + 1
-			PlaceBox(self, boxCount, boxFirst, boxLast, boxTop, boxBottom)
-			boxFirst = nil
-		end
-	end
-	-- a folding section (self.fold): its rows show only above the cut, which moves up as p goes from 0 (open) to 1
-	local fold, section, foldFull, foldStart, foldY = self.fold, nil, 0, nil, nil
+	local opts, shown, room = self.opts, self.visible, self.room
+	local y, rowCount, headingCount = 0, 0, 0
+	-- a folding group (self.fold): its lines show only above the cut, which moves up as p goes from 0 (open) to 1
+	local fold, group, foldFull, foldStart, foldY = self.fold, nil, 0, nil, nil
 	if fold then
 		local current
 		for i, entry in ipairs(shown) do
 			if entry.header then
 				current = FoldKey(entry)
-			elseif current == fold.key and not entry.outside then
+			elseif current == fold.key then
 				foldFull = foldFull + Gap(self, entry, shown[i - 1]) + Height(self, entry)
 			end
 		end
@@ -247,11 +198,11 @@ function List:Update()
 	for i = self.offset + 1, #shown do
 		local entry = shown[i]
 		if entry.header then
-			section = FoldKey(entry)
+			group = FoldKey(entry)
 		end
 		local height = Height(self, entry)
 		local gap = i > self.offset + 1 and Gap(self, entry, shown[i - 1]) or 0
-		local folding = fold and not entry.header and not entry.outside and section == fold.key
+		local folding = fold and not entry.header and group == fold.key
 		if folding then
 			if not foldStart then
 				foldStart, foldY = y, y
@@ -262,69 +213,77 @@ function List:Update()
 		local top = (folding and foldY or y) + gap
 		local cut = folding and foldStart + foldFull * (1 - fold.p)
 		local hidden = folding and top + height > cut + 0.5
-		if not hidden and top + height > bottom then
+		if not hidden and top >= room then
 			break
 		end
 		if folding then
 			foldY = top + height
-			y = cut -- the entries under the section slide with the cut
+			y = cut -- what is under the group slides with the cut
 		else
 			y = top + height
 		end
+		local alone = not shown[i + 1] or shown[i + 1].header -- the last of its group
 		local frame
 		if entry.header then
-			EndBox()
 			headingCount = headingCount + 1
 			frame = self.headings[headingCount]
-			frame:SetText(entry.title, entry.note, entry.value)
-			frame:SetExpanded(not self.collapsed[FoldKey(entry)])
 			frame.entry = entry
-			if opts.updateHeading then
-				opts.updateHeading(frame, entry)
-			end
-		elseif not hidden then
+			frame.title:SetText(entry.title)
+			frame.note:SetText(entry.note or "")
+			Widget.SetIcon(frame.icon, self.collapsed[FoldKey(entry)] and "right" or "down")
+			Widget.SetRoundCorners(frame.fill, true, alone)
+		elseif not hidden and self.rows[rowCount + 1] then
 			rowCount = rowCount + 1
 			frame = self.rows[rowCount]
-			frame:SetHeight(height)
-			if frame.entry ~= entry or frame.dark ~= self.dark[i] then
-				-- another entry than it showed: its colours change at once, not in a fade
-				frame.paintTarget, frame.paintedColors = nil, nil
+			if frame.entry ~= entry then -- another than it showed: its colours change at once
+				Widget.ForgetColors(frame)
 			end
-			frame.entry, frame.dark = entry, self.dark[i]
+			frame.entry = entry
 			opts.updateRow(frame, entry)
-			if frame.UpdateColor then
-				frame:UpdateColor()
+			if frame.SetEnds then
+				frame:SetEnds(i == 1, alone)
+				frame:Paint()
 			end
 		end
 		if frame then
-			frame:SetPoint("TOPLEFT", opts.boxes and entry.header and 0 or self.inset, -top)
+			frame:SetPoint("TOPLEFT", 0, -top)
 			frame:SetAlpha(folding and 1 - fold.p or 1)
-			if opts.card and frame.endFill then
-				Widget.SetRowEnds(frame, not opts.header and top == self.top, bottom - top - height < LAST)
-			elseif opts.boxes and not entry.header then
-				if not boxFirst then
-					boxFirst, boxTop = frame, top
-				end
-				Widget.SetRowEnds(frame, false, false)
-				boxLast, boxBottom = frame, top + height
-			end
 			frame:Show()
 		end
 	end
-	EndBox()
-	for i = boxCount + 1, #self.boxes do
-		self.boxes[i]:Hide()
-	end
 	for i = rowCount + 1, #self.rows do
-		local row = self.rows[i]
-		row.entry = nil
-		opts.updateRow(row, nil)
-		row:Hide()
+		self.rows[i].entry = nil
+		self.rows[i]:Hide()
 	end
 	for i = headingCount + 1, #self.headings do
 		self.headings[i].entry = nil
 		self.headings[i]:Hide()
 	end
-	Widget.UpdateThumb(self.thumb, self, 0, self:GetHeight(), self.offset, self:MaxOffset(), rowCount + headingCount,
-		#shown, opts.thumbX or Widget.SCROLL_THUMB_X)
+	self.bar:Update(self.offset, self:MaxOffset(), (rowCount + headingCount) / max(#shown, 1))
+end
+
+---------------------------------------------------------------------------------------------------------------------
+-- What stands where there is nothing to list
+---------------------------------------------------------------------------------------------------------------------
+
+local EMPTY_HEIGHT, EMPTY_WIDTH, EMPTY_GAP = 240, 400, Widget.SPACE.s4
+
+local function SetEmpty(empty, title, note)
+	empty.title:SetText(title or "")
+	empty.note:SetText(note or "")
+	local words = 24 + EMPTY_GAP + Widget.TextHeight(empty.note)
+	empty.title:ClearAllPoints()
+	empty.title:SetPoint("TOP", 0, -((EMPTY_HEIGHT - words) / 2 + 4))
+end
+
+function Widget.CreateEmpty(parent, width)
+	local empty = CreateFrame("Frame", nil, parent)
+	empty:SetSize(width, EMPTY_HEIGHT)
+	empty.title = Widget.CreateText(empty, "TheQuestOneFontTitle", "CENTER")
+	empty.note = Widget.Wrap(Widget.CreateText(empty, "TheQuestOneFontBody", "CENTER", COLORS.onSurfaceVariant), "TheQuestOneFontBody")
+	empty.note:SetWidth(min(width - 2 * Widget.PAD, EMPTY_WIDTH))
+	empty.note:SetPoint("TOP", empty.title, "BOTTOM", 0, -(4 + EMPTY_GAP + 3))
+	empty.SetText = SetEmpty
+	empty:Hide()
+	return empty
 end

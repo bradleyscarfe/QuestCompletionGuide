@@ -10,11 +10,10 @@ local QUEST_LABEL = 1 -- Enum.GossipOptionRecFlags.QuestLabelPrepend: the game m
 local TAXI_ICON = 132057 -- Interface/GossipFrame/TaxiGossipIcon
 
 QCG.AUTOMATION = {
-    { key = "accept", label = "Accept quests", tip = "Takes the quests that are steps of the guide you have open, now or later on. Not one of several to choose from, until you pick it." },
-    { key = "turnin", label = "Turn in quests", tip = "Hands in what is ready and a step of the guide you have open, now or later on. Not a repeatable quest, one that costs money, or one that has to stay in your log for another quest." },
-    { key = "reward", label = "Choose the reward", tip = "While turning in quests: the biggest upgrade for you by item level, or if there is none, what sells for the most. "
-        .. "It can't be undone. A line in the chat says what was taken." },
-    { key = "gossip", label = "Go through gossip", tip = "Picks what to say when there is only one thing to say, or only one for a quest. Not in dungeons, where it can start a fight." },
+    { key = "accept", label = "Accept quests", tip = "Takes the quests that are steps of the guide you have open." },
+    { key = "turnin", label = "Turn in quests", tip = "Hands in what is ready and a step of the guide." },
+    { key = "reward", label = "Choose the reward", tip = "The biggest upgrade for you by item level, or what sells for the most. It can't be undone." },
+    { key = "gossip", label = "Go through gossip", tip = "Picks what to say when there is only one thing to say. Not in dungeons." },
     { key = "flight", label = "Take flights", tip = "At a flight master, flies to where the guide goes next." },
 }
 

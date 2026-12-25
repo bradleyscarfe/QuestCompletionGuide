@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <g id="columns" fill="#fff">
-    <g id="columns-header"><rect x="2" y="3" width="20" height="4.5" rx="1"/></g>
-    <g id="columns-columns"><rect x="2" y="9" width="5.5" height="12" rx="1"/><rect x="9.25" y="9" width="5.5" height="12" rx="1"/><rect x="16.5" y="9" width="5.5" height="12" rx="1"/></g>
-  </g>
-</svg>

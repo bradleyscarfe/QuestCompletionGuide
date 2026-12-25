@@ -32,11 +32,13 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   Click a tab to go on with that guide: the route, the maps, the compass and the automation all go by the tab you are on.
   The X on a tab closes it, and so does a middle-click. When they don't all fit, the arrow after the tabs lists every one.
 - `/quest quests` opens the quest list, the first page of the settings window. It is only for looking: every quest your character can ever do, completed ones too. It
-  follows the zone you are in; the zone field picks another zone or "All zones". Hover a quest for where it starts, what it
-  needs, its chain, quest items and rewards. Click it for a waypoint to the giver. Its search and filters change nothing in the guide.
+  follows the zone you are in; the zone field picks another zone or "All zones". Click "Level" or "Quest" to sort it. Hover a
+  quest for where it starts, what it needs, its chain, quest items and rewards. Click it for a waypoint to the giver. Its
+  search, and what its last button lets it show, change nothing in the guide.
 - `/quest options` opens the settings, in the same window: the menu at its left has the quest list, the options of your
   guide, the quest types for the guide and the maps (dungeon, raid, class, profession, seasonal, PvP, repeatable), the
-  automation, the compass with the radar, and the maps. The button beside its X opens the guide setup, which has
+  automation, the compass with the radar, the maps, and whether the windows are dark or light (that loads the interface
+  again). A click anywhere on a setting's line turns its switch. The button beside its X opens the guide setup, which has
   one for the quest list and one for the settings, and so has the guide: the first icon under its tabs.
 - Automation, each its own switch in the settings; hold Shift while you talk to someone to do it yourself:
   - Accept quests: those that are steps of the guide you have open, now or later on. Not one of several to choose from
@@ -54,9 +56,9 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   the next person are a step beside that one, "On the way" or "While you're here"; what isn't
   finished by the time the route leaves those mobs becomes a step of its own.
 - The world map and the minimap show the current step, with what is on the way or to do while you're there, and
-  nothing of the steps after it: the area to search, with the guide's icon in a tan circle, or only the circle where
-  one person, mob or object is. The circle is where the game itself has the quest. What is on the way has a navy circle
-  and a lighter area; the compass and the radar go by the step itself. A rare or a place to discover shows only when the
+  nothing of the steps after it: the area to search in see-through gold, with the guide's icon in a gold circle, or only the
+  circle where one person, mob or object is. The circle is where the game itself has the quest. What is on the way has a dark
+  circle (white in light) and a fainter area; the compass and the radar go by the step itself. A rare or a place to discover shows only when the
   step has it, a rare with the way it patrols. Point at one for what to do there; click for a waypoint.
   "Current step" in the settings (or `/quest area`) turns it off.
 - Uncovering the zone's map and checking for its rares are steps too, "Discover Skull Rock" and "Look for
@@ -110,7 +112,7 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - A compass at the top of the screen points to the current step, with its distance; its card turns with
   you, so straight ahead is up. To an area it points to the nearest side of it, and inside the area the
   maps show it becomes a radar. What the step is after that comes near you is listed under it with its
-  portrait: anything with a nameplate, what you target or point at, things you can interact with, and
+  portrait and how near it is: anything with a nameplate, what you target or point at, things you can interact with, and
   rares the game marks on the minimap. It finds mobs by their nameplates, so it keeps enemy
   nameplates on, as far as the game lets them reach, from when you log in (in the settings; turning it off puts them
   back as you had them). The five nearest are listed, nearest first, until they are dead or out of
@@ -121,8 +123,8 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 - Click a line that names an NPC or mobs to target the nearest of them. On a later step, with
   nobody near, the compass points there instead. Right-click a line to point the compass there.
   In combat the game doesn't allow targeting from the lines.
-- Buttons along the bottom of the guide use the step's quest items, and items that start a
-  quest. In combat they work but can't change, so the bar and the window's size catch up when
+- Buttons at the end of the guide use the step's quest items, and items that start a
+  quest. When the guide is longer than its window they stay at the bottom while the rest scrolls. In combat they work but can't change, so the bar and the window's size catch up when
   the fight is over.
 - Travel is a step too: where a flight, boat, zeppelin or the tram beats walking,
   the guide adds it, from the flight point nearest you to the one nearest the next
@@ -144,37 +146,36 @@ on the calendar. When you talk to a quest giver and a quest isn't on offer, it i
 hidden too, until it is offered, your next level or `/quest sync`. In the guide, a quest whose prerequisite you can't take yet is
 left out too; it shows up once you can.
 
-Quest status: available (tan), in your log (white), not yet (grey: a
-prerequisite or level is missing), missed (red: a breadcrumb you skipped, or a
-quest closed by another one you took), completed (green).
+In the quest list a zone's quests are grouped by how far you are with them: in your quest log, available, waiting on another
+quest, can't be taken yet, can no longer be done (a breadcrumb you skipped, or a quest closed by another one you took; off
+until you let the list show them) and completed. The first two have normal text, the others quieter text.
 
 ## Status
 
 - [x] Step 1: quest database (`Data/`, built by `tools/build_db.py`)
 - [x] Step 2: list and map views (first version, in testing)
 - [x] Step 3: completion guide (in testing)
-- [x] Step 4: Quartermaster widgets
+- [x] Step 4: windows and widgets
 
 See `docs/data-sources.md` for where the data comes from and
 `docs/data-report.md` for coverage and every disagreement between sources.
 
 ## The widgets
 
-The windows are built with Quartermaster's widgets and look, but the two addons stay apart: `Widgets/` is this
-addon's own copy, and it never reads Quartermaster in game. To bring over a newer version:
+The windows are built with widgets of their own, in `Widgets/`: windows, lists, tables, switches, menus, tooltips. They are
+written by hand; each file says at its top how it is used. `Widgets/Config.lua` has the colours, for dark and for light, the
+fonts and their sizes. `UI.lua` holds the little the widgets need from their addon. Colours are read when something is made,
+so the other set needs a reload.
 
-    python3 tools/sync_widgets.py <Quartermaster's folder> [widget ...]
-
-Don't edit `Widgets/*.lua` by hand. `UI.lua` holds the little the widgets need from their addon. What we have
-otherwise is in `OURS` in that script, first of all that everything here has square corners: there the windows and
-controls are round, and the gold lines in `Gold.tga` with them (`tools/media/square_gold.py` makes them square). The logo is
-this addon's own: `tools/media/make_logo.py`; so is the rares' dragon: `tools/media/make_dragon.py`.
+The pictures are drawn by scripts, all white so the game can colour them: `tools/media/make_look.py` makes the icons (from
+`tools/media/icons`), the corners, circles and fonts, `make_dial.py` the compass and the radar. The logo is
+`make_logo.py`, the rares' dragon `make_dragon.py`.
 
 ## Testing offline
 
 `lua5.1 tools/test/run.lua` loads the addon with a stub WoW API and drives the
 list, tooltips and map pins. `python3 tools/test/preview.py m1452 out.png` draws the guide (add a scenario
-and `TheQuestOneSettings` for the settings and the quest list) to look at without the game.
+and `TheQuestOneSettings` for the settings and the quest list, and `THEME=light` before it for light) to look at without the game.
 `tools/test/formula.lua` checks the route of every guide against the rules above, `tools/test/zones.lua` plays every
 guide to the end, `tools/test/modes.lua` plays the dungeon and levelling guides from level 1 to 60,
 `tools/test/whole.lua` one character through the whole game, `tools/test/tabs.lua` opens, changes between and closes several guides, `tools/test/flights.lua` tries which flight paths you know, and `tools/test/talk.lua` tries the automation with quest
@@ -184,5 +185,5 @@ givers and flight masters; how to run each is at its top.
 
 GPLv3. The quest data is derived in part from QuestieDB by the Questie team
 (GPLv3) and AllTheThings (MIT); see `docs/data-sources.md`.
-Text is set in [Alegreya](Widgets/Media/Fonts/Alegreya-OFL.txt) and [Source Sans](Widgets/Media/Fonts/SourceSans3-OFL.txt),
-used under the SIL Open Font License.
+Text is set in [Roboto, Roboto Mono and Roboto Serif](Widgets/Media/Fonts/Roboto-OFL.txt), used under the SIL Open Font License.
+Most icons are [Material Symbols](https://fonts.google.com/icons) by Google, used under the [Apache License 2.0](tools/media/icons/MaterialSymbols-LICENSE.txt).

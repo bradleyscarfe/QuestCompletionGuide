@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <g id="skip" fill="#fff">
-    <g id="skip-play"><path d="M3 4.25Q3 3 4.04 3.69L15.67 11.45Q16.5 12 15.67 12.55L4.04 20.31Q3 21 3 19.75Z"/></g>
-    <g id="skip-bar"><rect x="17.5" y="3" width="3.5" height="18" rx="1"/></g>
-  </g>
-</svg>

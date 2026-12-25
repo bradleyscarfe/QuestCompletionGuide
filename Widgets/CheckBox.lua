@@ -1,11 +1,11 @@
--- A copy of Quartermaster's Widgets/CheckBox.lua, made by tools/sync_widgets.py: change it there.
 --[[
-CheckBox: every on/off setting. A 16 square well (the field style, its corners 3), filled with the tan gradient and a dark
-tick while on, and its label after it; 28 tall and as wide as the box and label (on the 2 grid). Disabled greys the label and
-the tick and has no tan fill.
+CheckBox: a choice among others: a box of 18, its words after it, and a small line under them if you like. For a setting
+that works at once there is a Switch.
 
-	local box = Widget.CheckBox:New(parent, "Usable only", function(checked) ... end)
-	box:SetChecked(true)   box:SetLabel("C.O.D.")
+	local box = Widget.CheckBox:New(parent, { label = "Group quests", note = "Quests for more than one.", width = 280, onToggle = fn })
+	box:SetChecked(true)
+
+Its box alone, for a menu's lines: Widget.CreateCheck(parent), check:SetOn(true).
 ]]
 
 local QM = select(2, ...).UI
@@ -15,8 +15,38 @@ local COLORS = Widget.COLORS
 local CheckBox = Widget.Register("CheckBox")
 CheckBox.frameType = "Button"
 
-local BOX, RADIUS, LABEL_GAP = 16, 3, Widget.SPACE.s8
-CheckBox.BOX = BOX
+local BOX, EDGE, WORDS_X = 18, 2, 18 + Widget.SPACE.s8
+
+local function SetOn(check, on)
+	Widget.ShowSlices(check.full, on)
+	check.mark:SetShown(on)
+	for _, line in pairs(check.edge) do
+		line:SetShown(not on)
+	end
+end
+
+-- Off it is an outline of 2, on it is full with a check in it.
+function Widget.CreateCheck(parent)
+	local check = CreateFrame("Frame", nil, parent)
+	check:SetSize(BOX, BOX)
+	check.full = Widget.AddRound(check, "BACKGROUND", 0, Widget.RADIUS.menu)
+	Widget.PaintSlices(check.full, COLORS.primary)
+	check.mark = Widget.CreateIcon(check, "check", BOX, COLORS.onPrimary)
+	check.mark:SetPoint("CENTER")
+	check.edge = {}
+	for i, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+		local line = Widget.Line(check, "BACKGROUND", 0, side, i > 2 and EDGE or 0, COLORS.onSurfaceVariant)
+		if i > 2 then
+			line:SetWidth(EDGE)
+		else
+			line:SetHeight(EDGE)
+		end
+		check.edge[i] = line
+	end
+	check.SetOn = SetOn
+	check:SetOn(false)
+	return check
+end
 
 local function OnClick(self)
 	self:SetChecked(not self.checked)
@@ -26,46 +56,32 @@ local function OnClick(self)
 end
 
 local function Paint(self)
-	local enabled = self:IsEnabled()
-	Widget.SetWellState(self.box, enabled and "normal" or "disabled")
-	Widget.SetTextColor(self.label, enabled and COLORS.text or COLORS.textDisabled)
-	local filled = self.checked and enabled
-	Widget.ShowSlices(self.fill, filled)
-	if filled then
-		Widget.PaintSlices(self.box.wellEdge, COLORS.accent)
-	end
-	Widget.SetColor(self.mark, enabled and COLORS.fillDeep or COLORS.textDisabled)
+	self:SetAlpha(self:IsEnabled() and 1 or Widget.OPACITY.off)
 end
 
-function CheckBox:Init(text, onToggle)
-	self:SetHeight(Widget.BUTTON_HEIGHT)
-	self.box = CreateFrame("Frame", nil, self)
-	self.box:SetSize(BOX, BOX)
-	self.box:SetPoint("LEFT")
-	Widget.AddWell(self.box, RADIUS)
-	self.fill = Widget.AddRound(self.box, "BACKGROUND", 2, RADIUS)
-	Widget.PaintSlices(self.fill, COLORS.accent, COLORS.accentDeep)
-	self.mark = Widget.CreateGold(self.box, "ARTWORK", 0, "tick")
-	self.mark:SetPoint("CENTER")
-	self.label = Widget.CreateText(self, "TheQuestOneFontBody")
-	self.label:SetPoint("LEFT", self.box, "RIGHT", LABEL_GAP, 0)
-	self.onToggle = onToggle
+function CheckBox:Init(opts)
+	self.check = Widget.CreateCheck(self)
+	self.check:SetPoint("TOPLEFT", 0, -1)
+	self.label = Widget.CreateText(self)
+	self.label:SetPoint("TOPLEFT", WORDS_X, -3)
+	self.label:SetText(opts.label)
+	local height = 20
+	if opts.note then
+		self.note = Widget.Wrap(Widget.CreateText(self, "TheQuestOneFontSmall"), "TheQuestOneFontSmall")
+		self.note:SetPoint("TOPLEFT", WORDS_X, -(height + 2))
+		self.note:SetWidth(opts.width - WORDS_X)
+		self.note:SetText(opts.note)
+		height = height + Widget.TextHeight(self.note)
+	end
+	self:SetSize(opts.width or WORDS_X + ceil(self.label:GetStringWidth()), height)
+	self.onToggle = opts.onToggle
 	self:SetScript("OnClick", OnClick)
 	self:SetScript("OnEnable", Paint)
 	self:SetScript("OnDisable", Paint)
-	self:SetLabel(text)
 	self:SetChecked(false)
-end
-
--- The label after the box; the check box is as wide as both.
-function CheckBox:SetLabel(text)
-	self.label:SetText(text or "")
-	local labelWidth = text and text ~= "" and self.label:GetStringWidth() + LABEL_GAP or 0
-	self:SetWidth(ceil((BOX + labelWidth) / 2) * 2)
 end
 
 function CheckBox:SetChecked(checked)
 	self.checked = checked and true or false
-	self.mark:SetShown(self.checked)
-	Paint(self)
+	self.check:SetOn(self.checked)
 end

@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <g id="hide" fill="#fff">
-    <g id="hide-eye"><path fill-rule="evenodd" d="M9.02 5.48L11.56 8.02A4 4 0 0 1 12 8A4 4 0 0 1 16 12A4 4 0 0 1 15.98 12.44L19.29 15.75C20.18 14.86 21.02 13.8 21.8 12.6A1.1 1.1 0 0 0 21.8 11.4C19.2 7.4 16 5 12 5C10.95 5 9.96 5.16 9.02 5.48ZM4.71 8.25C3.82 9.14 2.98 10.2 2.2 11.4A1.1 1.1 0 0 0 2.2 12.6C4.8 16.6 8 19 12 19C13.05 19 14.04 18.84 14.98 18.52L12.44 15.98A4 4 0 0 1 12 16A4 4 0 0 1 8 12A4 4 0 0 1 8.02 11.56L4.71 8.25Z"/></g>
-    <g id="hide-pupil"><path fill-rule="evenodd" d=""/></g>
-    <g id="hide-slash"><path d="M3.5 3.5L20.5 20.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
-  </g>
-</svg>

@@ -199,7 +199,7 @@ for n,key in ipairs(keys) do if n%parts==part and (not os.getenv("KEY") or os.ge
           for _,l in ipairs(r.section.lines) do if l.x and l.x.kind=="do" and not l.done then left=left+1 end end
           if r.line.giver or not r.line.x or r.line.x.kind~="do" or left==0 then error("done, but still shown: "..r.line.text) end end end
         -- A section is one thing: talking, or objectives to kill, loot or gather for, or one other thing.
-        for _,r in ipairs(QCG.guideRows) do if r.last then local a
+        for _,r in ipairs(QCG.guideRows) do if r.line then local a
           for _,l in ipairs(r.section.lines) do local y=not l.giver and not l.skip and l.x and l.x.kind and l.x
             if y then a=a or y if y~=a and not QCG.SameAction(a,y) then error("two things in one section: "..QCG:Name(a.qid).." and "..QCG:Name(y.qid)) end end end end end
         -- Of a talk only the next line is highlighted; what is on the way is too.

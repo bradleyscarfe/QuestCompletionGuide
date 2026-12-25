@@ -5,17 +5,20 @@ its quest giver. ]]--
 local _, QCG = ...
 if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
 local Widget = QCG.UI.Widget
-local COLORS, SPACE = Widget.COLORS, Widget.SPACE
+local SPACE = Widget.SPACE
 
 local STATUS_ORDER = { active = 1, available = 2, locked = 3, lowlevel = 4, noskill = 5, needs = 6, offseason = 7, missed = 8, done = 9 }
--- The sections of a zone's list, by status.
-local CARDS = { "In your quest log", "Available", "Waiting on another quest", "Can't be taken yet", "Can't be taken yet", "Can't be taken yet",
+-- The groups of a zone's list, by status.
+local GROUPS = { "In your quest log", "Available", "Waiting on another quest", "Can't be taken yet", "Can't be taken yet", "Can't be taken yet",
     "Can't be taken yet", "Can no longer be done", "Completed" }
+local OPEN = { active = true, available = true } -- you can go and do these: the others are in quiet text
 local CLASS_SORTS = { [-61] = 1, [-81] = 1, [-82] = 1, [-141] = 1, [-161] = 1, [-162] = 1, [-261] = 1, [-262] = 1, [-263] = 1 }
 local PROF_SORTS = { [-24] = 1, [-101] = 1, [-121] = 1, [-181] = 1, [-182] = 1, [-201] = 1, [-264] = 1, [-304] = 1, [-324] = 1 }
 local KALIMDOR, EASTERN_KINGDOMS = 1414, 1415
 
-local window, page, list, searchBox, zoneField, progressText, statusText
+local window, page, list, searchBox, zoneField, note
+local sortBy, sortDown = "level", false
+local progress, message = "", nil -- how many are done, and what a click had to say, which shows in its place for a while
 local groups             -- zone key -> { name, section, quests = {ids} }
 
 ---------------------------------------------------------------------- zone groups
@@ -99,19 +102,23 @@ local function visible(qid, search)
     return shown, status
 end
 
-local function sortQuests(list)
-    table.sort(list, function(a, b)
+local function sortQuests(quests, byStatus)
+    table.sort(quests, function(a, b)
         local sa, sb = STATUS_ORDER[QCG:Status(a)] or 9, STATUS_ORDER[QCG:Status(b)] or 9
-        if sa ~= sb then return sa < sb end
+        if byStatus and GROUPS[sa] ~= GROUPS[sb] then return sa < sb end
+        if sortDown then a, b = b, a end
         local la, lb = QCG:Get(a, "level") or 0, QCG:Get(b, "level") or 0
+        local na, nb = QCG:Name(a), QCG:Name(b)
+        if sortBy == "level" and la ~= lb then return la < lb end
+        if na ~= nb then return na < nb end
         if la ~= lb then return la < lb end
-        return QCG:Name(a) < QCG:Name(b)
+        return a < b
     end)
 end
 
--- Adds a group's shown quests to the entries of the list, as one card or as a card for each status.
+-- Adds a zone's shown quests to the entries of the list, as one group or as a group for each status.
 -- Returns how many of its doable quests are done, and of how many.
-local function addGroup(entries, g, search, oneCard)
+local function addZone(entries, g, search, oneGroup)
     local shown, done, total = {}, 0, 0
     for _, qid in ipairs(g.quests) do
         local ok, status = visible(qid, search)
@@ -123,15 +130,16 @@ local function addGroup(entries, g, search, oneCard)
         if ok then shown[#shown + 1] = qid end
     end
     if #shown > 0 then
-        sortQuests(shown)
+        sortQuests(shown, not oneGroup)
         local head
-        if oneCard then
+        if oneGroup then
             entries[#entries + 1] = { header = true, key = g.key, title = g.name, note = string.format("%d of %d done", done, total) }
         end
         for _, qid in ipairs(shown) do
-            local title = not oneCard and (CARDS[STATUS_ORDER[QCG:Status(qid)] or 9])
+            local title = not oneGroup and GROUPS[STATUS_ORDER[QCG:Status(qid)] or 9]
             if title and not (head and head.title == title) then
-                head = { header = true, title = title, count = 0 }
+                -- what a search finds is not folded away
+                head = { header = true, key = title .. (search and " found" or ""), title = title, count = 0 }
                 entries[#entries + 1] = head
             end
             if head then
@@ -144,33 +152,38 @@ local function addGroup(entries, g, search, oneCard)
     return done, total
 end
 
+local function drawNote() note:SetText(message or progress) end
+
 function QCG:RefreshList()
     if not (page and page:IsShown() and window:IsShown()) then return end
     local db, entries = QCG.db, {}
     local text = searchBox:GetText()
     local search = text ~= "" and text:lower() or nil
-    local key, label, done, total = db.listZone, nil, 0, 0
+    local key, label, here, done, total = db.listZone, nil, false, 0, 0
     if key == "all" then
         local all = {}
         for _, g in pairs(groups) do all[#all + 1] = g end
         table.sort(all, function(a, b) return a.name < b.name end)
         for _, g in ipairs(all) do
-            local d, t = addGroup(entries, g, search, true)
+            local d, t = addZone(entries, g, search, true)
             done, total = done + d, total + t
         end
         label = "All zones"
     else
-        local here = not key or key == "auto"
+        here = not key or key == "auto"
         if here then key = currentKey() end
         local g = key and groups[key]
-        if g then done, total = addGroup(entries, g, search, false) end
-        label = (g and g.name or "No quests here") .. (here and " (here)" or "")
+        if g then done, total = addZone(entries, g, search, false) end
+        label = g and g.name or "No quests here"
+        here = here and g ~= nil
     end
-    zoneField.label:SetText(label)
-    progressText:SetText(total > 0 and string.format("%d of %d quests done", done, total) or "")
+    zoneField:SetText(label, here and "Here" or "")
+    progress = total > 0 and string.format("%d of %d quests done", done, total) or ""
+    drawNote()
+    list:ShowSort(sortBy, sortDown)
     QCG.listView = entries -- for tools/test/run.lua
     list:SetEntries(entries, search and "No quest by that name" or "Nothing left here",
-        search and "Try another name, or pick All zones." or "Pick another zone, or show more with the filters.")
+        search and "Try another name, or pick All zones." or "Pick another zone, or show more of its quests.")
 end
 
 -- Shows a zone: its key, "auto" (where you are) or "all".
@@ -180,112 +193,33 @@ local function showZone(key)
     QCG:RefreshList()
 end
 
----------------------------------------------------------------------- the zone picker
--- Two columns under a field: the kinds of zones, and the zones of the kind the mouse is on.
-local KIND_WIDTH, ZONE_WIDTH, PICKER_ROWS = 176, 240, 14
+---------------------------------------------------------------------- the menus
+QCG.ZONE_ROWS = 13 -- so many lines a menu of zones has at most, before it scrolls
 
--- `chosen()` gives the key that is ticked, `pick(key)` is told which one was clicked. `more`: what can be picked besides
--- the zones, { { text, key } }. Used by the guide setup too.
-function QCG:CreateZonePicker(field, chosen, pick, more)
+-- The items of a menu to pick a zone from: the kinds of zones, each with its zones beside it. `chosen`: the key of the one
+-- it is on; `pick(key)` is told which one was clicked. `more`: what else can be picked, { { text, key } }. Used by the
+-- guide setup too.
+function QCG:ZoneItems(chosen, pick, more)
     if not groups then buildGroups() end
-    local popup = CreateFrame("Frame", nil, field:GetParent())
-    local pad, height = Widget.MENU_PAD, PICKER_ROWS * Widget.MENU_ROW
-    popup:SetSize(KIND_WIDTH + ZONE_WIDTH + 4 * pad, height + 2 * pad)
-    popup:SetFrameStrata("DIALOG")
-    popup:EnableMouse(true)
-    Widget.SetPopup(popup)
-    popup:SetPoint("TOPLEFT", field, "BOTTOMLEFT", 0, -pad)
-    local rule = Widget.CreateTexture(popup, "ARTWORK")
-    Widget.SetColor(rule, COLORS.rule)
-    rule:SetSize(Widget.LINE, height + 2 * pad - 2 * Widget.OUTLINE)
-    rule:SetPoint("TOPLEFT", KIND_WIDTH + 2 * pad, -Widget.OUTLINE)
-
-    local function choose(key)
-        popup:Hide()
-        pick(key)
+    local function item(text, key) return { text = text, key = key, selected = key == chosen, onClick = function() pick(key) end } end
+    local items, own = {}, groups[chosen] or groups[currentKey() or ""]
+    for _, other in ipairs(more or {}) do items[#items + 1] = item(other.text, other.key) end
+    for _, section in ipairs(SECTIONS) do
+        items[#items + 1] = { text = section, open = own ~= nil and own.section == section, items = function()
+            local zones = {}
+            for _, g in pairs(groups) do if g.section == section then zones[#zones + 1] = item(g.name, g.key) end end
+            table.sort(zones, function(a, b) return a.text < b.text end)
+            return zones
+        end }
     end
-    local zones = Widget.List:New(popup, { width = ZONE_WIDTH, height = height, rowHeight = Widget.MENU_ROW,
-        createRow = function(row)
-            Widget.AddRowHighlight(row)
-            row.text = Widget.CreateText(row, "TheQuestOneFontBody")
-            row.text:SetPoint("LEFT", SPACE.s10, 0)
-            row.text:SetPoint("RIGHT", -SPACE.s32, 0)
-            row.tick = Widget.CreateTexture(row, "OVERLAY", 0, Widget.CHECK)
-            row.tick:SetSize(12, 12)
-            row.tick:SetPoint("RIGHT", -SPACE.s10, 0)
-            Widget.SetColor(row.tick, COLORS.accent)
-            row:SetScript("OnClick", function(self) choose(self.entry.key) end)
-        end,
-        updateRow = function(row, entry)
-            if not entry then return end
-            row.text:SetText(entry.name)
-            row.tick:SetShown(entry.key == chosen())
-        end })
-    zones:SetPoint("TOPLEFT", KIND_WIDTH + 3 * pad, -pad)
-
-    local kinds = {}
-    local function open(section)
-        for _, item in ipairs(kinds) do
-            item.open = item.section == section
-            item:Paint()
-        end
-        local entries, at = {}, nil
-        for _, g in pairs(groups) do if g.section == section then entries[#entries + 1] = g end end
-        table.sort(entries, function(a, b) return a.name < b.name end)
-        for i, g in ipairs(entries) do if g.key == chosen() then at = i end end
-        zones.offset = math.max(0, (at or 0) - PICKER_ROWS)
-        zones:SetEntries(entries)
-    end
-    local function kind(text, section, key)
-        local item = Widget.CreateMenuItem(popup)
-        item:SetPoint("TOPLEFT", pad, -pad - #kinds * Widget.MENU_ROW)
-        item:SetWidth(KIND_WIDTH)
-        item.text:SetText(text)
-        item.section, item.key = section, key
-        item.Paint = function(self)
-            Widget.ShowSlices(self.face, self.open or self.hovered or false)
-            if self.open then
-                Widget.PaintSlices(self.face, COLORS.selected, COLORS.selectedDeep, true)
-            else
-                Widget.PaintSlices(self.face, COLORS.hover)
-            end
-        end
-        if section then
-            local chevron = Widget.CreateChevron(item)
-            Widget.PointChevron(chevron, "right")
-            chevron:SetPoint("RIGHT", -SPACE.s8, 0)
-            item.OnHover = function() open(section) end
-        end
-        item:SetScript("OnClick", function() if key then choose(key) else open(section) end end)
-        kinds[#kinds + 1] = item
-    end
-    for _, other in ipairs(more or {}) do kind(other.text, nil, other.key) end
-    for _, section in ipairs(SECTIONS) do kind(section, section) end
-
-    popup:SetScript("OnShow", function()
-        for _, item in ipairs(kinds) do item.tick:SetShown(item.key ~= nil and item.key == chosen()) end
-        local g = groups[chosen()] or groups[currentKey() or ""]
-        open(g and g.section or SECTIONS[1])
-        Widget.PointChevron(field.chevron, "up")
-        Widget.SetWellState(field, "focus")
-    end)
-    popup:SetScript("OnHide", function()
-        Widget.PointChevron(field.chevron, "down")
-        Widget.SetWellState(field, "normal")
-    end)
-    popup:Hide()
-    Widget.HideOnClickOutside(popup, { field })
-    field:SetScript("OnClick", function() popup:SetShown(not popup:IsShown()) end)
-    return popup
+    return items
 end
 
----------------------------------------------------------------------- the filters
 local function filterItems()
     local db, items = QCG.db, {}
     local function toggle(text, where, key)
-        items[#items + 1] = { text = text, checked = where[key], keepOpen = true, onClick = function(info)
-            where[key] = not where[key]
-            info.checked = where[key]
+        items[#items + 1] = { text = text, check = where[key] and true or false, onClick = function(info)
+            where[key] = info.check
             list.offset = 0
             QCG:RefreshList()
         end }
@@ -302,79 +236,101 @@ local function filterItems()
 end
 
 ---------------------------------------------------------------------- the page
-local LEVEL_WIDTH, TAG_WIDTH = 24, 320
+local COLUMNS = {
+    { key = "level", title = "Level", width = 56, sort = true },
+    { key = "name", title = "Quest", sort = true },
+    { key = "tag", width = 176, right = true },
+}
+local SAY = 5 -- seconds what a click had to say stays
+
+local function say(text)
+    message = text
+    drawNote()
+    C_Timer.After(SAY, function()
+        if message == text then message = nil; drawNote() end
+    end)
+end
+
+local function onClick(row)
+    local qid = row.entry.qid
+    local kind, id, map, x, y, area = QCG:StarterOf(qid)
+    if QCG:FetchLeft(qid) then -- the item it is given for comes first
+        kind, id = "obj", QCG:Fetch(qid).ents[1][2]
+        map, x, y, area = QCG:SpawnOf(kind, id)
+    end
+    local who = kind == "npc" and QCG:NpcName(id) or kind == "obj" and QCG:ObjectName(id) or nil
+    if map and QCG:SetWaypoint(map, x, y, who or QCG:Name(qid)) then
+        say("Waypoint set: " .. (who or QCG:Name(qid)) .. ", " .. QCG:ZoneName(area))
+    elseif kind == "item" then
+        say("Starts from an item: " .. QCG:ItemName(id))
+    else
+        say("No known place for who gives it")
+    end
+end
 
 local function createRow(row)
-    Widget.MakeSelectable(row, function(self)
-        local kind, id, map, x, y, area = QCG:StarterOf(self.qid)
-        if QCG:FetchLeft(self.qid) then -- the item it is given for comes first
-            kind, id = "obj", QCG:Fetch(self.qid).ents[1][2]
-            map, x, y, area = QCG:SpawnOf(kind, id)
-        end
-        local who = kind == "npc" and QCG:NpcName(id) or kind == "obj" and QCG:ObjectName(id) or nil
-        if map and QCG:SetWaypoint(map, x, y, who or QCG:Name(self.qid)) then
-            statusText:SetText("Waypoint set: " .. (who or QCG:Name(self.qid)) .. ", " .. QCG:ZoneName(area))
-        elseif kind == "item" then
-            statusText:SetText("Starts from an item: " .. QCG:ItemName(id))
-        else
-            statusText:SetText("No known place for who gives it")
-        end
-    end)
-    row.OnHover = function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_NONE")
-        GameTooltip:SetPoint("TOPLEFT", window, "TOPRIGHT", 4, 0)
-        QCG:QuestTooltip(GameTooltip, self.qid)
-        GameTooltip:Show()
+    row.level = Widget.CreateText(row.cells.level, "TheQuestOneFontMono")
+    row.level:SetPoint("LEFT")
+    row.name = Widget.CreateText(row.cells.name)
+    row.name:SetPoint("LEFT")
+    row.name:SetPoint("RIGHT")
+    row.tag = Widget.CreateText(row.cells.tag, nil, "RIGHT")
+    row.tag:SetPoint("LEFT")
+    row.tag:SetPoint("RIGHT")
+    row.PaintContent = function(self, content, quiet)
+        Widget.SetTextColor(self.level, content)
+        Widget.SetTextColor(self.name, self.open and content or quiet)
+        Widget.SetTextColor(self.tag, quiet)
     end
-    row.level = Widget.CreateText(row, "TheQuestOneFontSmall", "RIGHT")
-    row.level:SetPoint("LEFT", SPACE.s12, 0)
-    row.level:SetWidth(LEVEL_WIDTH)
-    row.tag = Widget.CreateText(row, "TheQuestOneFontSmall", "RIGHT")
-    row.tag:SetPoint("RIGHT", -Widget.ROW_PAD, 0)
-    row.tag:SetWidth(TAG_WIDTH)
-    row.name = Widget.CreateText(row, "TheQuestOneFontItemName")
-    row.name:SetPoint("LEFT", row.level, "RIGHT", SPACE.s8, 0)
-    row.name:SetPoint("RIGHT", row.tag, "LEFT", -SPACE.s8, 0)
+    row.OnHover = function(self)
+        local tip = Widget.Tip
+        tip:Start(window, "beside")
+        QCG:QuestTooltip(tip, self.entry.qid)
+        tip:Show()
+    end
 end
 
 local function updateRow(row, entry)
-    row.qid = entry and entry.qid
-    if not entry then return end
     local qid = entry.qid
     local status, reason = QCG:Status(qid)
+    row.open = OPEN[status]
     row.level:SetText(QCG:Get(qid, "level") or "")
-    row.name:SetText(QCG:Color(status) .. QCG:Name(qid) .. "|r")
-    row.tag:SetText(status ~= "available" and status ~= "active" and status ~= "done" and reason
+    row.name:SetText(QCG:Name(qid))
+    row.tag:SetText(not OPEN[status] and status ~= "done" and reason
         or QCG:HasFlag(qid, QCG.FLAG.DUNGEON) and "Dungeon" or QCG:HasFlag(qid, QCG.FLAG.RAID) and "Raid"
         or QCG:HasFlag(qid, QCG.FLAG.BREADCRUMB) and "Breadcrumb" or "")
 end
 
--- Fills the page of the settings window. `count` and `message`: the texts at the left and right of the window's footer.
-function QCG:CreateQuestsPage(own, inWindow, width, height, count, message)
+-- Fills the page of the settings window. `under`: the text in the bottom section of that window.
+local ZONE_WIDTH, GAP = 280, SPACE.s8
+function QCG:CreateQuestsPage(own, inWindow, width, height, under)
     if not groups then buildGroups() end
-    page, window, progressText, statusText = own, inWindow, count, message
+    page, window, note = own, inWindow, under
 
-    -- The zone, the search and the filters.
-    local bar = Widget.Toolbar:New(page, width)
-    bar:SetPoint("TOPLEFT")
-    zoneField = Widget.Dropdown:New(bar, { width = 240, maxRows = 1 })
-    zoneField:SetPoint("LEFT")
-    QCG:CreateZonePicker(zoneField, function() return QCG.db.listZone or "auto" end, showZone,
-        { { text = "Where I am", key = "auto" }, { text = "All zones", key = "all" } })
+    -- The zone, the search and what to show.
+    zoneField = Widget.Dropdown:New(page, { width = ZONE_WIDTH, maxRows = QCG.ZONE_ROWS, getItems = function()
+        return QCG:ZoneItems(QCG.db.listZone or "auto", showZone, { { text = "Where I am", key = "auto" }, { text = "All zones", key = "all" } })
+    end })
+    zoneField:SetPoint("TOPLEFT")
     local filters
-    local button = bar:AddButton("columns", "Filters", function(self) filters:Toggle(self, "BOTTOMRIGHT", filterItems()) end)
-    filters = Widget.Menu:New(page, 260, { button })
-    searchBox = Widget.SearchBox:New(bar, width - 240 - bar.right - SPACE.s8, nil, function()
+    local button = Widget.IconButton:New(page, "columns", function(self) filters:Toggle(self, "BOTTOMRIGHT", filterItems()) end, "What to show")
+    button:SetPoint("TOPRIGHT")
+    filters = Widget.Menu:New(page, Widget.MENU_WIDE, { keep = { button } })
+    searchBox = Widget.SearchBox:New(page, width - ZONE_WIDTH - Widget.CONTROL_HEIGHT - 2 * GAP, "Quest name", function()
         if not list then return end
         list.offset = 0
         QCG:RefreshList()
-    end, "Quest name")
-    searchBox.holder:SetPoint("LEFT", zoneField, "RIGHT", SPACE.s8, 0)
+    end)
+    searchBox.holder:SetPoint("LEFT", zoneField, "RIGHT", GAP, 0)
 
-    local top = Widget.TOOLBAR_HEIGHT + Widget.TOOLBAR_GAP
-    list = Widget.List:New(page, { width = width, height = height - top,
-        rowHeight = SPACE.s32, boxes = true, headings = true, createRow = createRow, updateRow = updateRow })
+    local top = Widget.CONTROL_HEIGHT + GAP
+    list = Widget.Table:New(page, { width = width, height = height - top, columns = COLUMNS, headings = true, under = SPACE.s16,
+        createRow = createRow, updateRow = updateRow, onClick = onClick, onSort = function(key, down)
+            sortBy, sortDown = key, down
+            QCG:RefreshList()
+        end })
     list:SetPoint("TOPLEFT", 0, -top)
+    list.collapsed.Completed = true
 end
 
 -- Follow the player from zone to zone when the list is on "where I am".

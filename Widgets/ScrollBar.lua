@@ -1,56 +1,36 @@
--- A copy of Quartermaster's Widgets/ScrollBar.lua, made by tools/sync_widgets.py: change it there.
 --[[
-ScrollBar: the thin scroll thumb at the right of a list. No track behind it, and it only shows while the mouse is
-over the list.
+ScrollBar: shows where you are in something longer than its place: 4 wide, in the middle of the margin beside it, and
+there whenever there is more to see. It is only to look at: the mouse wheel scrolls.
 
-	list.thumb = Widget.CreateThumb(list)
-	Widget.UpdateThumb(list.thumb, list, trackTop, trackHeight, offset, maxOffset, visible, total, x)
-
-UpdateThumb places it for the list's scroll position: offset of maxOffset, `visible` of `total` lines showing, the
-track `trackHeight` tall from `trackTop` down, `x` out from the list's right edge.
-Whether the mouse is over the list is checked on a small frame of its own, which only runs while the list can
-scroll (hidden otherwise, so it costs nothing).
+	list.bar = Widget.CreateScrollBar(list)    -- a second argument: its right side from the list's, when the margin isn't 16;
+	                                           -- a third: its parent, when the owner cuts off what sticks out
+	list.bar:Update(offset, maxOffset, part)   -- part: how much of it all is on show, 0 to 1
 ]]
 
 local QM = select(2, ...).UI
-local floor, max = math.floor, math.max
+local floor, max, min = math.floor, math.max, math.min
 local Widget = QM.Widget
 
-local CHECK_EVERY = 0.05 -- seconds between mouse-over checks
-local WIDTH = 4
+local WIDTH, OUT, LEAST = 4, 10, 24 -- OUT: its right side from the list's; LEAST: its height at least
 
-function Widget.CreateThumb(list)
-	-- a slim tan pill, with no track
-	local thumb = CreateFrame("Frame", nil, list)
-	thumb:SetFrameLevel(list:GetFrameLevel() + 20)
-	local pill = Widget.AddRound(thumb, "OVERLAY", 1, WIDTH / 2)
-	Widget.PaintSlices(pill, Widget.COLORS.scrollThumb, Widget.COLORS.scrollThumbDeep)
-	thumb:SetWidth(WIDTH)
-	thumb:Hide()
-	local watcher = CreateFrame("Frame", nil, list)
-	watcher:Hide()
-	local waited = 0
-	watcher:SetScript("OnUpdate", function(_, elapsed)
-		waited = waited + elapsed
-		if waited >= CHECK_EVERY then
-			waited = 0
-			thumb:SetShown(list:IsMouseOver())
-		end
-	end)
-	thumb.watcher = watcher
-	return thumb
-end
-
-function Widget.UpdateThumb(thumb, list, trackTop, trackHeight, offset, maxOffset, visible, total, x)
-	thumb.watcher:SetShown(maxOffset > 0)
+local function Update(bar, offset, maxOffset, part)
+	bar:SetShown(maxOffset > 0)
 	if maxOffset <= 0 then
-		thumb:Hide()
 		return
 	end
-	local thumbHeight = max(floor(trackHeight * visible / total / 4) * 4, 16)
-	local y = trackTop + floor((trackHeight - thumbHeight) * offset / maxOffset / 4) * 4
-	thumb:ClearAllPoints()
-	thumb:SetPoint("TOPRIGHT", list, "TOPRIGHT", x or 0, -y)
-	thumb:SetHeight(thumbHeight)
-	thumb:SetShown(list:IsMouseOver())
+	local room = bar.owner:GetHeight()
+	local height = min(room, max(LEAST, floor(room * part + 0.5)))
+	bar:SetHeight(height)
+	bar:ClearAllPoints()
+	bar:SetPoint("TOPRIGHT", bar.owner, "TOPRIGHT", bar.out, -floor((room - height) * offset / maxOffset + 0.5))
+end
+
+function Widget.CreateScrollBar(owner, out, parent)
+	local bar = CreateFrame("Frame", nil, parent or owner)
+	bar:SetFrameLevel(owner:GetFrameLevel() + 20)
+	bar:SetWidth(WIDTH)
+	Widget.PaintSlices(Widget.AddRound(bar, "ARTWORK", 0, WIDTH / 2), Widget.COLORS.onSurfaceVariant)
+	bar.owner, bar.out, bar.Update = owner, out or OUT, Update
+	bar:Hide()
+	return bar
 end

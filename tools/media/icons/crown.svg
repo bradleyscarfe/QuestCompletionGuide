@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <g id="crown" fill="#fff">
-    <g id="crown-crown"><path d="M2.13 6.74Q2 6 2.58 6.47L7.31 10.34Q7.5 10.5 7.63 10.29L11.61 3.64Q12 3 12.39 3.64L16.37 10.29Q16.5 10.5 16.69 10.34L21.42 6.47Q22 6 21.87 6.74L20.09 16.51Q20 17 19.5 17L4.5 17Q4 17 3.91 16.51Z"/></g>
-    <g id="crown-band"><rect x="4" y="18.5" width="16" height="3.5" rx="1"/></g>
-  </g>
-</svg>

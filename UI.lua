@@ -1,6 +1,4 @@
--- The Quest One: what the widgets need from their addon. The widgets themselves are our own copy
--- of Quartermaster's, in Widgets/ (tools/sync_widgets.py brings newer ones over). They keep to QCG.UI,
--- so nothing here touches Quartermaster, whether it is installed or not.
+-- The Quest One: what the widgets (Widgets/) need from the addon.
 local _, QCG = ...
 local UI = {}
 QCG.UI = UI
@@ -17,8 +15,3 @@ end
 frame:SetScript("OnEvent", function(_, event, ...)
     for _, callback in ipairs(handlers[event] or {}) do callback(event, ...) end
 end)
-
-UI.Util = { GetItemId = function(item) return tonumber(item) or tonumber(tostring(item):match("item:(%d+)")) end }
-
--- Quartermaster's side windows. We have none, but a window tells them when it closes.
-UI.Dock = { HostHiding = function() end }

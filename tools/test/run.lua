@@ -275,7 +275,11 @@ local dataKB = collectgarbage("count") - before
 
 -- A stop's lines as the guide window shows them, checked: each has an icon we drew and its text.
 local GUIDE_ICONS = {}
-for name in ("talk accept turnin kill loot use explore destroy cross buy"):gmatch("%a+") do GUIDE_ICONS[name] = true end
+for name in ("talk accept turnin kill loot use fly rare destroy close buy"):gmatch("%a+") do
+    assert(ns.UI.Widget.HasIcon(name), "no drawing for " .. name)
+    GUIDE_ICONS[name] = true
+end
+GUIDE_ICONS.explore, GUIDE_ICONS.place = true, true -- a flag (Guide.lua)
 function stopText(stop, current)
     local out = {}
     for _, l in ipairs(ns.StopLines(ns, stop, current)) do
@@ -335,12 +339,13 @@ local function showView(n)
 end
 io.write("--- list, where I am (Elwynn) ---\n"); showView(12)
 -- Tooltip for a quest with rewards and a chain.
-GameTooltip:SetOwner()
-QCG:QuestTooltip(GameTooltip, 6)
-io.write("\n--- tooltip for quest 6 ---\n", table.concat(GameTooltip.lines, "\n"), "\n")
-GameTooltip:SetOwner()
-QCG:QuestTooltip(GameTooltip, 54)
-io.write("--- tooltip for quest 54 ---\n", table.concat(GameTooltip.lines, "\n"), "\n")
+local Tip = QCG.UI.Widget.Tip
+local function tooltip() return table.concat(Tip.lines, "\n") end
+for _, qid in ipairs({ 6, 54 }) do
+    Tip:Start(UIParent); QCG:QuestTooltip(Tip, qid); Tip:Show()
+    assert(Tip.lines[1] == QCG:Name(qid) and Tip.lines[#Tip.lines]:find("^Click"), "a tooltip without the quest's name on top, or without what a click does")
+    io.write("\n--- tooltip for quest ", qid, " ---\n", tooltip(), "\n")
+end
 
 -- All zones view and the filters menu.
 QCG.db.listZone = "all"; QCG:RefreshList()
@@ -354,11 +359,12 @@ do -- the zone picker and the filters
         error("nothing to press")
     end
     press(function(f) return f.chevron and f.menu end)
-    press(function(f) return f.section == "Kalimdor" end)
-    local zone = press(function(f) return f.shown and f.entry and f.entry.section == "Kalimdor" end).entry
-    assert(QCG.db.listZone == zone.key and #QCG.listView > 0, "picking a zone did nothing")
-    io.write("--- list, ", zone.name, " ---\n"); showView(4)
-    press(function(f) return f.tooltip == "Filters" end)
+    -- the kinds of zones, and beside them the zones of the one the mouse is on
+    for _, f in ipairs(FRAMES) do if f.info and f.info.text == "Kalimdor" then f.scripts.OnEnter(f) end end
+    local zone = press(function(f) return f.shown and f.column == 2 and f.info end).info
+    assert(QCG.db.listZone == zone.key and QCG:GetGroups()[zone.key].section == "Kalimdor" and #QCG.listView > 0, "picking a zone did nothing")
+    io.write("--- list, ", zone.text, " ---\n"); showView(4)
+    press(function(f) return f.tooltip == "What to show" end)
     local before = QCG.db.listDone
     press(function(f) return f.info and f.info.text == "Completed" end)
     assert(QCG.db.listDone ~= before, "a filter doesn't switch")
@@ -373,8 +379,8 @@ end
 WorldMapFrame.provider:RefreshAllData()
 io.write("Elwynn pins: ", #pins, "\n")
 if pins[1] then
-    GameTooltip:SetOwner(); pins[1]:OnMouseEnter()
-    io.write("--- first pin tooltip ---\n", table.concat(GameTooltip.lines, "\n"), "\n")
+    pins[1]:OnMouseEnter()
+    io.write("--- first pin tooltip ---\n", tooltip(), "\n")
     pins[1]:OnMouseClickAction("LeftButton")
 end
 
@@ -395,7 +401,7 @@ for _, key in ipairs({ "m1436", "m1429", "m1433", "z717" }) do
     for _, r in ipairs(QCG.guideRows) do
         local x = r.line and not r.line.giver and r.line.x
         if x and x.kind then on[x.kind .. x.qid .. (x.target and x.target.label or "")] = true end
-        if r.last and r.section.current then now = now + 1 end
+        if r.active and r.section.current then now = now + 1 end
         if r.line then io.write("  ", r.line.heading or r.line.text, "\n") end
     end
     assert((now > 0) == (QCG:CurrentStop() ~= nil), "the window doesn't mark the current step")
@@ -827,9 +833,9 @@ for _, key in ipairs({ "m1429", "m1436", "m1433", "m1440", "m1449" }) do
         local line = f.shown and f.entry and f.entry.line
         if line and not line.heading and not line.destroy and not line.open then
             hovered = hovered + 1
-            GameTooltip.lines = {}
+            Tip.lines = {}
             f.scripts.OnEnter(f)
-            assert(#GameTooltip.lines > 0, "a line has no tooltip")
+            assert(#Tip.lines > 0, "a line has no tooltip: " .. tostring(line.text) .. " " .. tostring(line.x and line.x.qid) .. " " .. key)
             f.scripts.OnClick(f, "RightButton")
             local sp = line.x and line.x.spot
             if sp and sp.map and not line.choice then local at = QCG:GetTarget(); assert(at.map == sp.map and at.x == sp.x, "a click didn't move the arrow"); pointed = pointed + 1 end
@@ -928,7 +934,7 @@ now.scripts.PostClick(now, "LeftButton", false)
 assert(QCG:GetTarget() == pointed and said == 1)
 later.scripts.PostClick(later, "LeftButton", false)
 assert(QCG:GetTarget() ~= pointed and QCG:GetTarget().source == "manual", "the compass doesn't go to a later step")
-now.scripts.OnEnter(now); assert(#GameTooltip.lines > 0)
+Tip.lines = {}; now.scripts.OnEnter(now); assert(#Tip.lines > 0)
 QCG:ClearTarget(); QCG:UpdateGuideTarget()
 combat = true
 fire("PLAYER_REGEN_DISABLED")
@@ -1006,10 +1012,10 @@ do
     assert(look() == "compass", "no compass on the way to the area")
     local _, rows, hud, compass, radar = QCG.CompassForTest()
     assert(CVARS.nameplateShowAll == "1" and CVARS.nameplateMaxDistance == "60", "nameplates aren't on, or not as far as they go")
-    assert(hud.shown and compass.shown and not radar.shown and compass.words:GetText():find("^%d+ yd$") and #rows == 0)
+    assert(hud.shown and compass.shown and not radar.shown and compass.label.text:GetText():find("^%d+ yd$") and #rows == 0)
     here = { spotNow.map, spotNow.x, spotNow.y }
     assert(look() == "radar" and radar.shown and not compass.shown, "no radar inside the area")
-    assert(#rows == 1 and rows[1].text:GetText() == QCG:NpcName(mob) and rows[1].portrait.shown and PORTRAITS == 1, "the mob beside you isn't listed")
+    assert(#rows == 1 and rows[1].label.text:GetText() == QCG:NpcName(mob) and rows[1].portrait.shown and PORTRAITS == 1, "the mob beside you isn't listed")
     UNITS.nameplate2 = { guid = "Creature-0-1-2-3-" .. mob .. "-0000BBBB" }
     UNITS.nameplate3 = { guid = "Creature-0-1-2-3-999999-0000CCCC" }
     UNITS.softinteract = { guid = "GameObject-0-1-2-3-55-0000DDDD" }
@@ -1076,7 +1082,8 @@ do
     end
     assert(near(33, 8, 50, false) == "2134" or near(33, 8, 50, false) == "2143", "not nearest first")
     assert(near(4, 8, 50, 22) == "1243", "not in the new order")
-    for i, b in ipairs(clickable()) do assert(b.row == rows[i] and b.attributes.macrotext1:find(b.name, 1, true) and b.name == rows[i].text:GetText(), "a button targets another mob than its row") end
+    for i, yards in ipairs({ 5, 10, 25 }) do assert(rows[i].label.text:GetText() == rows[i].name .. ", within " .. yards .. " yd", "not how near it is: " .. rows[i].label.text:GetText()) end
+    for i, b in ipairs(clickable()) do assert(b.row == rows[i] and b.attributes.macrotext1:find(b.name, 1, true) and b.name == rows[i].name, "a button targets another mob than its row") end
     clickable()[1].IsMouseOver = function() return true end
     assert(near(33, 8, 50, 22) == "1243", "moved under the mouse")
     clickable()[1].IsMouseOver = nil
@@ -1120,7 +1127,7 @@ do
     UNITS.nameplate1.dead = true; look(1); fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
     assert(#rows == 0 and scanner.shown)
     press({})
-    assert(radar.hint.shown and radar.hint:GetText() == "None near", "a scan that finds nobody doesn't say so")
+    assert(radar.hint.shown and radar.hint.text:GetText() == "None near", "a scan that finds nobody doesn't say so")
     look(4)
     assert(not radar.hint.shown)
     local all, there = {}, {}
@@ -1189,7 +1196,7 @@ do
     QCG.db.radarPlates = true
     here = { 1429, 20, 20 }
     QCG:SetWaypoint(1429, 50, 50, "Mine", "")
-    assert(look() == "compass" and compass.name:GetText() == "Mine", "no compass for your own waypoint")
+    assert(look() == "compass" and QCG:GetTarget().title == "Mine", "no compass for your own waypoint")
     here = { 1429, 50, 50 }
     assert(look() == nil and not QCG:GetTarget(), "your own waypoint stays when you're there")
     QCG.WantedNear, UNITS = wasWanted, {}
@@ -1264,6 +1271,7 @@ do
         for _, r in ipairs(QCG.guideRows) do if r.line and r.line[field] then out[#out + 1] = r.line end end
         return out
     end
+    local function skipButton(qid) for _, r in ipairs(QCG.guideRows) do if r.skip == qid then return r end end end
     local function click(line) QCG.GuideRowClick({ entry = { line = line, section = {} } }, "LeftButton") end
     local function inPlan(qid) for _, x in ipairs(QCG:GuideSteps()) do if x.qid == qid then return true end end return false end
     LOG, READY, FLAGGED, DONE, BAGS = {}, {}, {}, {}, {}
@@ -1281,13 +1289,13 @@ do
         if x and x.kind == "accept" and not QCG:ChoicesOf(x.qid) then
             tried = tried + 1
             if not QCG:GroupKind(x.qid) then
-                assert(#lines("skip") == 0 or lines("skip")[1].skip ~= x.qid)
+                assert(not skipButton(x.qid))
                 TAGGED[x.qid] = 1; fire("QUEST_ACCEPTED", x.qid); runTimers(); QCG:RefreshGuide()
             end
             -- With other quests in the step it has a button of its own; else the one in the header does it.
-            local alone, button = true, nil
+            local alone = true
             for _, y in ipairs(stop.steps) do alone = alone and (y.optional or y.qid == x.qid) end
-            for _, l in ipairs(lines("skip")) do if l.skip == x.qid then button = l end end
+            local button = skipButton(x.qid)
             assert((button == nil) == alone, "wrong skip button for " .. x.qid)
             if alone then
                 -- The way there is a step of its own: skipped first, the step itself stays.
@@ -1703,8 +1711,8 @@ do
                                 assert(near or others, "not where the game has it: " .. x.qid)
                                 n.pinned = n.pinned + (near and 1 or 0)
                                 if near then
-                                    GameTooltip:SetOwner(); near:OnMouseEnter()
-                                    assert(#GameTooltip.lines > 2, "an icon that doesn't say what it is: " .. x.qid)
+                                    Tip.lines = {}; near:OnMouseEnter()
+                                    assert(#Tip.lines > 2, "an icon that doesn't say what it is: " .. x.qid)
                                     if sp.far then n.far = n.far + 1 end
                                 end
                             end
@@ -1809,9 +1817,8 @@ do -- places to discover and rares to look for
             local lines = {}
             for _, l in ipairs(QCG:StopLines({ steps = { x }, spot = x.spot }, true)) do lines[#lines + 1] = l.text end
             assert(#lines == 1 and lines[1]:find(x.errand == "place" and "^Discover " or "^Look for "), "not one line: " .. table.concat(lines, "/"))
-            GameTooltip:SetOwner()
-            QCG:QuestTooltip(GameTooltip, x.qid)
-            assert(#GameTooltip.lines > 1)
+            Tip:Start(UIParent); QCG:QuestTooltip(Tip, x.qid)
+            assert(#Tip.lines > 1)
             if x.errand == "place" then
                 EXPLORED[x.qid:match("^place(.*)$")] = true
                 NOW = NOW + 3
@@ -1896,8 +1903,8 @@ do -- how a guide begins: the auction house, then other zones, then the zone; an
             local lines = QCG:StopLines(stop, true)
             assert(#lines == 1 and lines[1].text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") == "Buy at the auction house", "not a line of its own: " .. tostring(lines[1] and lines[1].text))
             QCG:RefreshGuide()
-            GameTooltip:SetOwner(); QCG:QuestTooltip(GameTooltip, "auction")
-            assert(#GameTooltip.lines > 1, "nothing about what to buy")
+            Tip:Start(UIParent); QCG:QuestTooltip(Tip, "auction")
+            assert(#Tip.lines > 1, "nothing about what to buy")
             -- Everything in the bags: no need to go.
             local bags = BAGS
             BAGS = setmetatable({}, { __index = function() return 1000 end })
@@ -2004,19 +2011,13 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
         error("nothing to press: " .. what)
     end
     local function button(label)
-        return press(label, function(f) return type(f.label) == "table" and f.label.GetText and f.label:GetText() == label end)
+        return press(label, function(f) return type(rawget(f, "label")) == "table" and f.label:GetText() == label end)
     end
     local function open()
         QCG:ToggleSetup(); if not TheQuestOneSetup.shown then QCG:ToggleSetup() end
         runTimers()
     end
-    local function kind(mode) -- the cards are in the order of QCG.MODES
-        local n = 0
-        for _, f in ipairs(FRAMES) do
-            if f.cardFill and f.cardRing and rawget(f, "Paint") and f.scripts.OnClick then n = n + 1; if QCG.MODES[n].value == mode then f.scripts.OnClick(f); runTimers(); return end end
-        end
-        error("no card for " .. mode)
-    end
+    local function kind(mode) press(mode, function(f) return rawget(f, "mode") == mode and f.title end) end
     local function start(mode, ...)
         open(); kind(mode); button("Next")
         for _, f in ipairs({ ... }) do f() end
@@ -2025,7 +2026,7 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
     local function option(key)
         for _, o in ipairs(QCG.OPTIONS) do if o.key == key then button(o.label) end end
     end
-    local function rowOf(area) return function(f) return f.entry and f.entry.area == area and f.box end end
+    local function rowOf(area) return function(f) return f.entry and f.entry.area == area and f.check end end
     local level, options = LEVEL, QCG.db.options
     TheQuestOneSettings:HideNow() -- the quest list is still open
     LEVEL = 25; fire("PLAYER_LEVEL_UP", 25); runTimers()
@@ -2048,14 +2049,16 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
     assert(QCG.db.guideZone == best[1].key, "a dungeon that isn't ticked is still guided to")
     button("Clear all"); QCG:CheckLeg(); runTimers()
     assert(not QCG.db.guideZone and QCG:LegState():find("Choose a dungeon"), "no dungeon ticked, yet a guide")
-    button("All dungeons"); button("Next"); button("Start guide")
+    button("Choose all")
+    for _, d in ipairs(QCG:DungeonList()) do assert(d.chosen, "not chosen with all of them: " .. d.name) end
+    button("Next"); button("Start guide")
     assert(QCG.db.guideZone == best[1].key, "it doesn't start with the best")
 
     -- Levelling: the zones are looked at while the dungeon guide goes on, the quickest first.
     start("level")
     local shown, last = 0, nil
     for _, f in ipairs(FRAMES) do
-        if f.entry and f.entry.rate and f.detail and visible(f) then
+        if f.entry and f.entry.rate and f.title and visible(f) then
             assert(not last or f.entry.weight <= last, "the quickest zone isn't first"); shown, last = shown + 1, f.entry.weight
         end
     end
@@ -2077,8 +2080,9 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
     LEVEL = 25; fire("PLAYER_LEVEL_UP", 25); runTimers()
     start("complete")
     press("the zones", function(f) return f.chevron and f.menu end)
-    press("Kalimdor", function(f) return f.section == "Kalimdor" end)
-    local zone = press("a zone", function(f) return f.entry and f.entry.section == "Kalimdor" end).entry
+    for _, f in ipairs(FRAMES) do if f.info and f.info.text == "Kalimdor" and visible(f) then f.scripts.OnEnter(f) end end
+    local zone = press("a zone", function(f) return f.column == 2 and f.info end).info
+    assert(QCG:GetGroups()[zone.key].section == "Kalimdor", "not a zone of the kind the mouse is on")
     button("Start guide")
     assert(QCG:GuideMode() == "complete" and QCG.db.guideZone == zone.key, "not the zone that was picked")
     start("complete")
@@ -2096,7 +2100,7 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
     local function on(title) return window.shown and not window.closing and window.title:GetText() == title end
     QCG:ToggleOptions(); assert(on("Guide"), "the settings don't open")
     local switches = {}
-    for _, title in ipairs({ "Guide", "Quest types", "Automation", "Compass", "Maps" }) do
+    for _, title in ipairs({ "Guide", "Quest types", "Automation", "Compass", "Maps", "General" }) do
         button(title); assert(on(title), "the menu doesn't go to " .. title)
         for _, f in ipairs(FRAMES) do if f.setting and visible(f) then
             assert(not switches[f.setting], "twice in the settings: " .. f.setting)
@@ -2117,10 +2121,19 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
     for _, a in ipairs(QCG.AUTOMATION) do assert(switches[a.label], "not in the settings: " .. a.label) end
     for _, cat in ipairs(QCG.CATEGORIES) do assert(db.show[cat.key] == nil or switches[cat.label], "not in the settings: " .. cat.label) end
     QCG:ToggleList(); assert(on("Quests") and #QCG.listView > 0, "the quest list isn't in the window of the settings")
-    assert(window.footer.left[1]:GetText():find("quests done"), "the quest list doesn't say how many are done")
-    QCG:ToggleOptions(); assert(on("Maps"), "not the page of settings you were on last")
-    assert(window.footer.left[1]:GetText():find("/quest", 1, true), "still the quest list's footer")
-    QCG:ToggleOptions(); assert(not on("Maps"), "the settings don't close")
+    assert(window.actions.shown and window.actions.note:GetText():find("quests done"), "the quest list doesn't say how many are done")
+    QCG:ToggleOptions(); assert(on("General"), "not the page of settings you were on last")
+    assert(not window.actions.shown, "still the quest list's bottom section")
+    -- Dark or light: it asks first, and the interface has to load again.
+    local reloads = 0
+    ReloadUI = function() reloads = reloads + 1 end
+    assert(db.theme == "dark", "it doesn't start dark")
+    button("Dark"); assert(not (TheQuestOneDialog and TheQuestOneDialog.shown), "asks to change to what it is")
+    button("Light"); assert(TheQuestOneDialog.shown and TheQuestOneDialog.dialog.title:GetText() == "Change to light?" and db.theme == "dark", "it doesn't ask first")
+    button("Cancel"); assert(not TheQuestOneDialog.shown and reloads == 0 and db.theme == "dark", "changed though it was cancelled")
+    button("Light"); button("Reload"); assert(reloads == 1 and db.theme == "light", "it doesn't change")
+    db.theme, ReloadUI = "dark", nil
+    QCG:ToggleOptions(); assert(not on("General"), "the settings don't close")
     LEVEL = level; fire("PLAYER_LEVEL_UP", level); runTimers()
     io.write("guide setup: dungeons from ", best[1].name, " (level ", best[1].level, "), ", steps, " steps in the second; ", shown, " zones to level in; ",
         first.name, " for the completionist; ", low, " quests outlevelled at 25\n")
@@ -2156,12 +2169,19 @@ do -- how far a guide is: what is done of it moves from one side of the count to
     io.write("progress: ", counted, " quests counted, ", elsewhere, " of them from other zones\n")
 end
 
-do -- everything is square, whatever a widget asks for; and every picture of ours that was used is there
+do -- the look: both sets of colours are whole, what is made has them, and every picture of ours that was used is there
     local Widget, n = QCG.UI.Widget, 0
-    local function pieces(slices) local c = 0; for _ in pairs(slices.pieces) do c = c + 1 end; return c end
-    local frame = CreateFrame("Frame")
-    assert(pieces(Widget.AddRound(frame, "BACKGROUND", 0, 6, { [1] = true })) == 1, "a fill with corners of its own")
-    assert(pieces(Widget.CreateOutline(frame, "BORDER", 0, frame, 6)) == 4, "an outline with corners of its own")
+    local dark = {}
+    for name, c in pairs(Widget.COLORS) do dark[name] = { c[1], c[2], c[3] } end
+    Widget.SetTheme("light")
+    local other = 0
+    for name, c in pairs(Widget.COLORS) do
+        local was = assert(dark[name], "only in light: " .. name)
+        if was[1] ~= c[1] or was[2] ~= c[2] or was[3] ~= c[3] then other = other + 1 end
+    end
+    assert(other > 10, "light is hardly another set of colours")
+    Widget.SetTheme("dark")
+    for name, c in pairs(Widget.COLORS) do local was = dark[name]; assert(was[1] == c[1] and was[2] == c[2] and was[3] == c[3], "not the colour it was: " .. name) end
     for path in pairs(pictures) do
         local name = path:match("^Interface\\AddOns\\TheQuestOne\\(.+)$")
         if name then
@@ -2171,5 +2191,5 @@ do -- everything is square, whatever a widget asks for; and every picture of our
         end
     end
     assert(n > 10, "only " .. n .. " pictures were used")
-    io.write("look: square, ", n, " pictures of ours, all there\n")
+    io.write("look: ", other, " colours differ in light, ", n, " pictures of ours, all there\n")
 end

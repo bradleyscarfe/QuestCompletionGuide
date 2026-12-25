@@ -409,40 +409,39 @@ function QCG:RareDrops(npc)
     return out
 end
 
-function QCG:ErrandTooltip(tt, id)
+function QCG:ErrandTooltip(tip, id)
     local kind, n, i = whatIs(id)
     if kind == "auction" then
-        tt:AddLine("The auction house", 1, 0.82, 0)
-        tt:AddLine("Buy what is on the list before you start. What you don't buy is a step on the way.", 1, 1, 1, true)
+        tip:Title("The auction house")
+        tip:Text("Buy what is on the list before you start. What you don't buy is a step on the way.")
         return
     end
     if kind == "flight" then
-        tt:AddLine(n:match("^%d+:(.*)$"), 1, 0.82, 0)
-        tt:AddLine("Talking to a flight master teaches you the flight path. The flight map there shows which others you know on this continent, and the guide flies you only by those.", 1, 1, 1, true)
+        tip:Title(n:match("^%d+:(.*)$"))
+        tip:Text("Talking to a flight master teaches you the flight path. The flight map there shows which others you know on this continent, and the guide flies you only by those.")
         return
     end
     if kind == "place" then
-        tt:AddLine(self:ErrandName(id), 1, 0.82, 0)
-        tt:AddLine("Going there uncovers this part of the map.", 1, 1, 1, true)
+        tip:Title(self:ErrandName(id))
+        tip:Text("Going there uncovers this part of the map.")
         local level = self.Explore[n][i][UnitFactionGroup("player") == "Horde" and P.lvlH or P.lvlA]
-        if level then tt:AddLine("Mobs there are about level " .. level, 0.7, 0.7, 0.7) end
+        if level then tip:Text("Mobs there are about level " .. level) end
         return
     end
     local r, more = self.Rares[n], SEEN[n]
-    tt:AddLine(r[R.name] .. "  |cffffffff[" .. (r[R.level] or "?") .. "]|r", 1, 0.82, 0)
-    tt:AddLine(r[R.elite] and "Rare elite" or "Rare", 0.7, 0.7, 0.7)
+    tip:Title(r[R.name])
+    tip:Text((r[R.elite] and "Rare elite" or "Rare") .. (r[R.level] and ", level " .. r[R.level] or ""))
     if more and more[S.min] then
-        tt:AddLine(string.format("Back %d to %d minutes after it dies", more[S.min] / 60, (more[S.max] or more[S.min]) / 60), 0.7, 0.7, 0.7)
+        tip:Text(string.format("Back %d to %d minutes after it dies", more[S.min] / 60, (more[S.max] or more[S.min]) / 60))
     end
-    local drops, shown = self:RareDrops(n), 0
+    local Widget, drops, shown = QCG.UI.Widget, self:RareDrops(n), 0
     for _, d in ipairs(drops) do
         if shown < MOST_DROPS and ((d[3] or 0) >= 3 or (d[2] or 0) >= OFTEN or not more) and d[3] ~= 0 then
-            if shown == 0 then tt:AddLine(" "); tt:AddLine("Drops", 1, 0.82, 0) end
             shown = shown + 1
-            local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[d[3] or 1]
             local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(d[1]) or self:ItemName(d[1])
-            tt:AddDoubleLine((color and color.hex or "|cffffffff") .. name .. "|r", d[2] and "|cffaaaaaa" .. d[2] .. "%|r" or "")
+            tip:Fact(shown == 1 and "Drops" or "", Widget.ColorText(Widget.QUALITY_COLORS[d[3] or 1] or Widget.QUALITY_COLORS[1], name)
+                .. (d[2] and " " .. d[2] .. "%" or ""))
         end
     end
-    if #drops > shown and shown > 0 then tt:AddLine("and " .. #drops - shown .. " more, less often", 0.7, 0.7, 0.7) end
+    if #drops > shown and shown > 0 then tip:Text("And " .. #drops - shown .. " more, less often") end
 end

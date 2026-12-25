@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <g id="bag-bar" fill="#fff">
-    <g id="bag-bar-handle"><path d="M9.5 7V5.5a2.5 2.5 0 0 1 5 0V7" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
-    <g id="bag-bar-bag"><path d="M6.85 7.74Q7 7 7.75 7L16.25 7Q17 7 17.15 7.74L18.25 13.27Q18.5 14.5 17.25 14.5L6.75 14.5Q5.5 14.5 5.75 13.27Z"/></g>
-    <g id="bag-bar-slots"><rect x="2" y="16.5" width="5.5" height="5.5" rx="1"/><rect x="9.25" y="16.5" width="5.5" height="5.5" rx="1"/><rect x="16.5" y="16.5" width="5.5" height="5.5" rx="1"/></g>
-  </g>
-</svg>
