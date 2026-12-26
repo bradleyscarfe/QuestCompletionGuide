@@ -1,5 +1,5 @@
-"""Draws The Quest One's logo: a quest log with its mark, a rolled map and a compass in front of a tan ring, in the
-manner of The Item One's (bag, hammer and coins): the same ring, the same colours, faces with cut edges.
+"""Draws The Quest Pod's logo: a quest log with its mark, a rolled map and a compass in front of a tan ring, in the
+manner of The Item Pod's (bag, hammer and coins): the same ring, the same colours, faces with cut edges.
 
 Writes Media/Logo.tga, for the addon list and the settings window, and docs/logo/logo.png, the same one large.
 
@@ -12,7 +12,7 @@ import tempfile
 
 from PIL import Image
 
-C = 439  # the middle of the drawing: 878 square, the size The Item One's is drawn at
+C = 439  # the middle of the drawing: 878 square, the size The Item Pod's is drawn at
 LIGHT = (-0.45, -0.89)  # where the light comes from
 SKY = dict(top="#6A83C6", low="#4B62A6", light="#A9BCEF", dark="#26376F")
 COVER = dict(top="#3A4E8A", low="#25356B", light="#7F97D4", dark="#4C62A6")
@@ -127,7 +127,7 @@ def poly(points, fill, extra=""):
     out.append('<polygon points="%s" fill="%s"%s/>' % (fmt(points), fill, extra))
 
 
-# ---- the ring, with the soft light inside it: The Item One's
+# ---- the ring, with the soft light inside it: The Item Pod's
 def ring():
     defs.append('<radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="439" cy="330" r="380"><stop offset="0" stop-color="#2C3F75"/>'
                 '<stop offset="0.55" stop-color="#1B284C"/><stop offset="1" stop-color="#0D1526"/></radialGradient>')

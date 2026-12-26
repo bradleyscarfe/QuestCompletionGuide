@@ -70,7 +70,7 @@ local function newLabel(parent)
 end
 
 local function create()
-    hud = CreateFrame("Frame", "TheQuestOneCompass", UIParent)
+    hud = CreateFrame("Frame", "TheQuestPodCompass", UIParent)
     hud:SetFrameStrata("LOW")
     hud:SetSize(1, 1)
     hud:EnableMouse(false)

@@ -8,9 +8,9 @@ assert(loadstring(s .. [[
 
 local QCG = ns
 QCG.THINK_ROUNDS = false
-if TheQuestOneGuide then TheQuestOneGuide:Hide() end -- until the flights
+if TheQuestPodGuide then TheQuestPodGuide:Hide() end -- until the flights
 local F, auto = QCG.QuestFields, QCG.db.auto
-local function forget() SlashCmdList.THEQUESTONE("sync"); runTimers() end
+local function forget() SlashCmdList.THEQUESTPOD("sync"); runTimers() end
 local function talk(event, npc)
     DID = {}
     TALKING = npc or 1

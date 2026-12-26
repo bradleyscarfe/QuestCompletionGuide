@@ -270,7 +270,7 @@ function show()
 end
 
 local function createFrame()
-    frame = Widget.Window:New(UIParent, { name = "TheQuestOneSetup", title = "Guide setup", width = WIDTH, height = HEIGHT,
+    frame = Widget.Window:New(UIParent, { name = "TheQuestPodSetup", title = "Guide setup", width = WIDTH, height = HEIGHT,
         buttons = {
             { icon = "list", tooltip = "All quests", onClick = function() QCG:ToggleList() end },
             { icon = "general", tooltip = "Settings", onClick = function() QCG:ToggleOptions() end },

@@ -7,7 +7,7 @@ local _, QCG = ...
 local F = QCG.QuestFields
 local Widget = QCG.UI and QCG.UI.Widget
 
-local PIN_TEMPLATE = "TheQuestOnePinTemplate"
+local PIN_TEMPLATE = "TheQuestPodPinTemplate"
 local byMap -- uiMapID -> { [giverKey] = { kind, id, x, y, quests = {ids} } }
 
 local function addGiver(kind, id, qid)
@@ -68,8 +68,8 @@ local function giverQuests(giver)
 end
 
 ---------------------------------------------------------------------- pins
-TheQuestOnePinMixin = CreateFromMixins(MapCanvasPinMixin)
-local PinMixin = TheQuestOnePinMixin
+TheQuestPodPinMixin = CreateFromMixins(MapCanvasPinMixin)
+local PinMixin = TheQuestPodPinMixin
 
 -- The template's OnLoad isn't wired up, so the pin is set up each time the map hands it out,
 -- as QuestCompletist does on this client.
@@ -518,9 +518,9 @@ local function cutToCircle(radius, x1, y1, x2, y2)
 end
 
 -- On the world map the areas are one pin as large as the map, under the other pins, with the way a rare patrols.
-TheQuestOneAreaPinMixin = CreateFromMixins(MapCanvasPinMixin)
-local AreaPin = TheQuestOneAreaPinMixin
-local AREA_TEMPLATE = "TheQuestOneAreaPinTemplate"
+TheQuestPodAreaPinMixin = CreateFromMixins(MapCanvasPinMixin)
+local AreaPin = TheQuestPodAreaPinMixin
+local AREA_TEMPLATE = "TheQuestPodAreaPinTemplate"
 
 function AreaPin:CheckMouseButtonPassthrough() end -- it takes no mouse
 
@@ -554,9 +554,9 @@ function AreaPin:OnAcquired(shown) -- `shown`: the step, as `step` has it
 end
 
 -- Each section has an icon, over the quest givers: { id, icon, steps, at, spots, extra } from QCG:StepPlaces.
-TheQuestOneStepPinMixin = CreateFromMixins(MapCanvasPinMixin)
-local StepPin = TheQuestOneStepPinMixin
-local STEP_TEMPLATE = "TheQuestOneStepPinTemplate"
+TheQuestPodStepPinMixin = CreateFromMixins(MapCanvasPinMixin)
+local StepPin = TheQuestPodStepPinMixin
+local STEP_TEMPLATE = "TheQuestPodStepPinTemplate"
 
 function StepPin:CheckMouseButtonPassthrough(...)
     if InCombatLockdown() then return end
@@ -732,7 +732,7 @@ updater:SetScript("OnUpdate", function(_, elapsed)
     if not ok then -- told once, not on every frame
         broken = true
         if mini then startLayer(mini); endLayer(mini) end
-        geterrorhandler()("The Quest One, the current step on the maps: " .. tostring(err))
+        geterrorhandler()("The Quest Pod, the current step on the maps: " .. tostring(err))
     end
 end)
 QCG.AreaForTest = function() readArea(); return area, mini, minis end -- for tools/test
@@ -788,7 +788,7 @@ end
 -- /quest pins: what the map pins last did, to find out why none show.
 function QCG:PinReport()
     local s = QCG.mapStats
-    print(string.format("|cffffd100The Quest One|r pins: provider %s, setting %s, last map %s, givers on it %d, pins placed %d, refreshes %d%s",
+    print(string.format("|cffffd100The Quest Pod|r pins: provider %s, setting %s, last map %s, givers on it %d, pins placed %d, refreshes %d%s",
         QCG.mapProviderAdded and "added" or "NOT added", QCG.db.mapPins and "on" or "off", tostring(s.map), s.givers, s.pins,
         s.refreshes, s.err and ("|n error: " .. tostring(s.err)) or ""))
 end

@@ -1,4 +1,4 @@
--- The Quest One: what the guide can do for you with a click. A line that names an NPC or
+-- The Quest Pod: what the guide can do for you with a click. A line that names an NPC or
 -- mobs targets them, and a list at the bottom has the items to use for the step's quests.
 local _, QCG = ...
 if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
@@ -64,7 +64,7 @@ end
 
 local function makeButton(i)
     if not holder then
-        holder = CreateFrame("Frame", "TheQuestOneButtons", UIParent)
+        holder = CreateFrame("Frame", "TheQuestPodButtons", UIParent)
         holder:SetSize(1, 1)
         holder:SetFrameStrata("HIGH")
         holder:Show()
@@ -197,7 +197,7 @@ local covers, coverHolder = {}, nil
 
 local function makeCover(i)
     if not coverHolder then
-        coverHolder = CreateFrame("Frame", "TheQuestOneTargets", UIParent, "SecureHandlerStateTemplate")
+        coverHolder = CreateFrame("Frame", "TheQuestPodTargets", UIParent, "SecureHandlerStateTemplate")
         coverHolder:SetSize(1, 1)
         RegisterStateDriver(coverHolder, "visibility", "[combat] hide; show")
     end
@@ -273,7 +273,7 @@ local marks, markHolder = {}, nil
 
 local function makeMark(i)
     if not markHolder then
-        markHolder = CreateFrame("Frame", "TheQuestOneRadarTargets", UIParent)
+        markHolder = CreateFrame("Frame", "TheQuestPodRadarTargets", UIParent)
         markHolder:SetSize(1, 1)
     end
     local b = CreateFrame("Button", nil, markHolder, "SecureActionButtonTemplate")
@@ -321,8 +321,8 @@ end
 -- SCAN_HIT, for the radar to note who it got. Not in a fight, where it would take your target away.
 local SCAN_HIT = "/qcgf"
 local scanner, scanFrom = nil, 0
-SLASH_THEQUESTONEFOUND1 = SCAN_HIT
-SlashCmdList.THEQUESTONEFOUND = function() if QCG.ScanHit then QCG.ScanHit() end end
+SLASH_THEQUESTPODFOUND1 = SCAN_HIT
+SlashCmdList.THEQUESTPODFOUND = function() if QCG.ScanHit then QCG.ScanHit() end end
 
 -- As many of the names as fit, from the one after the last click's last; and how many that is.
 local function scanMacro(names)
@@ -344,7 +344,7 @@ function QCG:CoverScan(names, left, top, size)
         return
     end
     if not scanner then
-        scanner = CreateFrame("Button", "TheQuestOneScan", UIParent, "SecureActionButtonTemplate")
+        scanner = CreateFrame("Button", "TheQuestPodScan", UIParent, "SecureActionButtonTemplate")
         scanner:SetFrameStrata("LOW")
         scanner:SetFrameLevel(40)
         scanner:RegisterForClicks("LeftButtonUp", "LeftButtonDown")

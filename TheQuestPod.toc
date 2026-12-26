@@ -1,12 +1,13 @@
 ## Interface: 16001
-## Title: The Quest One
+## Title: The Quest Pod
 ## Notes: Every quest on one character: where it starts, what it needs, and what you have left.
 ## Author: Brad
 ## Version: 0.1.0
-## IconTexture: Interface\AddOns\TheQuestOne\Media\Logo
+## IconTexture: Interface\AddOns\TheQuestPod\Media\Logo
 ## Category: Quests
+## Group: ThePod
 ## Dependencies: ThePod
-## SavedVariables: TheQuestOneDB
+## SavedVariables: TheQuestPodDB
 ## X-License: GPLv3
 
 Data\Quests.lua
@@ -36,4 +37,4 @@ Guide.lua
 Setup.lua
 Options.lua
 Automation.lua
-TheQuestOne.xml
+TheQuestPod.xml

@@ -197,12 +197,12 @@ end
 function QCG:ToggleCompass()
     self.db.arrow = not self.db.arrow
     if self.db.arrow then self:UpdateGuideTarget() end
-    print("|cffffd100The Quest One|r compass " .. (self.db.arrow and "on" or "off"))
+    print("|cffffd100The Quest Pod|r compass " .. (self.db.arrow and "on" or "off"))
 end
 
 ---------------------------------------------------------------------- the map marker
-TheQuestOneTargetPinMixin = CreateFromMixins(MapCanvasPinMixin)
-local TargetPin = TheQuestOneTargetPinMixin
+TheQuestPodTargetPinMixin = CreateFromMixins(MapCanvasPinMixin)
+local TargetPin = TheQuestPodTargetPinMixin
 
 function TargetPin:CheckMouseButtonPassthrough(...)
     if InCombatLockdown() then return end
@@ -236,7 +236,7 @@ function TargetPin:OnMouseClickAction(button)
 end
 
 local TargetProvider = CreateFromMixins(MapCanvasDataProviderMixin)
-local TARGET_TEMPLATE = "TheQuestOneTargetPinTemplate"
+local TARGET_TEMPLATE = "TheQuestPodTargetPinTemplate"
 
 function TargetProvider:RemoveAllData()
     if self:GetMap() then self:GetMap():RemoveAllPinsByTemplate(TARGET_TEMPLATE) end

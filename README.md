@@ -1,6 +1,6 @@
-# The Quest One
+# The Quest Pod
 
-Called Quest Completion Guide until 2026-12-23.
+Called Quest Completion Guide until 2026-12-23, and The Quest One until 2026-12-26.
 
 A WoW Forever addon for finishing every quest on one character. It also has a
 guide for every dungeon quest and one for levelling fast. It will show every quest you still have
@@ -13,11 +13,11 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
 ## Install
 
 It needs [The Pod](https://github.com/bradleyscarfe/the-pod), the addon with what my addons share. Put both folders, `ThePod` and
-`TheQuestOne`, in `World of Warcraft\_forever_\Interface\AddOns\` and restart the game.
+`TheQuestPod`, in `World of Warcraft\_forever_\Interface\AddOns\` and restart the game.
 
 ## Using it
 
-- `/quest` opens the guide setup, the one place a guide is started (`/qcg`, from the addon's old name, does the same). Its steps:
+- `/quest` opens the guide setup, the one place a guide is started (`/qcg`, from the addon's first name, does the same). Its steps:
   1. The kind of guide:
      - Completionist: zone by zone, every quest, no breadcrumb skipped. The one described below.
      - Dungeon quests: every quest of the dungeons you choose, with the chains that unlock them wherever those are.
@@ -40,7 +40,7 @@ It needs [The Pod](https://github.com/bradleyscarfe/the-pod), the addon with wha
   follows the zone you are in; the zone field picks another zone or "All zones". Click "Level" or "Quest" to sort it. Hover a
   quest for where it starts, what it needs, its chain, quest items and rewards. Click it for a waypoint to the giver. Its
   search, and what its last button lets it show, change nothing in the guide.
-- `/quest options` opens the settings, in the options menu that my addons share (`/pod`). Under The Quest One it has the quest list, the options of your
+- `/quest options` opens the settings, in the options menu that my addons share (`/pod`). Under The Quest Pod it has the quest list, the options of your
   guide, the quest types for the guide and the maps (dungeon, raid, class, profession, seasonal, PvP, repeatable), the
   automation, the compass with the radar, and the maps. Whether the windows are dark or light is under General, for all of
   the addons. A click anywhere on a setting's line turns its switch. The guide setup opens from the Guide page, and has
