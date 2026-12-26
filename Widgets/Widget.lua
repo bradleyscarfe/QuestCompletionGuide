@@ -1,18 +1,14 @@
--- A copy of Quartermaster's Widgets/Widget.lua, made by tools/sync_widgets.py: change it there.
 --[[
-Widget: the base of every widget, and the one look they share. Every window, list, button and menu in every module
-is made here; no addon makes widgets of its own.
+Widget: the base of every widget, and the one look they share.
 
-Each widget has its own file in this folder (Window.lua, ItemList.lua, ...) and registers itself here, so this one
-table reaches all of them:
+Each widget has its own file in this folder (Window.lua, List.lua, ...) and registers itself here, so this one table
+reaches all of them:
 
-	local Widget = QM.Widget
-	local window = Widget.Window:New(UIParent, { name = "TheItemOneBagsWindow", title = "Bags", ... })
-	local search = Widget.SearchBox:New(window, width, height, onChange)
+	local Widget = UI.Widget
+	local window = Widget.Window:New(UIParent, { name = "TheQuestOneSettings", title = "Settings", ... })
 
-This file also holds the look itself: the sizes, the fonts, the colours (read from Config.style, TheItemOne/UI/Config.lua)
-and the small drawing helpers every widget uses (a flat fill, lines, text). The other pieces (frames, wells,
-round corners, gradients, gold lines, shadows, colour fades) are in Style.lua.
+This file also holds the look itself: the sizes, the fonts, the colours (from Config.lua) and the small drawing helpers
+every widget uses. Round shapes, outlines and colour fades are in Style.lua.
 
 How a widget class works:
 	- Widget.Register("Name", "ParentName") makes the class, built on another class or on Base, as Widget.Name.
@@ -30,171 +26,127 @@ local Widget = {}
 QM.Widget = Widget
 
 ---------------------------------------------------------------------------------------------------------------------
--- Images
+-- Images: white, tinted in game (tools/media/make_look.py draws them)
 ---------------------------------------------------------------------------------------------------------------------
 
 local MEDIA = "Interface\\AddOns\\TheQuestOne\\Widgets\\Media\\"
 Widget.MEDIA = MEDIA
 Widget.WHITE = MEDIA.."White" -- a plain white square: tinted, it is any flat colour
-Widget.CLOSE = MEDIA.."Close"
-Widget.CHEVRON = MEDIA.."Chevron"
-Widget.CHECK = MEDIA.."Check"
-Widget.PENCIL = MEDIA.."Pencil"
+Widget.DISC = MEDIA.."Disc"
 Widget.QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
 
--- Media/Icons.tga: the icons in one white image, 8 to a row in cells of 64, each icon 48 square in the middle of its
--- cell. The icons are drawn on a 24 grid with 2 clear all round, and shown at 16 (menus 20).
--- Widget.SetIcon(texture, "swap") shows one; tint it with Widget.SetColor.
-local ICONS = MEDIA.."Icons"
+-- Media/Icons.tga, and IconsLight.tga for the light colours: cells of 64, 8 to a row, in the order of these names. A new
+-- icon goes at the end, and into SOURCES in make_look.py. The large ones, for 40, take four cells each, from the bottom up.
+-- Widget.SetIcon(texture, "map") shows one; tint it with Widget.SetColor.
 local ICON_NAMES = [[
-	general restock crafting auctioning disenchant vendor bags bag
-	bagBar sort swap up down left right unlearn
-	list grid category search columns more refresh close
-	check pencil mail gather itemOne questOne talk accept
-	turnin kill loot use explore fly boat zeppelin
-	tram goto buy destroy replan skip place rare
-	route complete dungeon level compass radar character group
-	guild helmet shield sword heal bow potion food
-	scroll book gem key lock unlock bank gold
-	repair mining herb cooking skull crown pet mount
-	cooldown history favourite achievement meter map target alert
-	info warning plus minus filter show hide import
-	export copy move undo
-]] -- in the order of their cells: a new icon goes at the end
-local ICON_CELLS, iconCount = {}, 0
+	general close plus skip replan search columns check
+	up down left right list route types automation
+	explore map level dungeon talk accept turnin kill
+	loot use flag fly boat zeppelin tram goto
+	buy destroy rare
+]]
+local LARGE_NAMES = [[ map level dungeon ]]
+local ICONS_SIZE, CELL, CLEAR = 512, 64, 2
+local small, large, count = {}, {}, 0
 for name in ICON_NAMES:gmatch("%S+") do
-	ICON_CELLS[name], iconCount = iconCount, iconCount + 1
+	small[name], count = { count % 8 * CELL + CLEAR, floor(count / 8) * CELL + CLEAR, CELL - 2 * CLEAR }, count + 1
 end
-local ICONS_WIDTH, ICONS_HEIGHT = 512, 1024 -- the sheet
-
-function Widget.SetIcon(texture, name)
-	local cell = ICON_CELLS[name]
-	local left, top = (cell % 8) * 64 + 8, floor(cell / 8) * 64 + 8
-	texture:SetTexture(ICONS)
-	texture:SetTexCoord(left / ICONS_WIDTH, (left + 48) / ICONS_WIDTH, top / ICONS_HEIGHT, (top + 48) / ICONS_HEIGHT)
+count = 0
+for name in LARGE_NAMES:gmatch("%S+") do
+	large[name] = { count % 4 * 2 * CELL + 2 * CLEAR, (6 - floor(count / 4) * 2) * CELL + 2 * CLEAR, 2 * CELL - 4 * CLEAR }
+	count = count + 1
 end
+local icons = MEDIA.."Icons" -- the sheet for the colours in use
 
 function Widget.HasIcon(name)
-	return ICON_CELLS[name] ~= nil
+	return small[name] ~= nil
+end
+
+-- big: the drawing for a size of 40.
+function Widget.SetIcon(texture, name, big)
+	local cell = big and large[name] or small[name]
+	texture:SetTexture(icons)
+	texture:SetTexCoord(cell[1] / ICONS_SIZE, (cell[1] + cell[3]) / ICONS_SIZE, cell[2] / ICONS_SIZE,
+		(cell[2] + cell[3]) / ICONS_SIZE)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Sizes, in interface units, all from Config.space. Windows follow the game's UI scale. Everything is a multiple of 2 (compact).
+-- Sizes, in interface units. Windows follow the game's UI scale.
 ---------------------------------------------------------------------------------------------------------------------
 
-local SPACE = QM.Config.space
-Widget.SPACE = SPACE
-
-Widget.PAD = SPACE.s20 -- from a window's left and right edges to its content
-Widget.GAP = SPACE.s12 -- between items side by side
-Widget.STACK_GAP = SPACE.s6 -- between elements one under another
-Widget.LINE = 1 -- rules: dividers, heading lines, row lines, drawn inside their box
-Widget.TAB_LINE = 2 -- the tan underline of a selected tab
-Widget.TITLE_HEIGHT = 56 -- the header: 12 over and under a 32 row, its line inside
-Widget.STATUS_HEIGHT = 34 -- the footer (a status bar): 8 over and 6 under a 20 line
-Widget.FOOTER_ROW_Y = -1 -- the line's middle sits 1 under the footer's middle (8 over it, 6 under)
-Widget.CONTENT_TOP_PAD = 18 -- from the header to a window's content
-Widget.CONTENT_PAD = SPACE.s20 -- under a window's content, over the footer
-Widget.CONTENT_TOP = -(Widget.TITLE_HEIGHT + Widget.CONTENT_TOP_PAD) -- where a window's content starts (y, from its top)
-Widget.CONTENT_BOTTOM = Widget.CONTENT_PAD -- room under the content, over the footer or the window's bottom
--- the height of a window's content: between the pads, over the footer
-function Widget.ContentHeight(windowHeight)
-	return windowHeight + Widget.CONTENT_TOP - Widget.CONTENT_BOTTOM - Widget.STATUS_HEIGHT
-end
-Widget.RADIUS = 6 -- the round corners of windows, tables, headings, item cards, popups and dialogs
-Widget.SMALL_RADIUS = 4 -- of buttons, tabs, fields and menu lines
-Widget.BUTTON_HEIGHT = SPACE.s28
-Widget.FIELD_HEIGHT = SPACE.s28
-Widget.ROW_PAD = SPACE.s12 -- room at each end of a row
-Widget.ITEM_ROW_HEIGHT = SPACE.s40
-Widget.ITEM_ICON_SIZE = SPACE.s28 -- an item row's icon: the table size. Icons come in two sizes only: 28 (tables, rows) and 40 (lists, tiles, grid)
-Widget.ITEM_TEXT_X = Widget.ROW_PAD + Widget.ITEM_ICON_SIZE + SPACE.s10
-Widget.TILE_HEIGHT = 60 -- an item's card: 10 above and below its 40 icon, 12 at the sides
-Widget.TILE_GAP = SPACE.s8 -- between item cards, and from a heading to the items or table under it
-Widget.TILE_ICON_SIZE = SPACE.s40 -- Large
-Widget.TABLE_ROW_HEIGHT = SPACE.s40 -- 40 rows with a 1 px Rule
-Widget.TABLE_ICON_SIZE = SPACE.s28 -- Small
-Widget.TABLE_HEADER_HEIGHT = 34
-Widget.HEADING_HEIGHT = 36 -- every heading bar and a table's group rows
-Widget.HEADING_GAP = SPACE.s6
-Widget.SECTION_GAP = SPACE.s10 -- between sections: from one's last row to the next one's heading
-Widget.TOOLBAR_GAP = SPACE.s14 -- from a toolbar row to the list under it, and from a list to the buttons under it
-Widget.SCROLL_THUMB_ROOM = 0 -- lists and their cards take their full width: the scroll bar stands in the padding beside them
-Widget.SCROLL_THUMB_X = 10 -- the scroll bar's right edge, out from its list's: 6 free, then the 4 wide bar
-Widget.BAR_THICKNESS = SPACE.s8
-Widget.TAB_HEIGHT = Widget.BUTTON_HEIGHT
-Widget.FORM_LABEL_WIDTH = 240
-Widget.FORM_ROW_HEIGHT = SPACE.s32
-Widget.DIALOG_PAD = 17 -- 16 inside its 1 px border
-Widget.DIALOG_WIDTH = 360
-Widget.DIALOG_FIELD_HEIGHT = SPACE.s28
-Widget.DIALOG_TITLE_HEIGHT = SPACE.s20
-Widget.DIALOG_TEXT_TOP = -(Widget.DIALOG_PAD + Widget.DIALOG_TITLE_HEIGHT + SPACE.s8) -- under the title and an 8 gap
-Widget.MAIN_WIDTH = 624
-Widget.MAIN_HEIGHT = 638
-Widget.LARGE_WIDTH = 1080 -- Crafting: room for long recipe names
-Widget.SIDE_WIDTH = 424 -- docked cards, Disenchant, the Crafting queue
-Widget.SIDE_HEIGHT = Widget.MAIN_HEIGHT
-Widget.OPTIONS_WIDTH = 944
-Widget.OPTIONS_HEIGHT = 672
-Widget.AUCTION_HOUSE_WIDTH = 1280
-Widget.AUCTION_HOUSE_HEIGHT = 800
+Widget.SPACE = QM.Config.space
+Widget.LINE = 1 -- outlines and dividers
+Widget.PAD = 16 -- round a window's content, and at the ends of a list's lines
+Widget.HEADER_HEIGHT = 64
+Widget.ACTIONS_HEIGHT = 64 -- a window's bottom section: 16 round a button
+Widget.RADIUS = { menu = 2, button = 4, list = 6, window = 8, pill = 16 } -- the corners
+Widget.CONTROL_HEIGHT = 32 -- buttons, fields, switches, chips, a menu's lines
+Widget.ICON_SIZE, Widget.LARGE_ICON_SIZE = 20, 40
+Widget.SMALL_WIDTH, Widget.MEDIUM_WIDTH, Widget.LARGE_WIDTH, Widget.WINDOW_HEIGHT = 424, 624, 1080, 640
 
 ---------------------------------------------------------------------------------------------------------------------
--- Colours: { red, green, blue, alpha }, each 0 to 1, made from Config.style. Widget.COLORS.name is the Config.style
--- entry of that name; the few with other names say which entry they use.
+-- Colours: Widget.COLORS.primary and so on, each { red, green, blue, alpha } from 0 to 1. Changing the theme changes
+-- these same tables, so what holds on to one has the new colour; what is already drawn does not change with it. What is
+-- worked out from a colour goes through Widget.OnTheme.
 ---------------------------------------------------------------------------------------------------------------------
 
-local function Hex(entry)
-	local hex = entry[1]
-	return { tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255,
-		entry[2] }
-end
-
-local COLORS = {}
-for name, entry in pairs(QM.Config.style) do
-	COLORS[name] = Hex(entry)
-end
-
--- The uses of the palette that need an opacity of their own (opacity is set where a colour is used). Every
--- other colour is read by its palette name (COLORS.textMuted, COLORS.fill ...).
 local OPACITY = QM.Config.opacity
-local function WithAlpha(color, alpha)
+Widget.OPACITY = OPACITY
+local COLORS = { clear = { 0, 0, 0, 0 }, scrim = { 0, 0, 0, OPACITY.scrim }, white = { 1, 1, 1, 1 } }
+Widget.COLORS = COLORS
+Widget.QUALITY_COLORS = {}
+local onTheme = {}
+
+local function SetHex(colors, key, hex)
+	local color = colors[key] or { 0, 0, 0, 1 }
+	color[1], color[2], color[3] = tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255
+	colors[key] = color
+end
+
+-- "dark" or "light", before any window is made: what is drawn keeps its colours until the interface is loaded again.
+function Widget.SetTheme(name)
+	local theme = QM.Config.themes[name] and name or "dark"
+	Widget.theme = theme
+	icons = MEDIA..(theme == "light" and "IconsLight" or "Icons")
+	for key, value in pairs(QM.Config.themes[theme]) do
+		if type(value) == "table" then
+			for number, hex in pairs(value) do
+				SetHex(Widget.QUALITY_COLORS, number, hex)
+			end
+		else
+			SetHex(COLORS, key, value)
+		end
+	end
+	for _, callback in ipairs(onTheme) do
+		callback()
+	end
+end
+
+-- Runs fn now, and again whenever the theme is set.
+function Widget.OnTheme(fn)
+	onTheme[#onTheme + 1] = fn
+	fn()
+end
+
+Widget.SetTheme("dark")
+
+local function Mix(a, b, t)
+	return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t,
+		(a[4] or 1) + ((b[4] or 1) - (a[4] or 1)) * t }
+end
+Widget.MixColors = Mix
+
+function Widget.WithAlpha(color, alpha)
 	return { color[1], color[2], color[3], alpha }
 end
-COLORS.clear = { 0, 0, 0, 0 }
-COLORS.hover = WithAlpha(COLORS.highlight, OPACITY.hover) -- Hover: under the mouse
-COLORS.selectedEnd = WithAlpha(COLORS.selected, 0) -- the right end of the chosen side menu line
-COLORS.fineLine = WithAlpha(COLORS.accent, OPACITY.fineLine)
-COLORS.scrollThumb = WithAlpha(COLORS.accent, OPACITY.scrollThumb)
-COLORS.scrollThumbDeep = WithAlpha(COLORS.accentDeep, OPACITY.scrollThumb)
-COLORS.scrim = { 0, 0, 0, 0.4 } -- darkens a window behind its dialog
-Widget.COLORS = COLORS
 
--- The tan gradient on every accent fill (Accent to Accent Deep). Text, strokes and icons stay solid Accent.
--- direction: "HORIZONTAL" (tab underlines, progress), "VERTICAL" (chart bars, buttons: the game has no diagonal).
-function Widget.SetAccentGradient(texture, direction, alpha)
-	local a, b = COLORS.accent, COLORS.accentDeep
-	alpha = alpha or 1
-	texture:SetVertexColor(1, 1, 1, 1)
-	if direction == "HORIZONTAL" then
-		texture:SetGradient("HORIZONTAL", CreateColor(a[1], a[2], a[3], alpha), CreateColor(b[1], b[2], b[3], alpha))
-	else -- Accent at the top
-		texture:SetGradient("VERTICAL", CreateColor(b[1], b[2], b[3], alpha), CreateColor(a[1], a[2], a[3], alpha))
+-- A fill as it is under the mouse or pressed: with a little of the colour of what stands on it.
+function Widget.Lit(fill, content, amount)
+	if (fill[4] or 1) == 0 then
+		return { content[1], content[2], content[3], amount or OPACITY.hover }
 	end
+	return Mix(fill, content, amount or OPACITY.hover)
 end
-
--- Hex colour lists from Config as COLORS-style tables: { r, g, b, 1 }.
-local function HexTable(list)
-	local colors = {}
-	for key, hex in pairs(list) do
-		colors[key] = Hex({ hex, 1 })
-	end
-	return colors
-end
-
-Widget.QUALITY_COLORS = HexTable(QM.Config.qualityColors)
-Widget.DIFFICULTY_COLORS = HexTable(QM.Config.difficultyColors)
 
 -- A colour as the "|cffrrggbb" text escape.
 function Widget.ColorCode(color)
@@ -205,72 +157,48 @@ function Widget.ColorText(color, text)
 	return Widget.ColorCode(color)..text.."|r"
 end
 
--- Footer and header texts are joined by a grey dot: Widget.JoinDots({ "22 of 44 free", "123g" }).
-local DOT = "  "..Widget.ColorCode(COLORS.textMuted).."·|r  "
--- A missing part (nil or false, also between others) is left out.
-function Widget.JoinDots(parts)
-	local shown = {}
-	for i = 1, table.maxn(parts) do
-		local part = parts[i]
-		if part and part ~= "" then
-			shown[#shown + 1] = part
-		end
-	end
-	return table.concat(shown, DOT)
-end
-
 ---------------------------------------------------------------------------------------------------------------------
--- Fonts: Alegreya (window names, headings, item names) and Source Sans (everything else), both shipped. One font
--- object per role, so no window picks a size of its own.
---   TheQuestOneFontTitle     20    window titles
---   TheQuestOneFontSubtitle  16    dialog titles and the name over a recipe or a sale
---   TheQuestOneFontH1        15    Bold, Text: a heading bar, a table's group rows
---   TheQuestOneFontH2        14    Bold, Accent: a heading under an H1 (Planner place rows, Restock · Mail lines),
---                                    and menu titles
---   TheQuestOneFontH3        13.5  Muted: a heading under an H2 (the Planner's "To <alt>" lines)
---   TheQuestOneFontItemName  14    Medium: an item's (or a recipe's) name, wherever its icon is beside it
---   TheQuestOneFontBody      13.5  rows, sentences, buttons, tabs, labels, values
---   TheQuestOneFontSmall     12    sub lines, hints, detail lines, captions (Muted)
---   TheQuestOneFontColumn    10.5  SemiBold, Heading: a table's column titles, in capitals
--- Heading levels follow nesting.
+-- Fonts, all shipped: Roboto Serif for headlines and titles, Roboto for the rest, Roboto Mono for numbers in columns.
+--   TheQuestOneFontHeadline  24  a window's title
+--   TheQuestOneFontTitle     16  over a list, a dialog's question
+--   TheQuestOneFontLabel     14  Medium: buttons, tabs, what is chosen
+--   TheQuestOneFontBody      14  what you read
+--   TheQuestOneFontSmall     12  the line under it, notes: quiet
+--   TheQuestOneFontMono      11  counts and levels
 ---------------------------------------------------------------------------------------------------------------------
 
-local SERIF = MEDIA.."Fonts\\Alegreya-Medium.ttf"
-local SERIF_BOLD = MEDIA.."Fonts\\Alegreya-Bold.ttf"
-local SANS = MEDIA.."Fonts\\SourceSans3-Regular.ttf"
-local SANS_MEDIUM = MEDIA.."Fonts\\SourceSans3-Medium.ttf"
-local SANS_SEMIBOLD = MEDIA.."Fonts\\SourceSans3-SemiBold.ttf"
-
--- The text styles, plus Count for the counts on icons. size, colour, file.
-local FONTS = {
-	TheQuestOneFontTitle = { 20, COLORS.text, SERIF_BOLD },
-	TheQuestOneFontSubtitle = { 16, COLORS.text, SERIF_BOLD },
-	TheQuestOneFontH1 = { 15, COLORS.text, SERIF_BOLD },
-	TheQuestOneFontH2 = { 14, COLORS.accent, SERIF_BOLD },
-	TheQuestOneFontH3 = { 13.5, COLORS.textMuted, SANS },
-	TheQuestOneFontItemName = { 14, COLORS.text, SERIF },
-	TheQuestOneFontBody = { 13.5, COLORS.text, SANS },
-	TheQuestOneFontBodyMedium = { 13.5, COLORS.text, SANS_MEDIUM }, -- the selected tab, a gold button's label, empty lists
-	TheQuestOneFontSmall = { 12, COLORS.textMuted, SANS },
-	TheQuestOneFontColumn = { 10.5, COLORS.heading, SANS_SEMIBOLD },
-	TheQuestOneFontCount = { 12, { 1, 1, 1 }, SANS_MEDIUM, "OUTLINE" }, -- stack counts on icons: white, outlined
+local FONTS = "Fonts\\"
+local TEXT_STYLES = { -- file, size, the height of a line, colour
+	TheQuestOneFontHeadline = { "RobotoSerif-Regular", 24, 32, "onSurface" },
+	TheQuestOneFontTitle = { "RobotoSerif-Medium", 16, 24, "onSurface" },
+	TheQuestOneFontLabel = { "Roboto-Medium", 14, 20, "onSurface" },
+	TheQuestOneFontBody = { "Roboto-Regular", 14, 20, "onSurface" },
+	TheQuestOneFontSmall = { "Roboto-Regular", 12, 16, "onSurfaceVariant" },
+	TheQuestOneFontMono = { "RobotoMono-Medium", 11, 16, "onSurface" },
 }
-
--- Every text carries the same faint shadow, 1 down and right, black at 30%: windows are nearly opaque, so
--- text needs little help. Used for the game's own tooltip fonts too.
-function Widget.AddTextShadow(font)
-	font:SetShadowColor(0, 0, 0, 0.3)
-	font:SetShadowOffset(1, -1)
+for name, style in pairs(TEXT_STYLES) do
+	local font = CreateFont(name)
+	font:SetFont(MEDIA..FONTS..style[1]..".ttf", style[2], "")
+	font:SetShadowColor(0, 0, 0, 0)
+	font:SetShadowOffset(0, 0)
+	Widget.OnTheme(function()
+		local color = COLORS[style[4]]
+		font:SetTextColor(color[1], color[2], color[3])
+	end)
 end
 
-for name, font in pairs(FONTS) do
-	local object = CreateFont(name)
-	object:SetFont(font[3], font[1], font[4] or "")
-	object:SetTextColor(font[2][1], font[2][2], font[2][3])
-	Widget.AddTextShadow(object)
-	if font[4] then -- outlined text sits over icons: a full-strength shadow as well
-		object:SetShadowColor(0, 0, 0, 1)
-	end
+-- Text that runs on for several lines, a line's height apart as the design has it. The game leaves no room over the first
+-- line and under the last, so what is `height` tall there is `slack` less here: Widget.TextHeight gives the design's.
+function Widget.Wrap(text, font)
+	local style = TEXT_STYLES[font]
+	text:SetWordWrap(true)
+	text:SetSpacing(style[3] - style[2])
+	text.slack = style[3] - style[2]
+	return text
+end
+
+function Widget.TextHeight(text)
+	return floor(text:GetStringHeight() + 0.5) + (text.slack or 0)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -287,31 +215,58 @@ function Widget.SetTextColor(fontString, color)
 	fontString:SetTextColor(color[1], color[2], color[3], color[4])
 end
 
--- Every control repaints itself (control:Paint) when the mouse comes on or goes off it and when it is enabled or
--- disabled, so each state change is a colour fade. control.hovered says whether the mouse is on it.
-local function PaintHovered(control)
-	control.hovered = true
-	control:Paint()
-end
-
-local function PaintLeft(control)
-	control.hovered = false
-	control:Paint()
-end
-
-function Widget.PaintOnStateChange(control)
-	control:SetScript("OnEnter", PaintHovered)
-	control:SetScript("OnLeave", PaintLeft)
-	control:SetScript("OnEnable", control.Paint)
-	control:SetScript("OnDisable", control.Paint)
-end
-
 -- A plain texture (white unless a file is given). The game snaps it to whole screen pixels, so thin lines stay sharp
 -- at any UI scale.
 function Widget.CreateTexture(owner, layer, sublevel, file)
 	local texture = owner:CreateTexture(nil, layer or "ARTWORK", nil, sublevel or 0)
 	texture:SetTexture(file or Widget.WHITE)
 	return texture
+end
+
+-- An icon, 20 unless a size is given; 40 has its own drawing.
+function Widget.CreateIcon(owner, name, size, color)
+	local icon = Widget.CreateTexture(owner, "ARTWORK")
+	icon:SetSize(size or Widget.ICON_SIZE, size or Widget.ICON_SIZE)
+	if name then
+		Widget.SetIcon(icon, name, size == Widget.LARGE_ICON_SIZE)
+	end
+	SetColor(icon, color or COLORS.onSurfaceVariant)
+	return icon
+end
+
+-- One line of text, cut with "..." when it does not fit. font = the name of one of the font objects above.
+function Widget.CreateText(parent, font, justify, color)
+	local text = parent:CreateFontString(nil, "OVERLAY", font or "TheQuestOneFontBody")
+	text:SetJustifyH(justify or "LEFT")
+	text:SetWordWrap(false)
+	if color then
+		Widget.SetTextColor(text, color)
+	end
+	return text
+end
+
+-- Every control repaints itself (control:Paint) when the mouse comes on or goes off it, presses it, and when it is enabled
+-- or disabled. control.hovered and control.pressed say how it is.
+local function Follow(key, value)
+	return function(control)
+		control[key] = value
+		control:Paint()
+	end
+end
+
+function Widget.PaintOnStateChange(control)
+	control:SetScript("OnEnter", Follow("hovered", true))
+	control:SetScript("OnLeave", Follow("hovered", false))
+	control:SetScript("OnMouseDown", Follow("pressed", true))
+	control:SetScript("OnMouseUp", Follow("pressed", false))
+	control:SetScript("OnEnable", control.Paint)
+	control:SetScript("OnDisable", control.Paint)
+	control:HookScript("OnHide", function(self) self.hovered, self.pressed = false, false end)
+end
+
+-- How much of its content's colour a control's fill has now.
+function Widget.StateAmount(control)
+	return control.pressed and OPACITY.pressed or control.hovered and OPACITY.hover or 0
 end
 
 -- A flat colour filling the whole frame, behind everything on it (frame.flatFill). SetFlatColor recolours it.
@@ -323,77 +278,10 @@ function Widget.SetFlat(frame, color, sublevel)
 	SetColor(frame.flatFill, color)
 end
 
-function Widget.SetFlatColor(frame, color)
-	SetColor(frame.flatFill, color)
-end
-
--- A fill on the HIGHLIGHT layer: the game shows it while the mouse is over the frame.
-function Widget.AddRowHighlight(row)
-	local highlight = Widget.CreateTexture(row, "HIGHLIGHT")
-	highlight:SetAllPoints(row)
-	SetColor(highlight, COLORS.hover)
-	return highlight
-end
-
--- One line of text, cut with "..." when it does not fit. font = the name of one of the font objects above.
-function Widget.CreateText(parent, font, justify)
-	local text = parent:CreateFontString(nil, "OVERLAY", font or "TheQuestOneFontBody")
-	text:SetJustifyH(justify or "LEFT")
-	text:SetWordWrap(false)
-	return text
-end
-
--- The chevron image points down; this turns it "up", "left", "right" or back "down".
-function Widget.PointChevron(texture, direction)
-	if direction == "right" then
-		texture:SetTexCoord(1, 0, 0, 0, 1, 1, 0, 1)
-	elseif direction == "left" then
-		texture:SetTexCoord(0, 1, 1, 1, 0, 0, 1, 0)
-	elseif direction == "up" then
-		texture:SetTexCoord(0, 1, 1, 0)
-	else
-		texture:SetTexCoord(0, 1, 0, 1)
-	end
-end
-
-function Widget.CreateChevron(parent)
-	local chevron = Widget.CreateTexture(parent, "OVERLAY", 0, Widget.CHEVRON)
-	chevron:SetSize(12, 12)
-	SetColor(chevron, COLORS.textMuted) -- a heading's and a tab's are Accent
-	return chevron
-end
-
--- An item's name in its quality colour. quality may be nil (an item the game has not loaded yet).
-function Widget.QualityText(quality, text)
-	local color = quality and Widget.QUALITY_COLORS[quality]
-	return color and Widget.ColorText(color, text) or text
-end
-
-function Widget.GetItemIcon(itemKey)
-	local itemId = QM.Util.GetItemId(itemKey)
-	return itemId and C_Item.GetItemIconByID(itemId) or Widget.QUESTION_MARK
-end
-
--- Shows the game tooltip for `owner`, filled by one of its Set functions: ShowTooltip(row, "SetBagItem", bag, slot).
-function Widget.ShowTooltip(owner, setter, ...)
-	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-	GameTooltip[setter](GameTooltip, ...)
-	GameTooltip:Show()
-end
-
--- A secure button acts on the press or the release, whichever the game's own action buttons use.
-function Widget.RegisterSecureClicks(button)
-	button:RegisterForClicks(GetCVarBool("ActionButtonUseKeyDown") and "AnyDown" or "AnyUp")
-end
-
----------------------------------------------------------------------------------------------------------------------
--- Lines. Every divider and line is LINE (1) unit thick and drawn inside its box, so it never changes the box's size.
----------------------------------------------------------------------------------------------------------------------
-
--- A line along one side ("TOP", "BOTTOM", "LEFT", "RIGHT") of frame, inside it, `inset` in from both ends.
+-- A thin line along one side ("TOP", "BOTTOM", "LEFT", "RIGHT") of a frame, inside it, `inset` in from both ends.
 function Widget.Line(frame, layer, sublevel, side, inset, color)
 	local line = Widget.CreateTexture(frame, layer, sublevel)
-	SetColor(line, color)
+	SetColor(line, color or COLORS.outlineVariant)
 	inset = inset or 0
 	if side == "TOP" or side == "BOTTOM" then
 		line:SetHeight(Widget.LINE)
@@ -407,9 +295,9 @@ function Widget.Line(frame, layer, sublevel, side, inset, color)
 	return line
 end
 
--- A divider along `side` ("TOP" or "BOTTOM"), inset from both ends.
-function Widget.AddSeparator(frame, side, inset)
-	return Widget.Line(frame, "BORDER", 0, side or "TOP", inset, COLORS.rule)
+-- A picture of the game's, without the edge it has all round.
+function Widget.CropIcon(texture)
+	texture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 end
 
 -- Moves a frame so its top left corner sits on a whole unit (after the player drags it), keeping its lines sharp.
@@ -456,7 +344,7 @@ function Widget.HideOnClickOutside(frame, keep, hide)
 	popups[frame] = { keep = keep or {}, hide = hide }
 end
 
--- One more frame a click on which leaves the popup alone (the toolbar button that toggles it).
+-- One more frame a click on which leaves the popup alone (the button that toggles it).
 function Widget.KeepPopupFor(frame, keepFrame)
 	local info = popups[frame]
 	if info then
@@ -470,10 +358,9 @@ function Widget.KeepPopupFor(frame, keepFrame)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Widget classes
+-- The classes
 ---------------------------------------------------------------------------------------------------------------------
 
--- Base: the functions every widget has. A class finds the ones it does not write itself here.
 local Base = {}
 Widget.Base = Base
 

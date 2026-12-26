@@ -30,13 +30,13 @@ local function look()
     for _, tab in ipairs(tabs) do
         if tab:IsShown() then
             width, shown = width + tab:GetWidth(), shown + 1
-            assert(tab:GetWidth() >= 56, "too narrow")
+            assert(tab:GetWidth() >= math.min(72, tab.label:GetUnboundedStringWidth() + tab.extra), "too narrow")
             assert(tab.selected == tab.close:IsShown(), "the X isn't on the tab you are on")
             if tab.selected then on = tab.index end
         end
     end
     is(on, db.guide, "the tab that is lit")
-    assert(width + 48 + (row.more:IsShown() and 24 or 0) + 12 <= row:GetWidth(), "the tabs don't fit: " .. width)
+    assert(width + row.add:GetWidth() + (row.more:IsShown() and row.more:GetWidth() or 0) <= row:GetWidth(), "the tabs don't fit: " .. width)
     is(row.more:IsShown() or false, shown < #db.guides, "the menu with all of them")
     return shown
 end

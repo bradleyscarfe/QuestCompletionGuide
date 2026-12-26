@@ -1,6 +1,6 @@
 -- Lays one of the windows out in plain Lua and writes it as HTML, to look at without the game: every
 -- texture and text of it, where its anchors put it, in the fonts and pictures the addon ships.
---   python3 tools/test/preview.py <zone key> <out.png> [scenario.lua] [window]
+--   [THEME=light] python3 tools/test/preview.py <zone key> <out.png> [scenario.lua] [window]
 local widths, key, out, scenario, window = arg[1], arg[2], arg[3], arg[4], arg[5]
 local W = dofile(widths) -- by font file: character widths at size 1
 local src = io.open("tools/test/run.lua"):read("*a")
@@ -34,13 +34,14 @@ function Obj:GetFrameLevel() return rawget(self, "_level") or (self.parent and s
 function Obj:SetFrameStrata(s) self.strata = s end
 function Obj:SetRotation(r) self.turn = r end
 function Obj:SetAllPoints(o) self.points = {}; self:SetPoint("TOPLEFT", o or self.parent, "TOPLEFT"); self:SetPoint("BOTTOMRIGHT", o or self.parent, "BOTTOMRIGHT") end
-function Obj:SetVertexColor(r, g, b, a) self.tint, self.fade = { r, g, b, a or 1 }, nil end
-function Obj:SetGradient(way, a, b) self.fade = { way, a, b } end
+function Obj:SetVertexColor(r, g, b, a) self.tint = { r, g, b, a or 1 } end
 function Obj:SetTextColor(r, g, b, a) self.tint = { r, g, b, a or 1 } end
 function Obj:SetTexture(t) self.tex = t end
 function Obj:SetTexCoord(...) self.coord = { ... } end
 function Obj:SetClipsChildren() self.clips = self end
 function Obj:SetAlpha(a) self.alpha = a end
+function Obj:SetEnabled(on) self.off = not on end
+function Obj:IsEnabled() return not rawget(self, "off") end
 function Obj:SetJustifyH(j) self.justify = j end
 function Obj:SetWordWrap(on) self.nowrap = not on end
 local function look(o)
@@ -56,7 +57,7 @@ local function textWidth(t, o)
 end
 function Obj:Wrapped()
     local lines, line, t = {}, "", self:GetText()
-    if not self.w or self.nowrap then return { t } end
+    if not self.w or self.w == 0 or self.nowrap then return { t } end
     for word in t:gmatch("%S+") do
         local try = line == "" and word or line .. " " .. word
         if line ~= "" and textWidth(try, self) > self.w then lines[#lines + 1] = line; line = word else line = try end
@@ -71,6 +72,7 @@ function Obj:GetStringHeight() local n = #self:Wrapped(); return n * look(self) 
 ]==]
 local dump = [==[
 local QCG = ns
+local Widget = QCG.UI.Widget
 setfenv(assert(loadfile(scenario)), setmetatable({ QCG = QCG, vec = vec, fire = fire, runTimers = runTimers, FRAMES = FRAMES, frame = function() return TheQuestOneGuide end }, { __index = _G, __newindex = _G }))(key)
 local F, MARGIN = _G[window], 24
 F.points = {}
@@ -94,8 +96,8 @@ function rect(o)
 end
 local function rgba(c) return ("rgba(%d,%d,%d,%.3f)"):format((c[1] or c.r) * 255, (c[2] or c.g) * 255, (c[3] or c.b) * 255, c[4] or c.a or 1) end
 local Z = { BACKGROUND = 0, BORDER = 20, ARTWORK = 40, OVERLAY = 60 }
-local STRATA = { DIALOG = 100000 }
-local COLOURED = { Logo = true, Wordmark = true, RareDragon = true } -- pictures in colours of their own
+local STRATA = { DIALOG = 100000, FULLSCREEN_DIALOG = 200000, TOOLTIP = 300000 }
+local COLOURED = { Logo = true, RareDragon = true } -- pictures in colours of their own
 local html = {}
 local function esc(t) return (t:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub("|c%x%x(%x%x%x%x%x%x)", '<span style="color:#%1">'):gsub("|r", "</span>")) end
 local items = TheQuestOneButtons
@@ -117,7 +119,6 @@ for _, o in ipairs(made) do
         end
         if o.kind == "Texture" and o.tex and w > 0 and h > 0 then
             local paint = rgba(o.tint or { 1, 1, 1 })
-            if o.fade then paint = ("linear-gradient(%s,%s,%s)"):format(o.fade[1] == "VERTICAL" and "to top" or "to right", rgba(o.fade[2]), rgba(o.fade[3])) end
             local name = tostring(o.tex):match("[^\\]+$")
             if not tostring(o.tex):find("TheQuestOne") then
                 html[#html + 1] = ('<div style="%sbackground:linear-gradient(135deg,#7a5aa0,#3c2a55)"></div>'):format(style) -- an item's picture
@@ -135,8 +136,7 @@ for _, o in ipairs(made) do
                 local sx, sy = w / (c[2] - c[1]), h / (c[4] - c[3])
                 local pic = ("url(%s.png) %.2fpx %.2fpx / %.2fpx %.2fpx no-repeat"):format(name, -c[1] * sx, -c[3] * sy, sx, sy)
                 html[#html + 1] = ('<div style="%stransform:rotate(%.3frad)%s;%s"></div>'):format(style, turn, flip,
-                    COLOURED[name] and "background:" .. pic or (name:find("^Compass") or name:find("^Radar"))
-                    and ("background:%s,linear-gradient(%s);background-blend-mode:multiply;-webkit-mask:%s"):format(pic, o.fade and paint:match("%((.*)%)$") or paint .. "," .. paint, pic) or "background:" .. paint .. ";-webkit-mask:" .. pic)
+                    COLOURED[name] and "background:" .. pic or "background:" .. paint .. ";-webkit-mask:" .. pic)
             end
         elseif o.kind == "FontString" and o:GetText() ~= "" then
             local size, file, tint = look(o)
@@ -147,9 +147,9 @@ for _, o in ipairs(made) do
 end
 local faces = ""
 for file in pairs(W) do faces = faces .. ("@font-face{font-family:'%s';src:url(%s)}"):format(file, file) end
-io.open(out, "w"):write('<body style="margin:0;background:linear-gradient(#4a6a8c,#274a2a 55%,#4a3a1e);text-shadow:1px 1px 0 rgba(0,0,0,.3)"><style>' .. faces .. "</style>" .. table.concat(html, "\n"))
+io.open(out, "w"):write('<body style="margin:0;background:linear-gradient(#4a6a8c,#274a2a 55%,#4a3a1e)"><style>' .. faces .. "</style>" .. table.concat(html, "\n"))
 io.write("SIZE ", F.w + 2 * MARGIN, " ", F.h + 2 * MARGIN, "\n")
 ]==]
-local chunk = "local W, key, out, scenario, window = ...\n" .. src:sub(1, cut - 1) .. layout .. src:sub(cut, login) .. "\n" .. dump
+local chunk = "local W, key, out, scenario, window = ...\n" .. src:sub(1, cut - 1) .. layout .. 'TheQuestOneDB = { theme = os.getenv("THEME") }\n' .. src:sub(cut, login) .. "\n" .. dump
 if os.getenv("CHUNK") then io.open(os.getenv("CHUNK"), "w"):write(chunk) end
 assert(loadstring(chunk, "=preview"))(W, key, out, scenario, window)

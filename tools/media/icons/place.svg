@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <g id="place" fill="#fff">
-    <g id="place-flag"><path d="M9 2.5Q9 2 9.47 2.16L17.53 4.84Q18 5 17.53 5.16L9.24 7.92Q9 8 9 7.75Z"/><rect x="8" y="2" width="2" height="10" rx="1"/></g>
-    <g id="place-peak"><path d="M2.9 22Q2 22 2.5 21.25L8.5 12.25Q9 11.5 9.53 12.23L12.85 16.8Q13 17 13.16 16.81L15.41 14.18Q16 13.5 16.52 14.24L21.48 21.26Q22 22 21.1 22Z"/></g>
-  </g>
-</svg>

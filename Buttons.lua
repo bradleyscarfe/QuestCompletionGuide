@@ -1,5 +1,5 @@
 -- The Quest One: what the guide can do for you with a click. A line that names an NPC or
--- mobs targets them, and a bar along the bottom has the items to use for the step's quests.
+-- mobs targets them, and a list at the bottom has the items to use for the step's quests.
 local _, QCG = ...
 if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
 local Widget = QCG.UI.Widget
@@ -9,7 +9,7 @@ local COLORS = Widget.COLORS
 -- moved, resized or hidden in combat. So these are not part of the guide's window: they are laid
 -- over it by screen position. The items stay as they are until a fight is over. The ones over the
 -- lines are hidden by the game during one, as the lines under them may move.
-local SIZE, GAP, MAX = Widget.SPACE.s40, Widget.SPACE.s8, 10
+local SIZE, GAP, MAX = 40, Widget.SPACE.s4, 10
 local MACRO_LIMIT = 255 -- the game's, for a button's macro text
 
 ---------------------------------------------------------------------- the items
@@ -46,9 +46,9 @@ local buttons, holder = {}, nil
 local entries, height = {}, 0 -- what is laid out now
 local at -- where: { left, bottom }
 
--- The outline: brass under the mouse, else the colour of the item's quality.
+-- The outline: gold under the mouse, else the colour of the item's quality.
 local function border(b, lit)
-    if lit then Widget.PaintSlices(b.ring, COLORS.accent) else Widget.SetIconQuality(b.ring, b.quality) end
+    Widget.PaintSlices(b.ring, lit and COLORS.primary or Widget.QUALITY_COLORS[b.quality or 1] or Widget.QUALITY_COLORS[1])
 end
 
 local function tooltip(b)
@@ -57,8 +57,8 @@ local function tooltip(b)
     border(b, true)
     tt:SetOwner(b, "ANCHOR_BOTTOM")
     if tt.SetItemByID then tt:SetItemByID(e.item) else tt:AddLine(QCG:ItemName(e.item)) end
-    tt:AddLine("Click to use", 0.6, 0.6, 0.6)
-    if e.x then tt:AddLine(QCG:Name(e.x.qid), 1, 0.82, 0) end
+    if e.x then tt:AddLine("For " .. QCG:Name(e.x.qid), 1, 1, 1) end
+    tt:AddLine("Click: use it", 0.6, 0.6, 0.6)
     tt:Show()
 end
 
@@ -70,8 +70,7 @@ local function makeButton(i)
         holder:Show()
     end
     local b = CreateFrame("Button", nil, holder, "SecureActionButtonTemplate")
-    Widget.SetFlat(b, COLORS.rule)
-    b.ring = Widget.AddIconFrame(b, b)
+    Widget.PaintSlices(Widget.AddRound(b, "BACKGROUND", 0, Widget.RADIUS.menu), COLORS.surfaceContainerHighest)
     b:SetFrameStrata("HIGH")
     b:SetFrameLevel(50) -- above the guide
     -- Acts on release, whatever the game's "on key down" setting is.
@@ -83,10 +82,18 @@ local function makeButton(i)
     b.icon:SetPoint("TOPLEFT", 1, -1)
     b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
     Widget.CropIcon(b.icon)
-    b.count = Widget.CreateText(b, "TheQuestOneFontCount", "RIGHT")
-    b.count:SetPoint("BOTTOMRIGHT", -3, 3)
     b.cooldown = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
     b.cooldown:SetAllPoints(b.icon)
+    local over = CreateFrame("Frame", nil, b) -- over the cooldown: the outline, and the count in its box
+    over:SetAllPoints()
+    over:SetFrameLevel(b:GetFrameLevel() + 10)
+    b.box = Widget.CreateTexture(over, "ARTWORK")
+    b.box:SetPoint("BOTTOMRIGHT", -1, 1)
+    b.box:SetHeight(16)
+    Widget.SetColor(b.box, COLORS.surface)
+    b.count = Widget.CreateText(over, "TheQuestOneFontMono", "RIGHT")
+    b.count:SetPoint("RIGHT", b.box, -2, 0)
+    b.ring = Widget.CreateOutline(over, "OVERLAY", 0, b, Widget.RADIUS.menu)
     b:SetScript("OnEnter", tooltip)
     b:SetScript("OnLeave", function(self)
         border(self)
@@ -103,6 +110,8 @@ local function refreshItems()
         if id then
             local n = QCG:ItemCount(id)
             b.count:SetText(n > 1 and n or "")
+            b.box:SetShown(n > 1)
+            b.box:SetWidth(math.ceil(b.count:GetStringWidth()) + 4)
             b.icon:SetDesaturated(n == 0)
             local get = C_Item and C_Item.GetItemCooldown or C_Container and C_Container.GetItemCooldown
             if get then
@@ -198,9 +207,18 @@ local function makeCover(i)
     b:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp")
     b:SetAttribute("useOnKeyDown", false)
     b:SetAttribute("type1", "macro")
-    Widget.AddRowHighlight(b)
-    b:SetScript("OnEnter", function(self) if self.row then QCG.GuideRowEnter(self.row) end end)
-    b:SetScript("OnLeave", GameTooltip_Hide)
+    -- What the line under it does when the mouse is on it.
+    b:SetScript("OnEnter", function(self)
+        self.over = self.row
+        if self.over then self.over:GetScript("OnEnter")(self.over) end
+    end)
+    local function leave(self)
+        local row = self.over
+        self.over = nil
+        if row then row:GetScript("OnLeave")(row) end
+    end
+    b:SetScript("OnLeave", leave)
+    b:SetScript("OnHide", leave)
     b:HookScript("PostClick", function(self, mouse, down)
         if down or not self.row then return end
         if mouse == "RightButton" then
@@ -226,7 +244,7 @@ function QCG:CoverRows(rows, count, bottom)
         local row = rows[i]
         local names = row.entry.line and row.entry.line.names
         local left, top = row:GetLeft(), row:GetTop()
-        local height = top and math.min(row:GetHeight(), top - bottom) or 0
+        local height = top and math.min(row.cover or row:GetHeight(), top - bottom) or 0
         if names and left and height > 1 then
             n = n + 1
             local b = covers[n] or makeCover(n)
@@ -265,7 +283,8 @@ local function makeMark(i)
     b:SetAttribute("useOnKeyDown", false)
     b:SetAttribute("type1", "macro")
     if b.SetPassThroughButtons then pcall(b.SetPassThroughButtons, b, "RightButton") end -- to turn the camera
-    Widget.AddRowHighlight(b)
+    local light = Widget.AddRound(b, "HIGHLIGHT", 0, Widget.RADIUS.pill)
+    Widget.PaintSlices(light, Widget.WithAlpha(COLORS.onSurface, Widget.OPACITY.hover))
     b:HookScript("PostClick", function(self, _, down)
         if down or not self.row or IsModifierKeyDown() or UnitExists("target") then return end
         if UIErrorsFrame then UIErrorsFrame:AddMessage(self.name .. " isn't near", 1, 0.3, 0.3) end
@@ -332,9 +351,9 @@ function QCG:CoverScan(names, left, top, size)
         scanner:SetAttribute("useOnKeyDown", false)
         scanner:SetAttribute("type1", "macro")
         if scanner.SetPassThroughButtons then pcall(scanner.SetPassThroughButtons, scanner, "RightButton") end
-        local light = Widget.CreateTexture(scanner, "HIGHLIGHT", 0, Widget.MEDIA .. "Disc")
+        local light = Widget.CreateTexture(scanner, "HIGHLIGHT", 0, Widget.DISC)
         light:SetAllPoints(scanner)
-        Widget.SetColor(light, Widget.COLORS.hover)
+        Widget.SetColor(light, Widget.WithAlpha(COLORS.onSurface, Widget.OPACITY.hover))
         scanner:HookScript("PostClick", function(self, _, down)
             if down then return end
             scanFrom = scanFrom + self.count

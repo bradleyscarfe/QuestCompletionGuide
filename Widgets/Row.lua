@@ -1,106 +1,62 @@
--- A copy of Quartermaster's Widgets/Row.lua, made by tools/sync_widgets.py: change it there.
 --[[
-Row: makes a table's row (a Button) selectable. Rows are square, by turns Row Light and Row Dark (row.dark), with a 1 px
-Rule under each; under the mouse a row lights up a little, and while row.selected it is Selected with a 3 wide
-Accent bar at its left. Colours fade.
+Row: one line of a list or a table, a button on a flat fill. Its corners are round only where nothing touches it. Under the
+mouse and pressed it takes a little of its content's colour; the chosen one (row.selected) has colours of its own.
 
-	Widget.MakeSelectable(row, onClick)
-	row.selected = true   row:UpdateColor()
-	row.OnHover = function(row) ... end   -- optional: runs when the mouse comes onto the row (show a tooltip)
-
-The game tooltip hides when the mouse leaves the row.
+	Widget.MakeRow(row, onClick)               -- onClick nil: it is only to look at
+	row.PaintContent = function(row, content, quiet) ... end    -- colours what is on it: the text, and what is quieter
+	row:SetEnds(first, last)                   -- whether its top and its bottom are round
+	row.selected = true   row:Paint()
+	row.OnHover = function(row) ... end        -- when the mouse comes onto it (a tooltip, which goes when it leaves)
 ]]
 
 local QM = select(2, ...).UI
 local Widget = QM.Widget
 local COLORS = Widget.COLORS
 
-local BAR = 3 -- the Accent bar at the left of the chosen row
-
--- A colour with the mouse over it: Highlight laid on it.
-local HOVER = QM.Config.opacity.hover
-function Widget.Lit(color)
-	return Widget.MixColors(color, COLORS.highlight, HOVER)
-end
-
--- A row's square fill, and the 1 px Rule under it. A row at the top or the bottom of its box (Widget.SetRowEnds) has
--- round corners there, as the box has; the bottom one has no rule. Also a table's group rows (Heading.lua).
-function Widget.AddRowFill(row)
-	Widget.SetFlat(row, COLORS.rowLight)
-	row.rule = Widget.Line(row, "BORDER", -1, "BOTTOM", 0, COLORS.rule)
-	row.endFill = Widget.AddRound(row, "BACKGROUND", 0, Widget.RADIUS)
-	Widget.ShowSlices(row.endFill, false)
-end
-
-function Widget.PaintRowFill(row, left, right)
-	Widget.SetFlatGradient(row, left, right)
-	Widget.PaintSlices(row.endFill, left, right, true)
-end
-
-function Widget.SetRowEnds(row, first, last)
-	local ends = (first and 1 or 0) + (last and 2 or 0)
-	if ends ~= (row.ends or 0) then
-		row.ends = ends
-		if ends > 0 then
-			Widget.SetRoundCorners(row.endFill, { [1] = first, [3] = first, [7] = last, [9] = last })
-		end
-		Widget.ShowSlices(row.endFill, ends > 0)
-		row.flatFill:SetShown(ends == 0)
-		row.rule:SetShown(not last)
-	end
-end
-
 local function Apply(self, colors)
-	Widget.PaintRowFill(self, colors.left, colors.right)
-	Widget.SetColor(self.rule, colors.rule)
+	Widget.PaintSlices(self.fill, colors.fill)
+	if self.PaintContent then
+		self:PaintContent(colors.content, colors.quiet)
+	end
 end
 
-local function UpdateColor(self)
-	local left, right, rule
-	if self.selected then
-		left, right, rule = COLORS.selected, COLORS.selectedDeep, COLORS.selectedLine
-	else
-		-- rows by turns light and dark (row.dark, set by List.lua)
-		left = self.dark and COLORS.rowDark or COLORS.rowLight
-		right = self.dark and COLORS.rowDarkDeep or COLORS.rowLightDeep
-		rule = COLORS.rule
-		if self.hovered then
-			left, right = Widget.Lit(left), Widget.Lit(right)
-		end
-	end
-	self.bar:SetShown(self.selected and true or false)
-	Widget.FadeColors(self, { left = left, right = right, rule = rule }, Apply)
+local function Paint(self)
+	local content = self.selected and COLORS.onSecondaryContainer or COLORS.onSurface
+	local fill = self.selected and COLORS.secondaryContainer or COLORS.surface
+	Widget.FadeColors(self, { fill = Widget.Lit(fill, content, self.clickable and Widget.StateAmount(self) or 0), content = content,
+		quiet = self.selected and content or COLORS.onSurfaceVariant }, Apply)
+end
+
+local function SetEnds(self, first, last)
+	Widget.SetRoundCorners(self.fill, first, last)
 end
 
 local function OnEnter(self)
 	self.hovered = true
-	self:UpdateColor()
+	self:Paint()
 	if self.OnHover then
 		self:OnHover()
 	end
 end
 
 local function OnLeave(self)
-	-- still over the row when the mouse went onto one of its own buttons
-	self.hovered = self:IsMouseOver()
-	self:UpdateColor()
-	GameTooltip:Hide()
+	self.hovered = false
+	self:Paint()
+	Widget.HideTip()
 end
 
--- The mouse on a row whose UpdateColor paints it: row.hovered, row.OnHover, its click.
-function Widget.TrackRow(row, onClick)
+function Widget.MakeRow(row, onClick)
+	row.fill = Widget.AddRound(row, "BACKGROUND", 0, Widget.RADIUS.list)
+	row.Paint, row.SetEnds, row.clickable = Paint, SetEnds, onClick ~= nil
+	Widget.PaintOnStateChange(row)
 	row:SetScript("OnEnter", OnEnter)
 	row:SetScript("OnLeave", OnLeave)
 	row:SetScript("OnClick", onClick)
+	row:Paint()
 end
 
-function Widget.MakeSelectable(row, onClick)
-	Widget.AddRowFill(row)
-	row.bar = Widget.Line(row, "BORDER", 0, "LEFT", 0, COLORS.accent)
-	row.bar:SetPoint("TOPLEFT", 0, -Widget.LINE) -- clear of a round corner
-	row.bar:SetPoint("BOTTOMLEFT", 0, Widget.SPACE.s4)
-	row.bar:SetWidth(BAR)
-	row.UpdateColor = UpdateColor
-	Widget.TrackRow(row, onClick)
-	row:UpdateColor()
+-- The colours of a row now, for what is made or changed on it afterwards.
+function Widget.RowColors(row)
+	local content = row.selected and COLORS.onSecondaryContainer or COLORS.onSurface
+	return content, row.selected and content or COLORS.onSurfaceVariant
 end

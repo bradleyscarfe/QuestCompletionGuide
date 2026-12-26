@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
-  <g id="swap" fill="#fff">
-    <g id="swap-right"><path d="M15 3.25Q15 2.5 15.63 2.91L21.37 6.59Q22 7 21.37 7.41L15.63 11.09Q15 11.5 15 10.75Z"/><rect x="2" y="5.75" width="13.5" height="2.5" rx="1"/></g>
-    <g id="swap-left"><path d="M9 13.25Q9 12.5 8.37 12.91L2.63 16.59Q2 17 2.63 17.41L8.37 21.09Q9 21.5 9 20.75Z"/><rect x="8.5" y="15.75" width="13.5" height="2.5" rx="1"/></g>
-  </g>
-</svg>

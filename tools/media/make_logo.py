@@ -1,16 +1,13 @@
 """Draws The Quest One's logo: a quest log with its mark, a rolled map and a compass in front of a tan ring, in the
 manner of The Item One's (bag, hammer and coins): the same ring, the same colours, faces with cut edges.
 
-Writes the pictures the game reads, Media/Logo.tga (the addon list) and Media/Wordmark.tga (the settings window), and
-docs/logo/*.png, the same ones large. The name is in Manrope Bold, as The Item One's is.
+Writes Media/Logo.tga, for the addon list and the settings window, and docs/logo/logo.png, the same one large.
 
-Usage, from the repo's root: python3 tools/media/make_logo.py <Manrope[wght].ttf>  (needs Pillow, and Playwright for node;
-the font: https://github.com/google/fonts/tree/main/ofl/manrope)"""
+Usage, from the repo's root: python3 tools/media/make_logo.py  (needs Pillow, and Playwright for node)"""
 import math
 import os
 import struct
 import subprocess
-import sys
 import tempfile
 
 from PIL import Image
@@ -291,15 +288,15 @@ def drawing(plain=False):
 RENDER = """const { chromium } = require('playwright');
 (async () => { const b = await chromium.launch({ args: ['--allow-file-access-from-files'] });
 const p = await b.newPage({ viewport: { width: %d, height: %d } });
-await p.goto('file://%s'); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(200);
+await p.goto('file://%s'); await p.waitForTimeout(200);
 await p.screenshot({ path: '%s', omitBackground: true }); await b.close(); })();"""
 
 
-def render(body, w, h, style=""):
+def render(body, w, h):
     """A page of this size as a picture, clear where nothing is drawn."""
     with tempfile.TemporaryDirectory() as tmp:
         with open(tmp + "/page.html", "w", encoding="utf-8") as f:
-            f.write("<style>body{margin:0}svg{position:absolute;overflow:visible}%s</style>%s" % (style, body))
+            f.write("<style>body{margin:0}svg{position:absolute;overflow:visible}</style>%s" % body)
         subprocess.run(["node", "-e", RENDER % (w, h, tmp + "/page.html", tmp + "/page.png")], check=True)
         return Image.open(tmp + "/page.png").convert("RGBA")
 
@@ -318,21 +315,13 @@ def placed(svg, x, y, size):
     return svg.replace("<svg ", '<svg style="left:%.3fpx;top:%.3fpx;width:%.3fpx;height:%.3fpx" ' % (x - 4.571 * k, y - 4 * k, 73.143 * k, 73.143 * k), 1)
 
 
-def main(font):
+def main():
     svg = drawing()
-    up = 8  # drawn larger, then brought down to size
-    write_tga(render(placed(svg, 0, 0, 64 * up), 64 * up, 64 * up).resize((64, 64), Image.LANCZOS), "Media/Logo.tga")
-    # the logo over the name in a 256 square, where The Item One has them; Options.lua cuts out the part with something in it
-    up = 4
-    style = "@font-face{font-family:Manrope;src:url('file://%s');font-weight:200 800}" % os.path.abspath(font)
-    name = ('<div style="position:absolute;left:0;top:%dpx;width:%dpx;text-align:center;white-space:nowrap;'
-            'font:700 %.2fpx/%dpx Manrope;letter-spacing:-0.02em;color:#F7F3EE">The Quest One</div>' % (176 * up, 256 * up, 31.5 * up, 40 * up))
-    word = render(placed(svg, (128 - 62) * up, (100 - 63) * up, 124 * up) + name, 256 * up, 256 * up, style)
-    write_tga(word.resize((256, 256), Image.LANCZOS), "Media/Wordmark.tga")
+    size, up = 128, 4  # drawn larger, then brought down to size
+    write_tga(render(placed(svg, 0, 0, size * up), size * up, size * up).resize((size, size), Image.LANCZOS), "Media/Logo.tga")
     os.makedirs("docs/logo", exist_ok=True)
     render(placed(svg, 0, 0, 1024), 1024, 1024).save("docs/logo/logo.png")  # for CurseForge
-    word.crop(word.getbbox()).save("docs/logo/logo-with-name.png")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main()

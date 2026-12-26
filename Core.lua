@@ -32,7 +32,8 @@ QCG.OPTIONS = {
     { key = "elite", label = "Elite and group quests", tip = "Quests that ask for more than one player. Those that lead to another quest of the guide stay in." },
     { key = "auction", label = "Use the auction house", tip = "Buys what quests ask for first, where it can be sold between players." },
     { key = "skipLow", label = "Skip quests you have outlevelled", tip = "Leaves out quests that are grey to you, unless another quest needs them." },
-    { key = "rares", label = "Rares in the guide", tip = "Checking for rare mobs of your level becomes a step of the guide." },
+    { key = "rares", label = "Rares in the guide", tip = "Checking for rare mobs of your level becomes a step of the guide.",
+        setup = "Looks for rare mobs of your level on the way." },
     { key = "places", label = "Explore the zone", tip = "Uncovers the parts of the map you haven't been to." },
 }
 
@@ -48,7 +49,7 @@ local DEFAULTS = {
     listDone = true,
     listLocked = true,     -- waiting on another quest
     listCantTake = true,   -- level too low, no profession, holiday not on
-    listMissed = true,     -- can no longer be done (skipped breadcrumbs, other branch)
+    listMissed = false,    -- can no longer be done (skipped breadcrumbs, other branch)
     mapPins = true,
     areas = true,          -- the world map and the minimap show the current step: its icon, and the area to search
     arrow = true,          -- the compass to the guide's next step, and the radar where it is done
@@ -57,21 +58,13 @@ local DEFAULTS = {
     auto = { accept = true, turnin = true, reward = false, gossip = true, flight = true }, -- Automation.lua; a reward can't be changed
     guideOpen = true,      -- the guide window stays open until its close button is pressed
     mapLocked = false,     -- map shows givers of locked quests too, greyed
+    theme = "dark",        -- the colours of every window: "dark" or "light"
 }
 
 -- Status values, best first. "other" is a quest this character can never take (wrong side,
 -- race or class); "unavailable" is a quest that is not in the game.
--- In the widgets' colours (Widgets/Config.lua). Those files are new: until the game is restarted they are missing.
-local style = QCG.UI and QCG.UI.Config and QCG.UI.Config.style or {}
-local function tone(name, other) return "ff" .. (style[name] and style[name][1] or other):lower() end
-local MUTED, FAINT = tone("textMuted", "9d9d9d"), tone("textDisabled", "606060")
-QCG.STATUS_COLOR = {
-    available = tone("accent", "ffd100"), active = tone("text", "ffffff"), locked = MUTED, done = tone("positive", "40c040"),
-    missed = tone("danger", "ff5050"), lowlevel = MUTED, noskill = MUTED, needs = MUTED, offseason = MUTED,
-    other = FAINT, unavailable = FAINT, unknown = FAINT,
-}
 QCG.STATUS_TEXT = {
-    available = "Available", active = "In your quest log", locked = "Not yet", done = "Completed",
+    available = "Available", active = "In your quest log", locked = "Waiting on another quest", done = "Completed",
     missed = "Can no longer be done", lowlevel = "Your level is too low", noskill = "Needs a profession you don't have",
     needs = "Asks for something you don't have yet",
     offseason = "Holiday not running", other = "Not for this character", unavailable = "Not in the game",
@@ -926,8 +919,6 @@ function QCG:TakenInstead(qid)
     end
 end
 
-function QCG:Color(status) return "|c" .. (QCG.STATUS_COLOR[status] or "ffffffff") end
-
 ---------------------------------------------------------------------- locations
 -- The first spawn of an NPC or object: uiMapID, x, y (percent), and the area it is in.
 function QCG:SpawnOf(kind, id)
@@ -1041,88 +1032,115 @@ end
 -- QCG:SetWaypoint is in Nav.lua: our own waypoint.
 
 ---------------------------------------------------------------------- tooltip
-local function nameList(ids, namer, max)
+-- "A, B and C": at most six of them.
+local function named(ids, word, name)
+    local out, more = {}, #ids > 6
+    for i = 1, more and 6 or #ids do out[i] = (name or QCG.Name)(QCG, ids[i]) end
+    if more then return table.concat(out, ", ") .. " and " .. #ids - 6 .. " more" end
+    local last = table.remove(out)
+    return #out > 0 and table.concat(out, ", ") .. " " .. word .. " " .. last or last
+end
+
+-- Which part of its chain a quest is, and how many parts there are, counting the longest way there and on.
+local function chainPart(qid)
+    local function longest(id, field, other, seen)
+        if seen[id] then return seen[id] end
+        seen[id] = 0 -- should it lead back to itself
+        local most = 0
+        local q = Quests[id]
+        for _, nextOne in ipairs(q and (q[field] or q[other]) or {}) do most = math.max(most, longest(nextOne, field, other, seen)) end
+        seen[id] = most + 1
+        return most + 1
+    end
+    local part = longest(qid, F.pre_all, F.pre_any, {})
+    return part, part + longest(qid, F.unlocks, nil, {}) - 1
+end
+
+local function coins(copper)
+    local C, out = QCG.UI.Widget.COLORS, {}
+    for _, coin in ipairs({ { 10000, "g", C.coinGold }, { 100, "s", C.coinSilver }, { 1, "c", C.coinCopper } }) do
+        local n = floor(copper / coin[1])
+        copper = copper - n * coin[1]
+        if n > 0 then out[#out + 1] = n .. QCG.UI.Widget.ColorText(coin[3], coin[2]) end
+    end
+    return table.concat(out, " ")
+end
+
+local function rewards(q)
+    local fixed, choice = {}, {}
+    for i = 1, #(q[F.rew_fixed] or {}), 2 do fixed[#fixed + 1] = q[F.rew_fixed][i] end -- flat: itemID, count, itemID, count, ...
+    for i = 1, #(q[F.rew_choice] or {}), 2 do choice[#choice + 1] = q[F.rew_choice][i] end
     local out = {}
-    for i, id in ipairs(ids) do
-        if i > (max or 6) then out[#out + 1] = "..."; break end
-        out[#out + 1] = namer(QCG, id)
+    if (q[F.money] or 0) > 0 then out[1] = coins(q[F.money]) end
+    if (q[F.xp] or 0) > 0 then
+        out[#out + 1] = tostring(q[F.xp]):reverse():gsub("(%d%d%d)(%d)", "%1,%2"):reverse() .. " experience"
     end
-    return table.concat(out, ", ")
+    if #fixed > 0 then out[#out + 1] = named(fixed, "and", QCG.ItemName) end
+    local text = table.concat(out, ", ")
+    if #choice > 0 then
+        text = text .. (text ~= "" and " and " or "") .. (#choice > 1 and "one of " or "") .. named(choice, "or", QCG.ItemName)
+    end
+    return text ~= "" and text or nil
 end
 
-local function questNamer(self, id)
-    local s = self:Status(id)
-    return self:Color(s) .. self:Name(id) .. "|r"
-end
-
-function QCG:QuestTooltip(tt, qid)
-    if type(qid) == "string" then return self:ErrandTooltip(tt, qid) end
+-- All there is to know about a quest, in the addon's tooltip (Widgets/Tooltip.lua). The guide says what to do for it too, and
+-- why it is in the guide.
+function QCG:QuestTooltip(tip, qid, what, why)
+    if type(qid) == "string" then return self:ErrandTooltip(tip, qid) end
     local q = Quests[qid]
-    if not q then tt:AddLine("Quest " .. qid); return end
+    if not q then tip:Title("Quest " .. qid); return end
     local status, reason = self:Status(qid)
-    tt:AddLine(self:Name(qid) .. "  |cffffffff[" .. (q[F.level] or "?") .. "]|r", 1, 0.82, 0)
-    tt:AddLine(self:Color(status) .. QCG.STATUS_TEXT[status] .. "|r" .. (reason and ("  " .. reason) or ""))
-
-    local tags = {}
+    tip:Title(self:Name(qid))
+    local line = QCG.STATUS_TEXT[status] .. (q[F.level] and ", level " .. q[F.level] or "")
     for _, cat in ipairs(QCG.CATEGORIES) do
-        if self:InCategory(qid, cat) then tags[#tags + 1] = cat.label:gsub(" quests", "") end
+        if cat.flag and self:InCategory(qid, cat) then
+            line = line .. ", " .. (cat.label:gsub(" quests", ""):gsub("^%u%l", string.lower))
+        end
     end
-    if band(q[F.flags] or 0, FLAG.BREADCRUMB) ~= 0 then tags[#tags + 1] = "Breadcrumb" end
-    if band(q[F.flags] or 0, FLAG.FOREVER_NEW) ~= 0 then tags[#tags + 1] = "Forever" end
-    if #tags > 0 then tt:AddLine(table.concat(tags, ", "), 0.6, 0.6, 0.6) end
-    if self:IsSkipped(qid) then tt:AddLine("Skipped in the guide", 1, 0.6, 0.2) end
-    tt:AddLine(" ")
+    if band(q[F.flags] or 0, FLAG.BREADCRUMB) ~= 0 then line = line .. ", breadcrumb" end
+    if band(q[F.flags] or 0, FLAG.FOREVER_NEW) ~= 0 then line = line .. ", new in Forever" end
+    tip:Text(line)
+    what = what or q[F.obj_text] and q[F.obj_text][1]
+    if what then tip:Text(what) end
+    if why then tip:Text(why) end
 
-    local kind, id, map, x, y, area = self:StarterOf(qid)
+    local kind, id, _, _, _, area = self:StarterOf(qid)
     if kind then
-        local who = kind == "npc" and self:NpcName(id) or kind == "obj" and self:ObjectName(id) or self:ItemName(id)
-        local where = ""
-        if area then where = "  |cffaaaaaa" .. self:ZoneName(area) .. (x and string.format(" %.1f, %.1f", x, y) or "") .. "|r" end
-        tt:AddLine("Starts: " .. (kind == "item" and "item " or "") .. "|cffffffff" .. who .. "|r" .. where, 1, 0.82, 0)
+        local who = kind == "npc" and self:NpcName(id) or kind == "obj" and self:ObjectName(id) or self:ItemName(id) .. ", an item"
+        tip:Fact("Starts", who .. (area and ", " .. self:ZoneName(area) or ""))
     end
     local f = self:Fetch(qid)
-    if f then tt:AddLine("Bring: |cffffffff" .. self:ItemName(f.item) .. "|r  |cffaaaaaa" .. self:ZoneName((select(4, self:SpawnOf("obj", f.ents[1][2])))) .. "|r", 1, 0.82, 0) end
-    local ender = self:FirstNpc(q[F.en_npc], true) or q[F.en_npc] and q[F.en_npc][1]
-    if ender then tt:AddLine("Turn in: |cffffffff" .. self:NpcName(ender) .. "|r", 1, 0.82, 0)
-    elseif q[F.en_obj] then tt:AddLine("Turn in: |cffffffff" .. self:ObjectName(q[F.en_obj][1]) .. "|r", 1, 0.82, 0) end
-
-    if q[F.head] and q[F.head] ~= qid then
-        tt:AddLine("Chain starts with: " .. questNamer(self, q[F.head]), 1, 0.82, 0)
+    if f then tip:Fact("Bring", self:ItemName(f.item) .. ", from " .. self:ZoneName((select(4, self:SpawnOf("obj", f.ents[1][2]))))) end
+    local ender, _, _, _, there = self:FirstNpc(q[F.en_npc], true)
+    ender = ender or q[F.en_npc] and q[F.en_npc][1]
+    if ender then tip:Fact("Ends", self:NpcName(ender) .. (there and ", " .. self:ZoneName(there) or ""))
+    elseif q[F.en_obj] then tip:Fact("Ends", self:ObjectName(q[F.en_obj][1])) end
+    local part, parts = chainPart(qid)
+    if parts > 1 then
+        local before = q[F.pre_all] and named(q[F.pre_all], "and") or q[F.pre_any] and named(q[F.pre_any], "or")
+        tip:Fact("Chain", "Part " .. part .. " of " .. parts .. (before and ", after " .. before or ""))
     end
-    if q[F.pre_all] then tt:AddLine("Needs: " .. nameList(q[F.pre_all], questNamer), 1, 0.82, 0, true) end
-    if q[F.pre_any] then tt:AddLine("Needs one of: " .. nameList(q[F.pre_any], questNamer), 1, 0.82, 0, true) end
-    if q[F.bc_for] then tt:AddLine("Breadcrumb to: " .. questNamer(self, q[F.bc_for]), 1, 0.82, 0, true) end
-    local first, other = self:DoBefore(qid), self:RivalsOf(qid)
-    if #first > 0 then tt:AddLine("Do these first, taking this closes them: " .. nameList(first, questNamer), 1, 0.5, 0.25, true) end
-    if #other > 0 then tt:AddLine("Only one can be done, this or: " .. nameList(other, questNamer), 1, 0.5, 0.25, true) end
-    if q[F.parent] then tt:AddLine("Given only while you have: " .. questNamer(self, q[F.parent]), 1, 0.5, 0.25, true) end
-    if q[F.after] then tt:AddLine("Given once you have taken: " .. questNamer(self, q[F.after]), 1, 0.82, 0, true) end
-    if #self:FinishBefore(qid) > 0 then
-        tt:AddLine("Do these before handing it in: " .. nameList(self:FinishBefore(qid), questNamer), 1, 0.5, 0.25, true)
-    end
-    if q[F.unlocks] then tt:AddLine("Leads to: " .. nameList(q[F.unlocks], questNamer), 1, 0.82, 0, true) end
-
-    local text = q[F.obj_text] and q[F.obj_text][1]
-    if text then tt:AddLine(" "); tt:AddLine(text, 1, 1, 1, true) end
+    if q[F.unlocks] then tip:Fact("Leads to", named(q[F.unlocks], "and")) end
+    if q[F.bc_for] then tip:Fact("Points to", self:Name(q[F.bc_for])) end
+    local reward = rewards(q)
+    if reward then tip:Fact("Reward", reward) end
     local own = {}
-    for _, id in ipairs(q[F.qitems] or {}) do if self:IsQuestItem(id) then own[#own + 1] = id end end
-    if #own > 0 then
-        tt:AddLine(" ")
-        tt:AddLine("Quest items (destroy after): |cffffffff" .. nameList(own, QCG.ItemName) .. "|r", 1, 0.82, 0, true)
+    for _, item in ipairs(q[F.qitems] or {}) do if self:IsQuestItem(item) then own[#own + 1] = item end end
+    if #own > 0 then tip:Fact("Quest items", named(own, "and", QCG.ItemName) .. ". No use for them after it") end
+
+    -- What stands in the way, and what taking it does to others.
+    if reason and status ~= "done" and status ~= "active" then
+        tip:Warn((status == "noskill" and "Needs " or "") .. reason .. (status == "locked" and reason:find("^Needs") and " first" or ""))
     end
-    if q[F.rew_fixed] or q[F.rew_choice] then tt:AddLine(" ") end
-    if q[F.rew_fixed] then
-        local ids, list = {}, q[F.rew_fixed] -- flat: itemID, count, itemID, count, ...
-        for i = 1, #list, 2 do ids[#ids + 1] = list[i] end
-        tt:AddLine("Rewards: |cffffffff" .. nameList(ids, QCG.ItemName) .. "|r", 1, 0.82, 0, true)
-    end
-    if q[F.rew_choice] then
-        local ids, list = {}, q[F.rew_choice] -- flat: itemID, count, itemID, count, ...
-        for i = 1, #list, 2 do ids[#ids + 1] = list[i] end
-        tt:AddLine("Choose one: |cffffffff" .. nameList(ids, QCG.ItemName) .. "|r", 1, 0.82, 0, true)
-    end
-    tt:AddLine(" ")
-    tt:AddLine("Click: waypoint to the quest giver", 0.5, 0.5, 0.5)
+    local first, other = self:DoBefore(qid), self:RivalsOf(qid)
+    if #first > 0 then tip:Warn("Do " .. named(first, "and") .. " first: taking this closes " .. (#first == 1 and "it" or "them")) end
+    if #other > 0 then tip:Warn("Only one can be done: this or " .. named(other, "or")) end
+    if q[F.parent] and self:IsInLog(q[F.parent]) then tip:Warn("Given only while you have " .. self:Name(q[F.parent])) end
+    if #self:FinishBefore(qid) > 0 then tip:Warn("Do " .. named(self:FinishBefore(qid), "and") .. " before you hand it in") end
+    local group = self:GroupKind(qid)
+    if group == "elite" or group == "group" then tip:Warn("For a group") end
+    if self:IsSkipped(qid) then tip:Warn("Skipped in the guide") end
+    tip:Hint("Click: waypoint to who starts it")
 end
 
 ---------------------------------------------------------------------- refresh
@@ -1256,10 +1274,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
             for _, k in ipairs({ "elite", "rares", "places" }) do
                 if db.show[k] ~= nil then db.options.complete[k] = db.show[k]; db.show[k] = nil end
             end
-            db.listDone, db.listLocked, db.listCantTake, db.listMissed = true, true, true, true
+            db.listDone, db.listLocked, db.listCantTake = true, true, true
             db.version = 3
         end
         QCG.db = db
+        if QCG.UI then QCG.UI.Widget.SetTheme(db.theme) end -- before any window is made
     elseif event == "PLAYER_LOGIN" then
         -- Events first, so nothing that goes wrong below can leave us deaf to them.
         for _, e in ipairs({ "QUEST_TURNED_IN", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "PLAYER_LEVEL_UP",

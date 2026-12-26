@@ -1,319 +1,144 @@
--- A copy of Quartermaster's Widgets/Window.lua, made by tools/sync_widgets.py: change it there.
 --[[
-Window: every window. Blue, darker from its top left to its bottom right, fully opaque, inside a round 1 px Border with a
-thin gold line on each corner, no drop shadow; the header (Title Bar) has the title at its left and a small gold diamond
-in the middle of the line under it,
-a footer (a status bar: context left, a passing message right; no buttons) and the content area between them. Windows follow the game's UI scale. It fades in and out, sits in the row of open windows at the left of the screen, can be dragged, closes
-on Escape, and hides when combat starts unless told to stay.
+Window: a header with the window's name and its icon buttons, and under it what it is for. It opens in the middle of the
+screen, stays where it is dragged, fades in and out, and closes on Escape.
 
 	local window = Widget.Window:New(UIParent, {
-		name = "TheItemOneBagsWindow",            -- the global frame name the game needs (Escape closes it)
-		title = "Bags", width = 624, height = 638,
-		tabs = { { key = "buy", label = "Buy" }, ... }, onTab = function(key) ... end,   -- header tabs, at the right
-		buttons = { { icon = "sort", tooltip = "Sort", onClick = fn }, ... },          -- icon buttons before swap
-		swap = function() ... end,         -- the swap button: switch to the game's own window
-		footerLeft = 144,                  -- every window has a status footer (34, text only; footer = false: none); beside a side
-		                                   -- menu it starts footerLeft in from the window's edge
-		contentPad = 6,                    -- room over and under the content (18 and 20 when nil)
-		pad = 12,                          -- from the window's sides to its header, content and footer (PAD, 20, when nil)
-		left = 144,                        -- a column at the left (a menu): the header and content start after it
-		plain = true,                      -- a small window: no diamond under its title, the corners without their inner line
-		position = "stack",                -- "stack" (default), "center", "right", or a dock: { dock = "Bank" }
-		stayInCombat = true,               -- stays open in combat (the bags); others hide when combat starts
+		name = "TheQuestOneSettings",             -- the global frame name the game needs (Escape closes it)
+		title = "Settings", width = Widget.LARGE_WIDTH, height = Widget.WINDOW_HEIGHT,
+		buttons = { { icon = "route", tooltip = "Guide setup", onClick = fn }, ... },    -- before the X; info.button is made
+		rail = true,                              -- a menu down its left side: window.rail, 160 wide, over the whole height
+		header = 96,                              -- how tall the header is (HEADER_HEIGHT when nil)
 	})
-	window:SetTitle("Mailbox")
-	window:SetTabs(tabs, "buy")   window:SelectTab("buy")   -- shows window[key] (a TabPage), hiding the others
-	window.content   -- the content area: 20 in from the sides, 18 under the header and 20 over the footer or bottom
-	window.footer    -- a Footer (Footer.lua): footer:Add(widget, "LEFT" or "RIGHT")
-
-Positioning: stacked windows sit vertically centred at the left of the screen, the newest at the far
-left, pushing the others right; closing one closes the gap. Every move slides. A dragged window leaves the row until
-it is closed and opened again. Side windows (Dock.lua) are locked right after the window of their host: they
-can't be dragged on their own, and their left arrow (in place of the X) slides them under it.
+	window:SetTitle("Compass")
+	window.header     -- from the rail to the right side
+	window.content    -- under it, 16 in from every side
+	window:AddActions()                           -- a bottom section, under a line: the content ends over it
+	window.actions:Add(button, "LEFT")            -- the first at the left, the others beside it on the right, 12 apart
+	window.actions.note:SetText("12 of 36 quests done")
 ]]
 
 local QM = select(2, ...).UI
-local ipairs, type, getmetatable, tinsert, tremove = ipairs, type, getmetatable, table.insert, table.remove
+local ipairs, getmetatable = ipairs, getmetatable
 local Widget = QM.Widget
 local Anim = QM.Anim
 local COLORS = Widget.COLORS
 local Window = Widget.Register("Window")
 
-local SCREEN_MARGIN = Widget.SPACE.s32 -- from the screen's left edge to the first window
-local WINDOW_GAP = Widget.SPACE.s16 -- between windows in the row, and from a window to its side window (Dock.lua)
-Widget.WINDOW_GAP = WINDOW_GAP
-local CLOSE_ICON = 18 -- the X: its picture has a wide clear margin, so it draws about 11
-local TRIM_LEVEL = 40 -- the border and the gold stand this many frame levels over the window: above all it holds
+local PAD, LINE = Widget.PAD, Widget.LINE
+Widget.RAIL_WIDTH, Widget.RAIL_PAD = 160, Widget.SPACE.s12
+local ACTION_GAP = Widget.SPACE.s12
 
-local ICON_GAP = Widget.SPACE.s4 -- between the title bar's icon buttons
-
-local windows = {} -- every window, to hide them when combat starts
-
----------------------------------------------------------------------------------------------------------------------
--- The row of windows at the left of the screen
----------------------------------------------------------------------------------------------------------------------
-
-local Stack = {}
-Widget.WindowStack = Stack
-local row = {} -- the windows in the row, left to right
-
-local function IndexOf(window)
-	for i, frame in ipairs(row) do
-		if frame == window then
-			return i
-		end
-	end
-end
-
--- Puts every window in the row in its place: a window that is already somewhere slides there, a new one appears there.
-function Stack.Layout()
-	local x = SCREEN_MARGIN
-	for _, window in ipairs(row) do
-		if window.placedInRow then
-			Anim.Move(window, x, 0)
-		else
-			window:ClearAllPoints()
-			window:SetPoint("LEFT", UIParent, "LEFT", x, 0)
-			window.placedInRow = true
-		end
-		x = x + window:GetWidth() + (window.dockExtra or 0) + WINDOW_GAP -- dockExtra: its side windows (Dock.lua)
-	end
-end
-
-function Stack.Remove(window)
-	local index = IndexOf(window)
-	if index then
-		tremove(row, index)
-		window.placedInRow = nil
-		Stack.Layout()
-	end
-end
-
--- A new window goes at the far left; `after` puts it right after that window instead (a docked card).
-function Stack.Add(window, after)
-	if IndexOf(window) then
-		tremove(row, IndexOf(window))
-	end
-	local index = after and IndexOf(after)
-	tinsert(row, index and index + 1 or 1, window)
-	Stack.Layout()
-end
-
-function Stack.Contains(window)
-	return IndexOf(window) ~= nil
+function Window:MakeFrame(parent, opts)
+	return CreateFrame("Frame", opts.name, parent)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- The header
+-- What it is made of
 ---------------------------------------------------------------------------------------------------------------------
-
--- The right side, right to left: close, swap, the icon buttons (ICON_GAP apart), then the tabs (GAP apart).
-function Window:LayoutRight()
-	local previous
-	local function Place(region, gap)
-		region:ClearAllPoints()
-		if previous then
-			region:SetPoint("RIGHT", previous, "LEFT", -gap, 0)
-		else
-			region:SetPoint("RIGHT", self.header, "TOPRIGHT", 0, -Widget.TITLE_HEIGHT / 2)
-		end
-		previous = region
-	end
-	for i = #self.rightButtons, 1, -1 do
-		if self.rightButtons[i]:IsShown() then
-			Place(self.rightButtons[i], ICON_GAP)
-		end
-	end
-	for i = #self.tabButtons, 1, -1 do
-		local tab = self.tabButtons[i]
-		if tab:IsShown() then
-			Place(tab, Widget.GAP)
-		end
-	end
-end
-
-local function AddHeaderButton(window, icon, tooltip, onClick)
-	local button = Widget.IconButton:New(window.header, icon, onClick, tooltip):MakeAccent()
-	window.rightButtons[#window.rightButtons + 1] = button
-	return button
-end
 
 local function CreateHeader(window, opts)
 	local header = CreateFrame("Frame", nil, window)
-	local pad = opts.pad or Widget.PAD
-	header:SetPoint("TOPLEFT", pad + (opts.left or 0), 0)
-	header:SetPoint("TOPRIGHT", -pad, 0)
-	header:SetHeight(Widget.TITLE_HEIGHT)
+	header:SetPoint("TOPLEFT", LINE + (opts.rail and Widget.RAIL_WIDTH or 0), -LINE)
+	header:SetPoint("TOPRIGHT", -LINE, -LINE)
+	header:SetHeight(opts.header or Widget.HEADER_HEIGHT)
 	window.header = header
-	window.title = Widget.CreateText(header, "TheQuestOneFontTitle")
-	window.title:SetPoint("LEFT", header, "TOPLEFT", 0, -Widget.TITLE_HEIGHT / 2)
+	local whole = CreateFrame("Frame", nil, window) -- the header, with the window's outline
+	whole:SetPoint("TOPLEFT", header, "TOPLEFT", opts.rail and 0 or -LINE, LINE)
+	whole:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", LINE, 0)
+	local fill = Widget.AddRound(window, "BACKGROUND", -6, Widget.RADIUS.window, whole)
+	Widget.SetRoundCorners(fill, true, false, not opts.rail)
+	Widget.PaintSlices(fill, COLORS.surface)
+	header.fill = fill
+	-- the buttons, from the right: the X, then the window's own
+	window.close = Widget.IconButton:New(header, "close", function() window:Hide() end)
+	window.close:SetPoint("RIGHT", -PAD, 0)
+	local last = window.close
+	for i = #(opts.buttons or {}), 1, -1 do
+		local info = opts.buttons[i]
+		info.button = Widget.IconButton:New(header, info.icon, info.onClick, info.tooltip)
+		info.button:SetPoint("RIGHT", last, "LEFT", -Widget.ICON_BUTTON_GAP, 0)
+		last = info.button
+	end
+	window.title = Widget.CreateText(header, "TheQuestOneFontHeadline")
+	window.title:SetPoint("LEFT", PAD, 0)
+	window.title:SetPoint("RIGHT", last, "LEFT", -PAD, 0)
 	window.title:SetText(opts.title or "")
-	window.rightButtons, window.tabButtons = {}, {}
-	-- buttons in the order they show, left to right: the module's, swap, close
-	for _, info in ipairs(opts.buttons or {}) do
-		info.button = AddHeaderButton(window, info.icon, info.tooltip, info.onClick)
-	end
-	if opts.swap then
-		window.swap = AddHeaderButton(window, "swap", "Use the game's window", opts.swap)
-	end
-	if type(opts.position) == "table" then
-		-- a side window: the left arrow slides it under its host's window (Dock.lua)
-		window.close = Widget.IconButton:New(header, Widget.CHEVRON, function() QM.Dock.Hide(window) end, "Hide")
-			:SetIconSize(12):MakeAccent()
-		Widget.PointChevron(window.close.icon, "left")
-	else
-		window.close = Widget.IconButton:New(header, Widget.CLOSE, function() window:Hide() end)
-			:SetIconSize(CLOSE_ICON):MakeAccent()
-	end
-	window.rightButtons[#window.rightButtons + 1] = window.close
+end
+
+local function CreateRail(window)
+	local rail = CreateFrame("Frame", nil, window)
+	rail:SetPoint("TOPLEFT")
+	rail:SetPoint("BOTTOMLEFT")
+	rail:SetWidth(Widget.RAIL_WIDTH + LINE)
+	local fill = Widget.AddRound(window, "BACKGROUND", -6, Widget.RADIUS.window, rail)
+	Widget.SetRoundCorners(fill, true, true, true, false)
+	Widget.PaintSlices(fill, COLORS.surface)
+	window.rail = rail
 end
 
 function Window:SetTitle(text)
 	self.title:SetText(text)
 end
 
----------------------------------------------------------------------------------------------------------------------
--- Tabs
----------------------------------------------------------------------------------------------------------------------
-
--- tabs: { { key, label, spell = "Tailoring" (optional: the tab casts it when clicked, see SecureCover) }, ... }
-function Window:SetTabs(tabs, selectedKey)
-	self.tabs = tabs
-	for i, info in ipairs(tabs) do
-		local tab = self.tabButtons[i]
-		if not tab then
-			tab = Widget.Tab:New(self.header, "", function(clicked)
-				if self.onTab then
-					self.onTab(clicked.key, clicked.info)
-				end
-			end)
-			self.tabButtons[i] = tab
-		end
-		tab.key, tab.info = info.key, info
-		tab:SetLabel(info.label)
-		Widget.SetSecureSpell(tab, info.spell and info.key ~= selectedKey and info.spell or nil)
-		tab:Show()
+local function AddAction(actions, button, side)
+	button:SetParent(actions)
+	if side == "LEFT" then
+		-- its words start where the window's other text does
+		button:SetPoint("LEFT", -Widget.BUTTON_PAD, 0)
+	else
+		button:SetPoint("RIGHT", actions.last or actions, actions.last and "LEFT" or "RIGHT", actions.last and -ACTION_GAP or 0, 0)
+		actions.last = button
 	end
-	for i = #tabs + 1, #self.tabButtons do
-		self.tabButtons[i]:Hide()
-		Widget.SetSecureSpell(self.tabButtons[i], nil)
-	end
-	self:LayoutRight()
-	if selectedKey then
-		self:SelectTab(selectedKey)
-	end
+	return button
 end
 
--- Marks the tab and shows its page (window[key]), fading it in; the other tabs' pages hide.
-function Window:SelectTab(key)
-	for _, tab in ipairs(self.tabButtons) do
-		if tab:IsShown() then
-			tab:SetSelected(tab.key == key)
-			local page = self[tab.key]
-			if page and page ~= self.content then
-				if tab.key == key then
-					if not page:IsShown() then
-						page:SetAlpha(0)
-						page:Show()
-						Anim.Fade(page, 1)
-					end
-				else
-					page:Hide()
-				end
-			end
-		end
-	end
+function Window:AddActions()
+	self.content:SetPoint("BOTTOMRIGHT", -(PAD + LINE), Widget.ACTIONS_HEIGHT + LINE)
+	local actions = CreateFrame("Frame", nil, self)
+	actions:SetHeight(Widget.CONTROL_HEIGHT)
+	actions:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", self.left, PAD + LINE)
+	actions:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -(PAD + LINE), PAD + LINE)
+	actions.line = Widget.CreateTexture(actions, "ARTWORK")
+	Widget.SetColor(actions.line, COLORS.outlineVariant)
+	actions.line:SetHeight(LINE)
+	actions.line:SetPoint("TOPLEFT", 0, PAD)
+	actions.line:SetPoint("TOPRIGHT", 0, PAD)
+	actions.note = Widget.CreateText(actions, "TheQuestOneFontBody", "LEFT", COLORS.onSurfaceVariant)
+	actions.note:SetPoint("LEFT")
+	actions.Add = AddAction
+	self.actions = actions
+	return actions
 end
 
 ---------------------------------------------------------------------------------------------------------------------
 -- Showing, hiding and moving
 ---------------------------------------------------------------------------------------------------------------------
 
-local function Place(window)
-	local position = window.position
-	if position == "center" then
-		window:ClearAllPoints()
-		window:SetPoint("CENTER")
-	elseif position == "right" then
-		window:ClearAllPoints()
-		window:SetPoint("RIGHT", UIParent, "RIGHT", -SCREEN_MARGIN, 0)
-	elseif type(position) == "table" then
-		QM.Dock.Place(position.dock)
-	elseif not window.dragged then
-		Stack.Add(window)
-	end
-end
-
 function Window:Show()
-	if type(self.position) == "table" then
-		-- a side window: shown only while the player has not hidden it beside its host's window, and left alone mid-slide
-		self.dockWanted = true
-		if QM.Dock.IsHidden(self) then
-			if self:IsShown() and not self.sliding and not self.closing then
-				QM.Dock.HideSoon(self) -- it emptied while showing: its empty message shows, then it slides under
-			else
-				QM.Dock.Place(self.position.dock)
-			end
-			return
-		elseif self.sliding == "in" then
-			QM.Dock.Show(self) -- refilled while sliding under: it slides back out (else it would vanish with no tab)
-			return
-		elseif self.sliding then
-			return
-		end
-	end
 	self.closing = nil
-	Anim.Stop(self, "fade")
 	if not self:IsShown() then
 		self:SetAlpha(0)
-		self.FrameShow(self)
-		Place(self)
+		self:FrameShow()
 	end
 	Anim.Fade(self, 1)
 end
 
 function Window:Hide()
-	local docked = type(self.position) == "table"
-	if docked then
-		self.dockWanted, self.dockShownEmpty = nil, nil
-	end
 	if not self:IsShown() or self.closing then
-		if docked then
-			QM.Dock.Place(self.position.dock) -- its tab goes too
-		end
 		return
 	end
-	-- marked closing before the dock is placed again, so a side window whose host is gone never joins the window row
 	self.closing = true
-	if docked then
-		QM.Dock.StopSlide(self) -- a slide out would keep setting its alpha against the fade
-		QM.Dock.Place(self.position.dock)
-	else
-		QM.Dock.HostHiding(self) -- its side windows close with it (Escape closes both)
-	end
-	Anim.Fade(self, 0, nil, function()
-		self.closing = nil
-		self.FrameHide(self)
-	end)
+	Anim.Fade(self, 0, nil, self.HideNow)
 end
 
--- Whether Escape closes the window (named windows do unless told not to).
-function Window:SetEscapeCloses(on)
-	local name = self:GetName()
-	if not name then
-		return
-	end
-	for i = #UISpecialFrames, 1, -1 do
-		if UISpecialFrames[i] == name then
-			tremove(UISpecialFrames, i)
-		end
-	end
-	if on then
-		UISpecialFrames[#UISpecialFrames + 1] = name
-	end
+-- Hides at once, without fading.
+function Window:HideNow()
+	Anim.Stop(self, "fade")
+	self.closing = nil
+	self:FrameHide()
 end
 
--- Shows the window, or hides it while it is showing (a slash command or a button that opens and closes it).
+-- Shows the window, or hides it while it is showing.
 function Window:Toggle()
 	if self:IsShown() and not self.closing then
 		self:Hide()
@@ -322,85 +147,10 @@ function Window:Toggle()
 	end
 end
 
--- Hides at once, without fading (a window that must be gone this frame).
-function Window:HideNow()
-	Anim.Stop(self, "fade")
-	self.closing = nil
-	self.FrameHide(self)
-end
-
-local function OnHide(self)
-	self.dragged = nil
-	Stack.Remove(self)
-	if type(self.position) == "table" then
-		QM.Dock.OnHide(self)
-	end
-end
-
--- A dragged window leaves the row until it is closed and opened again. A side window drags its host's window instead
--- (only The Item One's: the game places its own); its side windows follow, anchored to it.
-local function OnDragStart(self)
-	if type(self.position) == "table" then
-		local host = self.dockHost
-		if host and host.isQMWindow and host:IsMovable() then
-			self.dragTarget = host
-			OnDragStart(host)
-		end
-		return
-	end
-	if not self.dragged and Stack.Contains(self) then
-		self.dragged = true
-		Stack.Remove(self)
-	end
-	self.dragged = true
-	Anim.Stop(self, "move")
-	self:StartMoving()
-end
-
 local function OnDragStop(self)
-	if self.dragTarget then
-		local host = self.dragTarget
-		self.dragTarget = nil
-		OnDragStop(host)
-		return
-	end
 	self:StopMovingOrSizing()
 	self:SetUserPlaced(false)
 	Widget.SnapToPixels(self)
-end
-
----------------------------------------------------------------------------------------------------------------------
-
-function Window:MakeFrame(parent, opts)
-	return CreateFrame("Frame", opts.name, parent)
-end
-
--- The window's own look: its background, the title bar over it, and above everything in it the border and the gold.
-local function AddLook(window, opts)
-	local radius, inset = Widget.RADIUS, Widget.OUTLINE
-	Widget.AddBackdrop(window, -8, radius)
-	local titleBar = CreateFrame("Frame", nil, window)
-	titleBar:SetPoint("TOPLEFT", inset, -inset)
-	titleBar:SetPoint("TOPRIGHT", -inset, -inset)
-	titleBar:SetHeight(Widget.TITLE_HEIGHT - inset)
-	Widget.PaintSlices(Widget.AddRound(window, "BACKGROUND", -6, radius, { [1] = true, [3] = true }, titleBar),
-		COLORS.header, COLORS.headerDeep)
-	local line = Widget.CreateTexture(window, "BACKGROUND", -5)
-	line:SetPoint("BOTTOMLEFT", titleBar)
-	line:SetPoint("BOTTOMRIGHT", titleBar)
-	line:SetHeight(Widget.LINE)
-	Widget.SetColor(line, COLORS.headerLine)
-	window.titleBar = titleBar
-	local trim = CreateFrame("Frame", nil, window)
-	trim:SetAllPoints()
-	trim:SetFrameLevel(window:GetFrameLevel() + TRIM_LEVEL)
-	Widget.PaintSlices(Widget.CreateOutline(trim, "BORDER", 0, trim, radius + inset, inset), COLORS.edge)
-	Widget.AddFrame(trim, "BORDER", 1, radius)
-	Widget.AddGoldCorners(trim, "ARTWORK", 0, opts.plain)
-	if not opts.plain then
-		Widget.AddGoldMark(trim, "ARTWORK", 0, "mark", (opts.left or 0) / 2, Widget.LINE / 2 - Widget.TITLE_HEIGHT)
-	end
-	window.trim = trim
 end
 
 function Window:Init(opts)
@@ -408,52 +158,24 @@ function Window:Init(opts)
 	local frameMethods = getmetatable(self).__index
 	self.FrameShow, self.FrameHide = frameMethods.Show, frameMethods.Hide
 	self:SetSize(opts.width, opts.height)
-	self.position = opts.position or "stack"
-	self.isQMWindow = true
-	self.dockName = opts.title -- a side window's tab: "Show Queue"
+	self:SetPoint("CENTER")
 	self:SetFrameStrata("HIGH")
 	self:SetToplevel(true)
 	self:SetClampedToScreen(true)
 	self:EnableMouse(true)
 	self:SetMovable(true)
 	self:RegisterForDrag("LeftButton")
-	self:SetScript("OnDragStart", OnDragStart)
+	self:SetScript("OnDragStart", self.StartMoving)
 	self:SetScript("OnDragStop", OnDragStop)
-	self:HookScript("OnHide", OnHide)
-	self.stayInCombat = opts.stayInCombat
-	AddLook(self, opts)
+	Widget.AddPanel(self, Widget.RADIUS.window, COLORS.surfaceContainer)
+	if opts.rail then
+		CreateRail(self)
+	end
 	CreateHeader(self, opts)
-	-- every window has a footer: a status bar of text only (context on the left, a passing message on the right);
-	-- action buttons go in an ActionRow under the cards. opts.footer = false leaves it out.
-	local footerHeight = opts.footer ~= false and Widget.STATUS_HEIGHT or 0
-	if opts.footer ~= false then
-		self.footer = Widget.Footer:New(self, opts.footerLeft, opts.pad, footerHeight)
-	end
-	local pad = opts.pad or Widget.PAD
-	local over, under = opts.contentPad or Widget.CONTENT_TOP_PAD, opts.contentPad or Widget.CONTENT_PAD
-	self.content = Widget.Container:New(self)
-	self.content:SetPoint("TOPLEFT", pad + (opts.left or 0), -(Widget.TITLE_HEIGHT + over))
-	self.content:SetPoint("BOTTOMRIGHT", -pad, footerHeight + under)
-	self.onTab = opts.onTab
-	if opts.tabs then
-		self:SetTabs(opts.tabs)
-	end
-	self:LayoutRight()
-	-- Escape closes named windows; a side window goes with its host's window instead
-	if opts.name and type(self.position) ~= "table" then
-		UISpecialFrames[#UISpecialFrames + 1] = opts.name
-	end
-	windows[#windows + 1] = self
-	self.FrameHide(self)
+	self.left = PAD + LINE + (opts.rail and Widget.RAIL_WIDTH or 0)
+	self.content = CreateFrame("Frame", nil, self)
+	self.content:SetPoint("TOPLEFT", self.left, -(LINE + self.header:GetHeight() + PAD))
+	self.content:SetPoint("BOTTOMRIGHT", -(PAD + LINE), PAD + LINE)
+	UISpecialFrames[#UISpecialFrames + 1] = opts.name
+	self:FrameHide()
 end
-
--- At once, not faded: combat lockdown starts right after this event, and a window holding a secure button can only
--- be hidden before it.
-QM.RegisterEvent("PLAYER_REGEN_DISABLED", function()
-	for _, window in ipairs(windows) do
-		if not window.stayInCombat and window:IsShown() then
-			window:HideNow()
-		end
-	end
-end)
-
