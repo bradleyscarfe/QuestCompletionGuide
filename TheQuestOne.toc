@@ -5,6 +5,7 @@
 ## Version: 0.1.0
 ## IconTexture: Interface\AddOns\TheQuestOne\Media\Logo
 ## Category: Quests
+## Group: ThePod
 ## Dependencies: ThePod
 ## SavedVariables: TheQuestOneDB
 ## X-License: GPLv3
