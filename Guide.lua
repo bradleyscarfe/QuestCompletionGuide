@@ -3369,7 +3369,7 @@ local function skip(...)
     for _, qid in ipairs({ ... }) do before[qid] = nil end
     for _ in pairs(before) do gone = gone + 1 end
     local it = #names == 1 and "it" or "them"
-    print("|cffffd100The Quest One|r skipped " .. table.concat(names, ", ")
+    print("|cffffd100The Quest Pod|r skipped " .. table.concat(names, ", ")
         .. (gone > 0 and ", and " .. gone .. (gone == 1 and " quest that needs " or " quests that need ") .. it or "")
         .. ". Put " .. it .. " back at the bottom of the guide.")
 end
@@ -3627,7 +3627,7 @@ function rowClick(row, mouse)
         if not planned then -- your level is too low for it, or for what it needs
             QCG:UnpickQuest(line.choice)
             QCG:GuidePlan(key, true)
-            print("|cffffd100The Quest One|r you can't do " .. QCG:Name(line.choice) .. " yet. "
+            print("|cffffd100The Quest Pod|r you can't do " .. QCG:Name(line.choice) .. " yet. "
                 .. (select(2, QCG:Status(line.choice)) or "Not open to you") .. ". It stays open as long as you don't take another one of the choice.")
         end
         Widget.HideTip()
@@ -3636,7 +3636,7 @@ function rowClick(row, mouse)
     elseif line.destroy then
         local gone, why = QCG:DestroyLeftover(line.destroy)
         local name = QCG:ItemName(line.destroy)
-        print("|cffffd100The Quest One|r " .. (gone and "destroyed " .. name or "didn't destroy " .. name .. ": " .. why))
+        print("|cffffd100The Quest Pod|r " .. (gone and "destroyed " .. name or "didn't destroy " .. name .. ": " .. why))
         Widget.HideTip() -- the line under the pointer changes
     elseif line.prep then
         local vendor = line.prep.vendor
@@ -3650,7 +3650,7 @@ function rowClick(row, mouse)
     elseif line.x and line.x.kind then
         local sp = line.x.spot
         if not (sp and sp.map and QCG:SetTarget(sp.map, sp.x, sp.y, nextAction(line.x), bare(stepText(line.x)), "manual")) then
-            print("|cffffd100The Quest One|r no map location for this step of " .. QCG:Name(line.x.qid))
+            print("|cffffd100The Quest Pod|r no map location for this step of " .. QCG:Name(line.x.qid))
         end
     end
 end
@@ -3658,12 +3658,12 @@ end
 QCG.GuideRowEnter, QCG.GuideRowClick = rowEnter, rowClick -- for Buttons.lua
 
 local function createFrame()
-    frame = Widget.Window:New(UIParent, { name = "TheQuestOneGuide", width = WIDTH, height = HEIGHT, header = TOP - LINE })
+    frame = Widget.Window:New(UIParent, { name = "TheQuestPodGuide", width = WIDTH, height = HEIGHT, header = TOP - LINE })
     -- It comes and goes at once, stays where you put it, and Esc leaves it open: only its close button
     -- (or /quest guide) closes it. It never comes to the front by itself, over the buttons on its lines.
     frame.Show, frame.Hide = frame.FrameShow, frame.FrameHide
     for i = #UISpecialFrames, 1, -1 do
-        if UISpecialFrames[i] == "TheQuestOneGuide" then table.remove(UISpecialFrames, i) end
+        if UISpecialFrames[i] == "TheQuestPodGuide" then table.remove(UISpecialFrames, i) end
     end
     frame:SetToplevel(false)
     -- Held by its top left corner, so it grows and shrinks downwards.

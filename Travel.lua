@@ -1,4 +1,4 @@
--- The Quest One: how to get from one place to another: flight paths, boats, zeppelins, tram.
+-- The Quest Pod: how to get from one place to another: flight paths, boats, zeppelins, tram.
 local _, QCG = ...
 
 local sqrt = math.sqrt

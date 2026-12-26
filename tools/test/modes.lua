@@ -16,7 +16,7 @@ local QCG, F, FLAG = ns, ns.QuestFields, ns.FLAG
 LOG, READY, FLAGGED, FAILED = {}, {}, {}, {}
 QCG.THINK_ROUNDS = false
 for k, v in (os.getenv("PACE") or ""):gmatch("(%w+)=([%d.]+)") do QCG.PACE[k] = tonumber(v) end -- to compare
-if TheQuestOneGuide then TheQuestOneGuide:Hide() end -- only the planning is of interest
+if TheQuestPodGuide then TheQuestPodGuide:Hide() end -- only the planning is of interest
 local here = side == "Horde" and { 1411, 43, 68 } or { 1429, 48, 43 }
 C_Map.GetBestMapForUnit = function() return here[1] end
 C_Map.GetPlayerMapPosition = function() return vec(here[2] / 100, here[3] / 100) end

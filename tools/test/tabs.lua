@@ -9,7 +9,7 @@ local QCG = ns
 QCG.THINK_ROUNDS = false
 C_Map.GetBestMapForUnit = function() return 1453 end
 C_Map.GetPlayerMapPosition = function() return vec(0.55, 0.55) end
-if not (TheQuestOneGuide and TheQuestOneGuide:IsShown()) then QCG:ToggleGuide() end
+if not (TheQuestPodGuide and TheQuestPodGuide:IsShown()) then QCG:ToggleGuide() end
 local db, checks = QCG.db, 0
 local function is(got, want, what) checks = checks + 1; assert(got == want, what .. ": '" .. tostring(got) .. "', not '" .. tostring(want) .. "'") end
 local function names()
@@ -94,7 +94,7 @@ end
 QCG:SelectGuide(#db.guides); local last = #db.guides; QCG:CloseGuide(last); is(db.guide, last - 1, "the last one closed: the one before it")
 while #db.guides > 0 do QCG:CloseGuide(1); runTimers(); look() end
 is(db.guide or db.guideZone or db.guideMode, nil, "nothing left"); is(#QCG:GuideSteps(), 0, "steps"); is(QCG:CurrentStop(), nil, "a step")
-assert(TheQuestOneGuide:IsShown(), "the window closed with the last guide")
+assert(TheQuestPodGuide:IsShown(), "the window closed with the last guide")
 QCG:StartGuide("complete", "m1423"); runTimers(); is(names(), "cm1423*", "a new one")
 
 -- What is in your log for another zone's guide and is handed in beside the step you are on: in the zone of the guide it

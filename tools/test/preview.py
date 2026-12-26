@@ -1,6 +1,6 @@
 """Draws one of the addon's windows to a picture without the game (needs Pillow, lua5.1 and Playwright for node).
 Usage, from the repo's root: python3 tools/test/preview.py <zone key, e.g. m1429> <out.png> [scenario.lua] [window]
-window: the frame's global name, TheQuestOneGuide unless given; the options menu is ThePodOptions. THEME=light before it: the light
+window: the frame's global name, TheQuestPodGuide unless given; the options menu is ThePodOptions. THEME=light before it: the light
 colours."""
 import glob
 import os
@@ -14,7 +14,7 @@ from PIL import Image, ImageFont
 POD = os.getenv("THE_POD") or "../the-pod"  # the addon with the windows, the fonts and their pictures
 key, out = sys.argv[1], os.path.abspath(sys.argv[2])
 scenario = sys.argv[3] if len(sys.argv) > 3 else "tools/test/preview_scenario.lua"
-window = sys.argv[4] if len(sys.argv) > 4 else "TheQuestOneGuide"
+window = sys.argv[4] if len(sys.argv) > 4 else "TheQuestPodGuide"
 tmp = tempfile.mkdtemp()
 with open(tmp + "/widths.lua", "w") as f:  # the width of each letter at size 1, by font
     f.write("return {")
