@@ -95,7 +95,8 @@ function UnitCanAttack(_, unit) return UNITS[unit] ~= nil and not UNITS[unit].fr
 function UnitIsDead(unit) return UNITS[unit] and UNITS[unit].dead or false end
 PORTRAITS = 0
 function SetPortraitTexture(_, unit) assert(UNITS[unit]); PORTRAITS = PORTRAITS + 1 end
-tinsert, format = table.insert, string.format
+tinsert, sort, format, floor = table.insert, table.sort, string.format, math.floor
+strlower, strupper, strsub, strmatch, gsub, gmatch = string.lower, string.upper, string.sub, string.match, string.gsub, string.gmatch
 wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 bit = { band = function(a, b)
     local r, p = 0, 1
@@ -253,21 +254,32 @@ MapCanvasDataProviderMixin = { GetMap = function(self) return self.owningMap end
 WorldMapFrame = newObj("Frame")
 function WorldMapFrame:AddDataProvider(p) p.owningMap = mapObj; self.provider = p end
 function geterrorhandler() return error end
+C_AddOns = { GetAddOnMetadata = function(_, field) return field == "Title" and "The Quest One" or nil end }
+function GetCurrentKeyBoardFocus() end
+function issecretvalue() return false end
+Enum = Enum or {}
+Enum.BagIndex = {} -- The Pod's Lib/Containers.lua
 unpack = unpack or table.unpack
 
 
 -- Load in TOC order.
 collectgarbage("collect")
 local before = collectgarbage("count")
-local ns = {}
-for line in io.lines("TheQuestOne.toc") do
-    local f = line:match("^([%w_\\]+%.lua)%s*$")
-    if f then
-        local chunk, why = loadfile((f:gsub("\\", "/")))
-        assert(chunk or f:find("RaresSeen"), why) -- that one is only in a copy built with RareScanner's data
-        if chunk then chunk("TheQuestOne", ns) end
+-- The Pod is an addon of its own: in a folder the-pod beside this one, or where THE_POD says.
+local function loadAddon(folder, name)
+    local space = {}
+    for line in io.lines(folder .. "/" .. name .. ".toc") do
+        local f = line:match("^([%w_\\]+%.lua)%s*$")
+        if f then
+            local chunk, why = loadfile(folder .. "/" .. f:gsub("\\", "/"))
+            assert(chunk or f:find("RaresSeen"), why) -- that one is only in a copy built with RareScanner's data
+            if chunk then chunk(name, space) end
+        end
     end
+    return space
 end
+loadAddon(os.getenv("THE_POD") or "../the-pod", "ThePod")
+local ns = loadAddon(".", "TheQuestOne")
 ns.UI.Anim.Fade = function(f, to, _, done) f:SetAlpha(to); if done then done(f) end end -- at once: no frames pass here
 ns.UI.Anim.Tween = function(f, _, _, step, _, done) step(f, 1); if done then done(f) end end
 collectgarbage("collect")
@@ -301,6 +313,7 @@ end
 local function fire(event, ...)
     for _, f in ipairs(frames_by_event[event] or {}) do f.scripts.OnEvent(f, event, ...) end
 end
+fire("ADDON_LOADED", "ThePod")
 fire("ADDON_LOADED", "TheQuestOne")
 fire("PLAYER_LOGIN")
 -- KNOW(maps): every flight path is known, or those of these maps, and every flight map was seen. FLIGHTS=new starts with none.
@@ -327,7 +340,7 @@ assert(SLASH_THEQUESTONE1 == "/quest" and SLASH_THEQUESTONE2 == "/qcg", "/qcg, f
 -- The list on "where I am".
 SlashCmdList.THEQUESTONE("quests")
 runTimers()
-local list = _G.TheQuestOneSettings
+local list = _G.ThePodOptions
 assert(list and list.shown and list.title:GetText() == "Quests", "list did not open")
 QCG:RefreshList()
 local function showView(n)
@@ -2028,7 +2041,7 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
     end
     local function rowOf(area) return function(f) return f.entry and f.entry.area == area and f.check end end
     local level, options = LEVEL, QCG.db.options
-    TheQuestOneSettings:HideNow() -- the quest list is still open
+    ThePodOptions:HideNow() -- the quest list is still open
     LEVEL = 25; fire("PLAYER_LEVEL_UP", 25); runTimers()
 
     -- Nothing changes in the guide until it is started; then it is what was picked.
@@ -2096,13 +2109,13 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
     options.complete.skipLow = false; QCG:Invalidate(); runTimers()
 
     -- The settings, a page for each kind, in one window with the quest list.
-    local window, db = TheQuestOneSettings, QCG.db
+    local window, db = ThePodOptions, QCG.db
     local function on(title) return window.shown and not window.closing and window.title:GetText() == title end
     QCG:ToggleOptions(); assert(on("Guide"), "the settings don't open")
     local switches = {}
-    for _, title in ipairs({ "Guide", "Quest types", "Automation", "Compass", "Maps", "General" }) do
+    for _, title in ipairs({ "Guide", "Quest types", "Automation", "Compass", "Maps" }) do
         button(title); assert(on(title), "the menu doesn't go to " .. title)
-        for _, f in ipairs(FRAMES) do if f.setting and visible(f) then
+        for _, f in ipairs(FRAMES) do if type(f.setting) == "string" and visible(f) then
             assert(not switches[f.setting], "twice in the settings: " .. f.setting)
             local was = f.checked
             local function kept() -- how many of what is kept are on
@@ -2122,18 +2135,21 @@ do -- the guide setup: the kind of guide, its options, the dungeons, and where t
     for _, cat in ipairs(QCG.CATEGORIES) do assert(db.show[cat.key] == nil or switches[cat.label], "not in the settings: " .. cat.label) end
     QCG:ToggleList(); assert(on("Quests") and #QCG.listView > 0, "the quest list isn't in the window of the settings")
     assert(window.actions.shown and window.actions.note:GetText():find("quests done"), "the quest list doesn't say how many are done")
-    QCG:ToggleOptions(); assert(on("General"), "not the page of settings you were on last")
+    QCG:ToggleOptions(); assert(on("Maps"), "not the page of settings you were on last")
     assert(not window.actions.shown, "still the quest list's bottom section")
-    -- Dark or light: it asks first, and the interface has to load again.
+    -- Dark or light is The Pod's, for all addons: it asks first, and the interface has to load again.
+    button("General")
     local reloads = 0
     ReloadUI = function() reloads = reloads + 1 end
-    assert(db.theme == "dark", "it doesn't start dark")
-    button("Dark"); assert(not (TheQuestOneDialog and TheQuestOneDialog.shown), "asks to change to what it is")
-    button("Light"); assert(TheQuestOneDialog.shown and TheQuestOneDialog.dialog.title:GetText() == "Change to light?" and db.theme == "dark", "it doesn't ask first")
-    button("Cancel"); assert(not TheQuestOneDialog.shown and reloads == 0 and db.theme == "dark", "changed though it was cancelled")
-    button("Light"); button("Reload"); assert(reloads == 1 and db.theme == "light", "it doesn't change")
-    db.theme, ReloadUI = "dark", nil
-    QCG:ToggleOptions(); assert(not on("General"), "the settings don't close")
+    local Pod = QCG.UI
+    assert(Pod.GetTheme() == "dark" and db.theme == nil, "it doesn't start dark")
+    button("Dark"); assert(not (ThePodDialog and ThePodDialog.shown), "asks to change to what it is")
+    button("Light"); assert(ThePodDialog.shown and ThePodDialog.dialog.title:GetText() == "Change to light?" and Pod.GetTheme() == "dark", "it doesn't ask first")
+    button("Cancel"); assert(not ThePodDialog.shown and reloads == 0 and Pod.GetTheme() == "dark", "changed though it was cancelled")
+    button("Light"); button("Reload"); assert(reloads == 1 and Pod.GetTheme() == "light", "it doesn't change")
+    Pod.SetTheme("dark"); ReloadUI = nil
+    QCG:ToggleOptions(); assert(on("Maps"), "the settings don't open from The Pod's page")
+    QCG:ToggleOptions(); assert(not on("Maps"), "the settings don't close")
     LEVEL = level; fire("PLAYER_LEVEL_UP", level); runTimers()
     io.write("guide setup: dungeons from ", best[1].name, " (level ", best[1].level, "), ", steps, " steps in the second; ", shown, " zones to level in; ",
         first.name, " for the completionist; ", low, " quests outlevelled at 25\n")
@@ -2183,10 +2199,11 @@ do -- the look: both sets of colours are whole, what is made has them, and every
     Widget.SetTheme("dark")
     for name, c in pairs(Widget.COLORS) do local was = dark[name]; assert(was[1] == c[1] and was[2] == c[2] and was[3] == c[3], "not the colour it was: " .. name) end
     for path in pairs(pictures) do
-        local name = path:match("^Interface\\AddOns\\TheQuestOne\\(.+)$")
-        if name then
+        local addon, name = path:match("^Interface\\AddOns\\([^\\]+)\\(.+)$")
+        if addon == "TheQuestOne" or addon == "ThePod" then
             name, n = name:gsub("\\", "/"):gsub("%.tga$", ""), n + 1
-            local file = io.open(name .. ".tga", "rb")
+            local folder = addon == "ThePod" and (os.getenv("THE_POD") or "../the-pod") or "."
+            local file = io.open(folder .. "/" .. name .. ".tga", "rb")
             assert(file, "no such picture: " .. path); file:close()
         end
     end

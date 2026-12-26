@@ -58,7 +58,6 @@ local DEFAULTS = {
     auto = { accept = true, turnin = true, reward = false, gossip = true, flight = true }, -- Automation.lua; a reward can't be changed
     guideOpen = true,      -- the guide window stays open until its close button is pressed
     mapLocked = false,     -- map shows givers of locked quests too, greyed
-    theme = "dark",        -- the colours of every window: "dark" or "light"
 }
 
 -- Status values, best first. "other" is a quest this character can never take (wrong side,
@@ -1056,22 +1055,12 @@ local function chainPart(qid)
     return part, part + longest(qid, F.unlocks, nil, {}) - 1
 end
 
-local function coins(copper)
-    local C, out = QCG.UI.Widget.COLORS, {}
-    for _, coin in ipairs({ { 10000, "g", C.coinGold }, { 100, "s", C.coinSilver }, { 1, "c", C.coinCopper } }) do
-        local n = floor(copper / coin[1])
-        copper = copper - n * coin[1]
-        if n > 0 then out[#out + 1] = n .. QCG.UI.Widget.ColorText(coin[3], coin[2]) end
-    end
-    return table.concat(out, " ")
-end
-
 local function rewards(q)
     local fixed, choice = {}, {}
     for i = 1, #(q[F.rew_fixed] or {}), 2 do fixed[#fixed + 1] = q[F.rew_fixed][i] end -- flat: itemID, count, itemID, count, ...
     for i = 1, #(q[F.rew_choice] or {}), 2 do choice[#choice + 1] = q[F.rew_choice][i] end
     local out = {}
-    if (q[F.money] or 0) > 0 then out[1] = coins(q[F.money]) end
+    if (q[F.money] or 0) > 0 then out[1] = QCG.UI.Util.FormatMoney(q[F.money]) end
     if (q[F.xp] or 0) > 0 then
         out[#out + 1] = tostring(q[F.xp]):reverse():gsub("(%d%d%d)(%d)", "%1,%2"):reverse() .. " experience"
     end
@@ -1083,7 +1072,7 @@ local function rewards(q)
     return text ~= "" and text or nil
 end
 
--- All there is to know about a quest, in the addon's tooltip (Widgets/Tooltip.lua). The guide says what to do for it too, and
+-- All there is to know about a quest, in the addon's tooltip (The Pod's Widgets/Tooltip.lua). The guide says what to do for it too, and
 -- why it is in the guide.
 function QCG:QuestTooltip(tip, qid, what, why)
     if type(qid) == "string" then return self:ErrandTooltip(tip, qid) end
@@ -1255,20 +1244,16 @@ local factionsDue = false
 local seen = {} -- event -> times, for /quest status
 ev:SetScript("OnEvent", function(_, event, arg1)
     seen[event] = (seen[event] or 0) + 1
+    if not QCG.UI then
+        if event == "PLAYER_LOGIN" then
+            print("|cffffd100The Quest One|r now needs The Pod. Install it beside this addon, then close the game and start it again: a /reload doesn't load it.")
+        end
+        return
+    end
     if event == "ADDON_LOADED" and arg1 == ADDON then
         TheQuestOneDB = TheQuestOneDB or {}
         local db = TheQuestOneDB
-        local function fill(into, from)
-            for k, v in pairs(from) do
-                if type(v) == "table" then
-                    if type(into[k]) ~= "table" then into[k] = {} end
-                    fill(into[k], v)
-                elseif into[k] == nil then
-                    into[k] = v
-                end
-            end
-        end
-        fill(db, DEFAULTS)
+        QCG.UI.FillDefaults(db, DEFAULTS)
         if (db.version or 0) < 3 then
             -- These were filters of the list and the guide together.
             for _, k in ipairs({ "elite", "rares", "places" }) do
@@ -1278,7 +1263,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
             db.version = 3
         end
         QCG.db = db
-        if QCG.UI then QCG.UI.Widget.SetTheme(db.theme) end -- before any window is made
+        QCG.UI.AdoptSettings({ theme = db.theme }) -- from when the colours were an option of this addon
     elseif event == "PLAYER_LOGIN" then
         -- Events first, so nothing that goes wrong below can leave us deaf to them.
         for _, e in ipairs({ "QUEST_TURNED_IN", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "PLAYER_LEVEL_UP",
@@ -1296,7 +1281,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if C_Calendar and C_Calendar.OpenCalendar then pcall(C_Calendar.OpenCalendar) end
         try("reading holidays", readHolidays)
         if QCG.OnLogin then try("map pins", QCG.OnLogin, QCG) end
-        if not (QCG.UI and QCG.ToggleOptions and QCG.AUTOMATION) then
+        if not (QCG.ToggleOptions and QCG.AUTOMATION) then
             print("|cffffd100The Quest One|r has new files. Close the game and start it again: a /reload doesn't load them.")
         end
         QCG:Invalidate()
@@ -1349,6 +1334,7 @@ end
 SLASH_THEQUESTONE1 = "/quest"
 SLASH_THEQUESTONE2 = "/qcg" -- from its old name
 SlashCmdList.THEQUESTONE = function(msg)
+    if not QCG.UI then return end -- without The Pod nothing runs
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")
     if msg == "map" then
         QCG.db.mapPins = not QCG.db.mapPins

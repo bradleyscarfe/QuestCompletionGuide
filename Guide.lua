@@ -2312,7 +2312,7 @@ do
         Widget.SetColor(tab.line, COLORS.primary)
         tab.icon = Widget.CreateIcon(tab)
         tab.icon:SetPoint("LEFT", TAB_PAD, 0)
-        tab.label = Widget.CreateText(tab, "TheQuestOneFontLabel")
+        tab.label = Widget.CreateText(tab, "ThePodFontLabel")
         tab.close = CreateFrame("Button", nil, tab)
         tab.close:SetSize(ICON, ICON)
         tab.close:SetPoint("RIGHT", -TAB_PAD, 0)
@@ -3208,7 +3208,7 @@ local function markActive(s)
 end
 
 ---------------------------------------------------------------------- drawing
--- The icons of the steps that go by another name than their drawing (Widgets/Widget.lua has those).
+-- The icons of the steps that go by another name than their drawing (The Pod's Widgets/Widget.lua has those).
 local ICONS = { explore = "flag", place = "flag", skycutter = "zeppelin", complete = "map" }
 local function setIcon(tex, name)
     name = ICONS[name] or name
@@ -3320,8 +3320,8 @@ local function makeRow()
     row:SetWidth(PANE)
     row.icon = Widget.CreateIcon(row)
     row.icon:SetPoint("TOPLEFT", PAD, -LINE_TOP)
-    row.text = Widget.Wrap(Widget.CreateText(row), "TheQuestOneFontBody")
-    row.note = Widget.Wrap(Widget.CreateText(row, "TheQuestOneFontSmall"), "TheQuestOneFontSmall")
+    row.text = Widget.Wrap(Widget.CreateText(row), "ThePodFontBody")
+    row.note = Widget.Wrap(Widget.CreateText(row, "ThePodFontSmall"), "ThePodFontSmall")
     row.tick = Widget.CreateIcon(row, "check")
     row.tick:SetPoint("TOPRIGHT", -PAD, -LINE_TOP)
     row.right = Widget.CreateText(row, nil, "RIGHT")
@@ -3338,8 +3338,8 @@ local function makeTitle()
     title:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     title.icon = Widget.CreateIcon(title)
     title.icon:SetPoint("LEFT")
-    title.name = Widget.CreateText(title, "TheQuestOneFontTitle")
-    title.note = Widget.CreateText(title, "TheQuestOneFontSmall")
+    title.name = Widget.CreateText(title, "ThePodFontTitle")
+    title.note = Widget.CreateText(title, "ThePodFontSmall")
     title.note:SetPoint("LEFT", title.name, "RIGHT", SPACE.s8, 0)
     title:SetScript("OnEnter", function(self) rowEnter(self) end)
     title:SetScript("OnLeave", Widget.HideTip)

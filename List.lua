@@ -1,4 +1,4 @@
---[[ The quest list, the first page of the settings window (Options.lua): one zone (or every zone) at a time, with each
+--[[ The quest list, a page of the options menu (Options.lua): one zone (or every zone) at a time, with each
 quest's status for this character. It is only for looking at quests: its search and filters change nothing in the guide,
 and a guide is started in the guide setup (Setup.lua). Hover a row for the full details; click it to put a waypoint on
 its quest giver. ]]--
@@ -16,7 +16,7 @@ local CLASS_SORTS = { [-61] = 1, [-81] = 1, [-82] = 1, [-141] = 1, [-161] = 1, [
 local PROF_SORTS = { [-24] = 1, [-101] = 1, [-121] = 1, [-181] = 1, [-182] = 1, [-201] = 1, [-264] = 1, [-304] = 1, [-324] = 1 }
 local KALIMDOR, EASTERN_KINGDOMS = 1414, 1415
 
-local window, page, list, searchBox, zoneField, note
+local page, list, searchBox, zoneField, note
 local sortBy, sortDown = "level", false
 local progress, message = "", nil -- how many are done, and what a click had to say, which shows in its place for a while
 local groups             -- zone key -> { name, section, quests = {ids} }
@@ -155,7 +155,7 @@ end
 local function drawNote() note:SetText(message or progress) end
 
 function QCG:RefreshList()
-    if not (page and page:IsShown() and window:IsShown()) then return end
+    if not (page and page:IsVisible()) then return end
     local db, entries = QCG.db, {}
     local text = searchBox:GetText()
     local search = text ~= "" and text:lower() or nil
@@ -269,7 +269,7 @@ local function onClick(row)
 end
 
 local function createRow(row)
-    row.level = Widget.CreateText(row.cells.level, "TheQuestOneFontMono")
+    row.level = Widget.CreateText(row.cells.level, "ThePodFontMono")
     row.level:SetPoint("LEFT")
     row.name = Widget.CreateText(row.cells.name)
     row.name:SetPoint("LEFT")
@@ -284,7 +284,7 @@ local function createRow(row)
     end
     row.OnHover = function(self)
         local tip = Widget.Tip
-        tip:Start(window, "beside")
+        tip:Start(ThePodOptions, "beside")
         QCG:QuestTooltip(tip, self.entry.qid)
         tip:Show()
     end
@@ -301,11 +301,11 @@ local function updateRow(row, entry)
         or QCG:HasFlag(qid, QCG.FLAG.BREADCRUMB) and "Breadcrumb" or "")
 end
 
--- Fills the page of the settings window. `under`: the text in the bottom section of that window.
+-- Fills the page of the options menu. `under`: the text in the bottom section of that window.
 local ZONE_WIDTH, GAP = 280, SPACE.s8
-function QCG:CreateQuestsPage(own, inWindow, width, height, under)
+function QCG:CreateQuestsPage(own, width, height, under)
     if not groups then buildGroups() end
-    page, window, note = own, inWindow, under
+    page, note = own, under
 
     -- The zone, the search and what to show.
     zoneField = Widget.Dropdown:New(page, { width = ZONE_WIDTH, maxRows = QCG.ZONE_ROWS, getItems = function()

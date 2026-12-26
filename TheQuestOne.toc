@@ -5,6 +5,7 @@
 ## Version: 0.1.0
 ## IconTexture: Interface\AddOns\TheQuestOne\Media\Logo
 ## Category: Quests
+## Dependencies: ThePod
 ## SavedVariables: TheQuestOneDB
 ## X-License: GPLv3
 
@@ -21,29 +22,6 @@ Data\RaresSeen.lua
 Data\Explore.lua
 
 UI.lua
-Widgets\Config.lua
-Widgets\Anim.lua
-Widgets\Widget.lua
-Widgets\Style.lua
-Widgets\Tooltip.lua
-Widgets\Button.lua
-Widgets\IconButton.lua
-Widgets\CheckBox.lua
-Widgets\Switch.lua
-Widgets\Chips.lua
-Widgets\Field.lua
-Widgets\SearchBox.lua
-Widgets\ScrollBar.lua
-Widgets\Row.lua
-Widgets\Items.lua
-Widgets\List.lua
-Widgets\Table.lua
-Widgets\Bar.lua
-Widgets\Menu.lua
-Widgets\Dropdown.lua
-Widgets\NavItem.lua
-Widgets\Dialog.lua
-Widgets\Window.lua
 
 Core.lua
 World.lua

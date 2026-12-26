@@ -1,17 +1,5 @@
--- The Quest One: what the widgets (Widgets/) need from the addon.
-local _, QCG = ...
-local UI = {}
-QCG.UI = UI
-
--- Game events, one frame for all of the widgets.
-local frame, handlers = CreateFrame("Frame"), {}
-function UI.RegisterEvent(event, callback)
-    if not handlers[event] then
-        handlers[event] = {}
-        frame:RegisterEvent(event)
-    end
-    table.insert(handlers[event], callback)
-end
-frame:SetScript("OnEvent", function(_, event, ...)
-    for _, callback in ipairs(handlers[event] or {}) do callback(event, ...) end
-end)
+-- The Quest One joins The Pod, the addon with the windows, the widgets and the options menu (The Pod's Core/Addons.lua).
+local ADDON, QCG = ...
+if not ThePod then return end -- only right after an update, until the game is restarted (Core.lua says so)
+QCG.UI = ThePod
+QCG.Pod = ThePod.RegisterAddon(ADDON, {}, { order = 20 })

@@ -10,6 +10,11 @@ leftover quest item can be destroyed once its quest is done.
 
 Dungeon, raid, class, profession and seasonal quests can each be turned on or off.
 
+## Install
+
+It needs [The Pod](https://github.com/bradleyscarfe/the-pod), the addon with what my addons share. Put both folders, `ThePod` and
+`TheQuestOne`, in `World of Warcraft\_forever_\Interface\AddOns\` and restart the game.
+
 ## Using it
 
 - `/quest` opens the guide setup, the one place a guide is started (`/qcg`, from the addon's old name, does the same). Its steps:
@@ -31,15 +36,15 @@ Dungeon, raid, class, profession and seasonal quests can each be turned on or of
   and one dungeon guide. The + after the tabs starts another in the setup; choosing a zone that is open already goes to its tab.
   Click a tab to go on with that guide: the route, the maps, the compass and the automation all go by the tab you are on.
   The X on a tab closes it, and so does a middle-click. When they don't all fit, the arrow after the tabs lists every one.
-- `/quest quests` opens the quest list, the first page of the settings window. It is only for looking: every quest your character can ever do, completed ones too. It
+- `/quest quests` opens the quest list, a page of the options menu. It is only for looking: every quest your character can ever do, completed ones too. It
   follows the zone you are in; the zone field picks another zone or "All zones". Click "Level" or "Quest" to sort it. Hover a
   quest for where it starts, what it needs, its chain, quest items and rewards. Click it for a waypoint to the giver. Its
   search, and what its last button lets it show, change nothing in the guide.
-- `/quest options` opens the settings, in the same window: the menu at its left has the quest list, the options of your
+- `/quest options` opens the settings, in the options menu that my addons share (`/pod`). Under The Quest One it has the quest list, the options of your
   guide, the quest types for the guide and the maps (dungeon, raid, class, profession, seasonal, PvP, repeatable), the
-  automation, the compass with the radar, the maps, and whether the windows are dark or light (that loads the interface
-  again). A click anywhere on a setting's line turns its switch. The button beside its X opens the guide setup, which has
-  one for the quest list and one for the settings, and so has the guide: the first icon under its tabs.
+  automation, the compass with the radar, and the maps. Whether the windows are dark or light is under General, for all of
+  the addons. A click anywhere on a setting's line turns its switch. The guide setup opens from the Guide page, and has
+  a button for the quest list and one for the settings; so has the guide: the first icon under its tabs.
 - Automation, each its own switch in the settings; hold Shift while you talk to someone to do it yourself:
   - Accept quests: those that are steps of the guide you have open, now or later on. Not one of several to choose from
     until you pick it, one that flags you for PvP, or one somebody shares with you.
@@ -162,20 +167,18 @@ See `docs/data-sources.md` for where the data comes from and
 
 ## The widgets
 
-The windows are built with widgets of their own, in `Widgets/`: windows, lists, tables, switches, menus, tooltips. They are
-written by hand; each file says at its top how it is used. `Widgets/Config.lua` has the colours, for dark and for light, the
-fonts and their sizes. `UI.lua` holds the little the widgets need from their addon. Colours are read when something is made,
-so the other set needs a reload.
+The windows, their colours and fonts, and the options menu are those of [The Pod](https://github.com/bradleyscarfe/the-pod).
+`UI.lua` joins it, `Options.lua` has the pages of the options menu.
 
-The pictures are drawn by scripts, all white so the game can colour them: `tools/media/make_look.py` makes the icons (from
-`tools/media/icons`), the corners, circles and fonts, `make_dial.py` the compass and the radar. The logo is
-`make_logo.py`, the rares' dragon `make_dragon.py`.
+The pictures in `Media` are drawn by scripts: the compass and the radar by `tools/media/make_dial.py`, the logo by
+`make_logo.py`, the rares' dragon by `make_dragon.py`.
 
 ## Testing offline
 
 `lua5.1 tools/test/run.lua` loads the addon with a stub WoW API and drives the
-list, tooltips and map pins. `python3 tools/test/preview.py m1452 out.png` draws the guide (add a scenario
-and `TheQuestOneSettings` for the settings and the quest list, and `THEME=light` before it for light) to look at without the game.
+list, tooltips and map pins. The tests and previews expect The Pod in a folder `the-pod` beside this one, or where the variable
+`THE_POD` says. `python3 tools/test/preview.py m1452 out.png` draws the guide (add a scenario
+and `ThePodOptions` for the settings and the quest list, and `THEME=light` before it for light) to look at without the game.
 `tools/test/formula.lua` checks the route of every guide against the rules above, `tools/test/zones.lua` plays every
 guide to the end, `tools/test/modes.lua` plays the dungeon and levelling guides from level 1 to 60,
 `tools/test/whole.lua` one character through the whole game, `tools/test/tabs.lua` opens, changes between and closes several guides, `tools/test/flights.lua` tries which flight paths you know, and `tools/test/talk.lua` tries the automation with quest
@@ -185,5 +188,3 @@ givers and flight masters; how to run each is at its top.
 
 GPLv3. The quest data is derived in part from QuestieDB by the Questie team
 (GPLv3) and AllTheThings (MIT); see `docs/data-sources.md`.
-Text is set in [Roboto, Roboto Mono and Roboto Serif](Widgets/Media/Fonts/Roboto-OFL.txt), used under the SIL Open Font License.
-Most icons are [Material Symbols](https://fonts.google.com/icons) by Google, used under the [Apache License 2.0](tools/media/icons/MaterialSymbols-LICENSE.txt).
