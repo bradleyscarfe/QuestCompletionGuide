@@ -45,7 +45,7 @@ function Obj:IsEnabled() return not rawget(self, "off") end
 function Obj:SetJustifyH(j) self.justify = j end
 function Obj:SetWordWrap(on) self.nowrap = not on end
 local function look(o)
-    local font = fonts[o.font] or fonts.TheQuestOneFontBody
+    local font = fonts[o.font] or fonts.ThePodFontBody
     return font.size, font.file, o.tint or font.tint
 end
 local function strip(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
@@ -120,7 +120,7 @@ for _, o in ipairs(made) do
         if o.kind == "Texture" and o.tex and w > 0 and h > 0 then
             local paint = rgba(o.tint or { 1, 1, 1 })
             local name = tostring(o.tex):match("[^\\]+$")
-            if not tostring(o.tex):find("TheQuestOne") then
+            if not (tostring(o.tex):find("TheQuestOne") or tostring(o.tex):find("ThePod")) then
                 html[#html + 1] = ('<div style="%sbackground:linear-gradient(135deg,#7a5aa0,#3c2a55)"></div>'):format(style) -- an item's picture
             elseif name == "White" then
                 html[#html + 1] = ('<div style="%sbackground:%s"></div>'):format(style, paint)
@@ -150,6 +150,6 @@ for file in pairs(W) do faces = faces .. ("@font-face{font-family:'%s';src:url(%
 io.open(out, "w"):write('<body style="margin:0;background:linear-gradient(#4a6a8c,#274a2a 55%,#4a3a1e)"><style>' .. faces .. "</style>" .. table.concat(html, "\n"))
 io.write("SIZE ", F.w + 2 * MARGIN, " ", F.h + 2 * MARGIN, "\n")
 ]==]
-local chunk = "local W, key, out, scenario, window = ...\n" .. src:sub(1, cut - 1) .. layout .. 'TheQuestOneDB = { theme = os.getenv("THEME") }\n' .. src:sub(cut, login) .. "\n" .. dump
+local chunk = "local W, key, out, scenario, window = ...\n" .. src:sub(1, cut - 1) .. layout .. 'ThePodDB = { theme = os.getenv("THEME") }\n' .. src:sub(cut, login) .. "\n" .. dump
 if os.getenv("CHUNK") then io.open(os.getenv("CHUNK"), "w"):write(chunk) end
 assert(loadstring(chunk, "=preview"))(W, key, out, scenario, window)

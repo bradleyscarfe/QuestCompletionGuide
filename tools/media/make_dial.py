@@ -44,7 +44,7 @@ write("CompassRing", '<circle r="57.9" fill="none" stroke="#fff" stroke-width="3
 marks = [line([at(d, 54), at(d, 48 if d % 45 == 0 else 51)]) for d in range(0, 360, 15) if d % 90]
 write("CompassMarks", '<path d="%s" stroke="#fff" stroke-width="1"/>' % "".join(marks))
 
-font = TTFont(os.path.join(ROOT, "Widgets", "Media", "Fonts", "Roboto-Medium.ttf"))
+font = TTFont(os.path.join(os.getenv("THE_POD") or os.path.join(ROOT, "..", "the-pod"), "Media", "Fonts", "Roboto-Medium.ttf"))
 glyphs, scale = font.getGlyphSet(), 12 / font["head"].unitsPerEm
 letters = ""
 for d, letter in ((0, "N"), (90, "E"), (180, "S"), (270, "W")):

@@ -3,6 +3,7 @@
 recommend is worked out in Modes.lua. The kind of guide you have only changes at the last step; the options and the
 dungeons are kept as you tick them. ]]--
 local _, QCG = ...
+if not QCG.UI then return end -- new files: missing until the game is restarted (Core.lua says so)
 local Widget = QCG.UI.Widget
 local COLORS, SPACE = Widget.COLORS, Widget.SPACE
 
@@ -11,18 +12,6 @@ local INNER, STEPS = WIDTH - 2 * (Widget.PAD + Widget.LINE), 20 -- STEPS: how ta
 local TOP = STEPS + SPACE.s16
 local BODY = HEIGHT - 2 * Widget.LINE - Widget.HEADER_HEIGHT - Widget.PAD - Widget.ACTIONS_HEIGHT - TOP
 local BEST = 4 -- so many zones or dungeons are recommended
-
----------------------------------------------------------------------- shared with the other windows
--- The buttons in a window's header that open the others. `own`: the window they are for, "setup" or "settings".
-function QCG:WindowLinks(own)
-    if own == "settings" then
-        return { { icon = "route", tooltip = "Guide setup", onClick = function() QCG:ToggleSetup() end } }
-    end
-    return {
-        { icon = "list", tooltip = "All quests", onClick = function() QCG:ToggleList() end },
-        { icon = "general", tooltip = "Settings", onClick = function() QCG:ToggleOptions() end },
-    }
-end
 
 ---------------------------------------------------------------------- what is chosen so far
 local frame, strip, nextButton, startButton, backButton
@@ -84,7 +73,7 @@ local COLUMNS = {
 }
 local function createDungeons(page)
     local by, down = "level", false
-    local title = Widget.CreateText(page, "TheQuestOneFontTitle")
+    local title = Widget.CreateText(page, "ThePodFontTitle")
     title:SetPoint("LEFT", page, "TOPLEFT", 0, -Widget.CONTROL_HEIGHT / 2)
     title:SetText("Dungeons and raids")
     local last
@@ -282,7 +271,10 @@ end
 
 local function createFrame()
     frame = Widget.Window:New(UIParent, { name = "TheQuestOneSetup", title = "Guide setup", width = WIDTH, height = HEIGHT,
-        buttons = QCG:WindowLinks("setup") })
+        buttons = {
+            { icon = "list", tooltip = "All quests", onClick = function() QCG:ToggleList() end },
+            { icon = "general", tooltip = "Settings", onClick = function() QCG:ToggleOptions() end },
+        } })
     frame:HookScript("OnHide", function()
         if search then search.stop = true; search = nil end
     end)
@@ -292,7 +284,7 @@ local function createFrame()
     strip:SetSize(INNER, STEPS)
     strip.texts = {}
     for i = 1, 4 do
-        local text = Widget.CreateText(strip, "TheQuestOneFontLabel")
+        local text = Widget.CreateText(strip, "ThePodFontLabel")
         text.icon = Widget.CreateIcon(strip, "right")
         strip.texts[i] = text
     end

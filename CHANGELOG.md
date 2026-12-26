@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The Pod
+
+- The Quest One now needs The Pod, the addon with what my addons share. Install it beside this one and restart the game. The windows look the same.
+- Settings: they are in one options menu for all of the addons, under The Quest One, with the quest list. `/quest options`, `/quest quests` and the buttons open it as before, and your settings stay as they are.
+- Dark or light: under General in that menu, now for all of the addons at once. Light stays on if you had it on. There is also a switch for the animations.
+- Guide setup: it opens from the Guide page of the settings, instead of from a button beside the X.
+
 ### Playtest changes (Dec 25)
 
 - All windows: a new look in flat navy and gold, without gradients, shadows and thin gold lines. Corners are round again, and square where things touch. Text is in Roboto, window names and headings in Roboto Serif, and all icons are redrawn as thin outlines.
